@@ -1,0 +1,29 @@
+# Build artifacts & compiled binaries (published via GitHub Releases)
+build/
+dist/
+*.dll
+*.exe
+*.obj
+*.o
+*.pdb
+
+# Local runtime logs, dumps, screenshots & snapshot backups
+out/
+backups/
+latestLog.txt
+*.log
+*.dmp
+*.png
+
+# One-off local patch scratch scripts (keep pack2.py for single-file packaging)
+.tmp/*
+!.tmp/pack2.py
+
+# Old dead backup source
+src/mod/mod_die.cpp
+
+# Python / OS caches
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
