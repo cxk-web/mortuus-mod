@@ -185,7 +185,7 @@ bool espIsland = false;
     float aimFov = 220.f, aimSmooth = 0.35f;
     bool aimLead = true;
     // Weapon
-    bool infMag = false, infReserve = false, noRecoil = false, noSpread = false;
+    bool infMag = true, infReserve = true, noRecoil = false, noSpread = false;
 bool scoreBoost = true; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 5000.f;
     float fireRate = 1.f;
     // Enemy
@@ -1295,11 +1295,11 @@ static void DrawESP(Graphics& g, const RECT& client) {
 
 static void DrawMenu(Graphics& g, int w, int h) {
     g_rows.clear();
-    float mw = 760, mh = 520;
+    float mw = 760, mh = 640;
     float x = (w - mw) * 0.5f, y = (h - mh) * 0.5f;
     // shadow
     FillRound(g, RectF(x - 6, y - 6, mw + 12, mh + 12), 16, Color(70, 0, 0, 0));
-    FillRound(g, RectF(x, y, mw, mh), 12, Panel(238));
+    FillRound(g, RectF(x, y, mw, mh), 12, Panel(252));   // near-opaque: keeps ESP boxes from bleeding through the menu
     StrokeRound(g, RectF(x + 0.5f, y + 0.5f, mw - 1, mh - 1), 12, Color(90, 124, 92, 255), 1.f);
     // header
     LinearGradientBrush grad(PointF(x, y), PointF(x + mw, y), Accent(70), Color(0, 124, 92, 255));
@@ -1333,75 +1333,98 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Text(g, Widen(kTabs[i]).c_str(), RectF(sx + 22, iy, sw - 40, 34), act ? TextC() : DimC(), g_font);
         if (Clicked(sx + 8, iy, sw - 16, 34)) g_tab = i;
     }
-    Text(g, L"INSERT 开关  END 卸载", RectF(sx + 8, sy + sh - 30, sw - 16, 24), Color(255, 214, 212, 232), g_fontS);
-    Text(g, L"↑↓ 选择   空格 切换   ←→ 调节", RectF(sx + 8, sy + sh - 50, sw - 16, 22), Color(255, 186, 184, 210), g_fontS);
+    FillRound(g, RectF(sx + 12, sy + sh - 96, sw - 24, 1), 0.5f, Color(34, 255, 255, 255));
+    Text(g, L"INSERT 开关", RectF(sx + 10, sy + sh - 90, sw - 14, 20), Color(255, 214, 212, 232), g_fontS);
+    Text(g, L"END 卸载", RectF(sx + 10, sy + sh - 70, sw - 14, 20), Color(255, 214, 212, 232), g_fontS);
+    Text(g, L"↑↓ 选择", RectF(sx + 10, sy + sh - 50, sw - 14, 20), Color(255, 186, 184, 210), g_fontS);
+    Text(g, L"空格 确认", RectF(sx + 10, sy + sh - 32, sw - 14, 20), Color(255, 186, 184, 210), g_fontS);
 
-    // content
+    // content: one running cursor per page so nothing can overlap or fall out of the panel
     float cx = x + sw + 22, cy = sy + 16;
+    const float rowT = 36.f, rowS = 44.f, rowB = 36.f;
+    auto Sec = [&](const wchar_t* t) {
+        FillRound(g, RectF(cx, cy + 8, 372, 1), 0.5f, Color(40, 255, 255, 255));
+        Text(g, t, RectF(cx, cy, 372, 18), Color(255, 168, 150, 255), g_fontS);
+        cy += 22.f;
+    };
+    auto Tog = [&](const wchar_t* t, bool* v) { Toggle(g, cx, cy, t, v); cy += rowT; };
+    auto Sld = [&](const wchar_t* t, float* v, float lo, float hi, const wchar_t* f) {
+        Slider(g, cx, cy, t, v, lo, hi, f); cy += rowS;
+    };
+    auto Btn = [&](const wchar_t* t, bool* fire) { Button(g, cx, cy, 372, t, fire); cy += rowB; };
+
     if (g_tab == 0) {
-        Toggle(g, cx, cy + 0 * 40, L"开启 ESP", &C.esp);
-        Toggle(g, cx, cy + 1 * 40, L"方框", &C.espBox);
-        Toggle(g, cx, cy + 2 * 40, L"名称", &C.espName);
-        Toggle(g, cx, cy + 3 * 40, L"距离 / 血量文本", &C.espDist);
-        Toggle(g, cx, cy + 4 * 40, L"血条", &C.espHp);
-        Toggle(g, cx, cy + 5 * 40, L"头部标记", &C.espHead);
+        Sec(L"ESP");
+        Tog(L"开启 ESP", &C.esp);
+        Tog(L"方框", &C.espBox);
+        Tog(L"名称", &C.espName);
+        Tog(L"距离 / 血量文本", &C.espDist);
+        Tog(L"血条", &C.espHp);
+        Tog(L"头部标记", &C.espHead);
     } else if (g_tab == 1) {
-        Toggle(g, cx, cy + 0 * 40, L"开启自瞄", &C.aim);
-        Toggle(g, cx, cy + 1 * 40, L"子弹追踪(提前量)", &C.aimLead);
-        Slider(g, cx, cy + 84, L"FOV", &C.aimFov, 20.f, 800.f, L"%.0f px");
-        Slider(g, cx, cy + 130, L"平滑", &C.aimSmooth, 0.05f, 1.f, L"%.2f");
-        // part selector
-        float px = cx, py = cy + 180;
-        Text(g, L"部位", RectF(px, py, 100, 24), DimC(), g_fontS);
+        Sec(L"自瞄");
+        Tog(L"开启自瞄", &C.aim);
+        Tog(L"子弹追踪 (提前量)", &C.aimLead);
+        Sld(L"FOV", &C.aimFov, 20.f, 800.f, L"%.0f px");
+        Sld(L"平滑", &C.aimSmooth, 0.05f, 1.f, L"%.2f");
+        Sec(L"部位");
         const wchar_t* parts[3] = { L"头部", L"胸部", L"脚部" };
         for (int i = 0; i < 3; ++i) {
-            float bx = px + 60 + i * 92.f;
+            float bx = cx + i * 96.f;
             bool act = C.aimPart == i;
-            FillRound(g, RectF(bx, py, 84, 30), 9, act ? Accent(220) : Color(40, 255, 255, 255));
-            Text(g, parts[i], RectF(bx, py, 84, 30), TextC(), g_font, true);
-            if (Clicked(bx, py, 84, 30)) C.aimPart = i;
+            FillRound(g, RectF(bx, cy + 4, 88, 30), 9, act ? Accent(220) : Color(40, 255, 255, 255));
+            Text(g, parts[i], RectF(bx, cy + 4, 88, 30), TextC(), g_font, true);
+            if (Clicked(bx, cy + 4, 88, 30)) C.aimPart = i;
         }
+        cy += 40.f;
     } else if (g_tab == 2) {
-        Toggle(g, cx, cy + 0 * 40, L"无限弹夹", &C.infMag);
-        Toggle(g, cx, cy + 1 * 40, L"无限备弹", &C.infReserve);
-        Toggle(g, cx, cy + 2 * 40, L"无后坐力", &C.noRecoil);
-        Toggle(g, cx, cy + 3 * 40, L"无扩散", &C.noSpread);
-        Slider(g, cx, cy + 170, L"射速倍率", &C.fireRate, 0.2f, 6.f, L"x%.2f");
-        Button(g, cx, cy + 226, 372, L"立即补满弹药", &C.wantRefill);
+        Sec(L"弹药");
+        Tog(L"无限弹夹", &C.infMag);
+        Tog(L"无限备弹", &C.infReserve);
+        Sec(L"手感");
+        Tog(L"无后坐力", &C.noRecoil);
+        Tog(L"无扩散", &C.noSpread);
+        Sld(L"射速倍率", &C.fireRate, 0.2f, 6.f, L"x%.2f");
+        Btn(L"立即补满弹药", &C.wantRefill);
     } else if (g_tab == 3) {
-        Slider(g, cx, cy + 0, L"僵尸血量倍率", &C.zombieHpMul, 0.1f, 10.f, L"x%.2f");
-        Slider(g, cx, cy + 46, L"僵尸移速倍率", &C.zombieSpeedMul, 0.1f, 5.f, L"x%.2f");
-        Toggle(g, cx, cy + 96, L"一击必杀", &C.oneHitKill);
-        Toggle(g, cx, cy + 136, L"定住僵尸 (速度归零)", &C.freezeZombies);
-        Toggle(g, cx, cy + 176, L"自动清场 (每 3 秒)", &C.autoClear);
-        Button(g, cx, cy + 226, 372, L"立即清光本回合僵尸", &C.killAll);
+        Sec(L"敌人属性");
+        Sld(L"僵尸血量倍率", &C.zombieHpMul, 0.1f, 10.f, L"x%.2f");
+        Sld(L"僵尸移速倍率", &C.zombieSpeedMul, 0.1f, 5.f, L"x%.2f");
+        Sec(L"行为");
+        Tog(L"一击必杀", &C.oneHitKill);
+        Tog(L"定住僵尸 (速度归零)", &C.freezeZombies);
+        Tog(L"自动清场 (每 3 秒)", &C.autoClear);
+        Btn(L"立即清光本回合僵尸", &C.killAll);
     } else if (g_tab == 4) {
-        Toggle(g, cx, cy + 0 * 40, L"覆盖波次参数", &C.waveCapOn);
-        Slider(g, cx, cy + 84, L"并发上限 (HardCap)", &C.waveHardCap, 10.f, 2000.f, L"%.0f");
-        Slider(g, cx, cy + 130, L"并发比例", &C.waveConcurrent, 0.05f, 3.f, L"%.2f");
-        Slider(g, cx, cy + 176, L"每多人生成速率", &C.waveSpawnRate, 0.05f, 3.f, L"%.2f");
-        Slider(g, cx, cy + 222, L"跳到回合", (float*)&C.jumpRound, 1.f, 100.f, L"%d");
-        if (Clicked(cx, cy + 272, 372, 32) && G.mSetRound) {
-            void* argv[1] = { &C.jumpRound };
-            InvokeVoid(G.mSetRound, nullptr, argv);
-            L("action: SetRound(%d)", C.jumpRound);
-        }
-        Toggle(g, cx, cy + 316, L"回血开启", &C.regenOn);
-        Slider(g, cx, cy + 360, L"回血延迟(秒)", &C.regenDelay, 0.f, 20.f, L"%.1f");
-        Slider(g, cx, cy + 406, L"回血速度(点/秒)", &C.regenPerSec, 1.f, 500.f, L"%.0f");
+        Sec(L"波次");
+        Tog(L"覆盖波次参数", &C.waveCapOn);
+        Sld(L"并发上限 (HardCap)", &C.waveHardCap, 10.f, 2000.f, L"%.0f");
+        Sld(L"并发比例", &C.waveConcurrent, 0.05f, 3.f, L"%.2f");
+        Sld(L"每多人生成速率", &C.waveSpawnRate, 0.05f, 3.f, L"%.2f");
+        Sld(L"跳到回合", (float*)&C.jumpRound, 1.f, 100.f, L"%d");
+        { bool go = false; Btn(L"执行跳关", &go);
+          if (go && G.mSetRound) { void* argv[1] = { &C.jumpRound }; InvokeVoid(G.mSetRound, nullptr, argv); L("action: SetRound(%d)", C.jumpRound); } }
+        Sec(L"回血");
+        Tog(L"回血开启", &C.regenOn);
+        Sld(L"回血延迟 (秒)", &C.regenDelay, 0.f, 20.f, L"%.1f");
+        Sld(L"回血速度 (点/秒)", &C.regenPerSec, 1.f, 500.f, L"%.0f");
     } else {
-        Toggle(g, cx, cy + 0 * 40, L"无敌", &C.god);
-        Slider(g, cx, cy + 84, L"伤害倍率", &C.dmgMul, 0.1f, 50.f, L"x%.2f");
-        Slider(g, cx, cy + 130, L"点数倍率", &C.pointsMul, 0.1f, 100.f, L"x%.1f");
-        Toggle(g, cx, cy + 184, L"免费购买", &C.freeBuy);
-        Toggle(g, cx, cy + 230, L"自动拿牌 (候选一出现就拿)", &C.autoPickCards);
-        Button(g, cx, cy + 276, 372, L"立刻拿取当前候选牌", &C.wantPerks);
-        Button(g, cx, cy + 316, 372, L"复活 / 通电", &C.wantRevive);
-        Button(g, cx, cy + 356 - 46, 372, L"全部门打开", &C.wantPower);
-        Toggle(g, cx, cy + 356, L"无限点数 (HUD 显示无限)", &C.scoreBoost);
-        Slider(g, cx, cy + 400, L"命中得分", &C.scoreHit, 0.f, 5000.f, L"%.0f");
-        Slider(g, cx, cy + 446, L"击杀得分", &C.scoreKill, 0.f, 50000.f, L"%.0f");
-        Slider(g, cx, cy + 492, L"爆头击杀得分", &C.scoreHead, 0.f, 50000.f, L"%.0f");
+        Sec(L"状态");
+        Tog(L"无敌", &C.god);
+        Sld(L"伤害倍率", &C.dmgMul, 0.1f, 50.f, L"x%.2f");
+        Sld(L"点数倍率", &C.pointsMul, 0.1f, 100.f, L"x%.1f");
+        Tog(L"免费购买", &C.freeBuy);
+        Sec(L"点数");
+        Tog(L"无限点数 (HUD 显示无限)", &C.scoreBoost);
+        Sld(L"命中得分", &C.scoreHit, 0.f, 5000.f, L"%.0f");
+        Sld(L"击杀得分", &C.scoreKill, 0.f, 50000.f, L"%.0f");
+        Sld(L"爆头击杀得分", &C.scoreHead, 0.f, 50000.f, L"%.0f");
+        Sec(L"强化牌");
+        Tog(L"自动拿牌 (候选一出现就拿)", &C.autoPickCards);
+        Btn(L"立刻拿取当前候选牌", &C.wantPerks);
+        Sec(L"行动");
+        Btn(L"复活 / 通电", &C.wantRevive);
+        Btn(L"全部门打开", &C.wantPower);
     }
 }
 
