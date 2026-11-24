@@ -99,6 +99,7 @@ struct Game {
     Il2CppClass* cRogue = nullptr;
     Il2CppClass* cDev = nullptr;      // Brutalist.Dungeon.DevCheats
     Il2CppClass* cGun = nullptr;      // Brutalist.Guns.GunDebug
+    Il2CppClass* cScore = nullptr;    // scoring config (obfuscated "bfi")
     Il2CppClass* cObj = nullptr;      // UnityEngine.Object
     Il2CppClass* cComp = nullptr;     // UnityEngine.Component
     Il2CppClass* cTr = nullptr;       // UnityEngine.Transform
@@ -183,6 +184,7 @@ bool espIsland = false;
     bool aimLead = true;
     // Weapon
     bool infMag = false, infReserve = false, noRecoil = false, noSpread = false;
+bool scoreBoost = true; int scoreHit = 500, scoreKill = 5000, scoreHead = 5000;
     float fireRate = 1.f;
     // Enemy
     float zombieHpMul = 1.f;      // via DevCheats.DamageMultiplier inverse
@@ -324,6 +326,8 @@ static bool ResolveAll(bool firstTime) {
     G.cRogue = FindClass("Brutalist.Dungeon", "DungeonRoguelike");
     G.cDev = FindClass("Brutalist.Dungeon", "DevCheats");
     G.cGun = FindClass("Brutalist.Guns", "GunDebug");
+    G.cScore = FindClass("", "bfi");
+    L("resolve score class bfi=%p", (void*)G.cScore);
     G.cPlayer = FindClass("", "blq");
     G.cBvv = FindClass("", "bvv");
     G.cScreen = FindClass("UnityEngine", "Screen");
@@ -801,6 +805,27 @@ static void ApplyGunDebug() {
     SetStB(G.cGun, "NoRecoil", C.noRecoil ? 1 : S.gunRecoil);
     SetStB(G.cGun, "NoSpread", C.noSpread ? 1 : S.gunSpread);
     SetStF(G.cGun, "FireRateMultiplier", C.fireRate);
+}
+#define OFF_SCORE_INF   0x20
+#define OFF_SCORE_HIT   0x30
+#define OFF_SCORE_KILL  0x34
+#define OFF_SCORE_HEAD  0x38
+static void ApplyScoreBoost() {
+    if (!G.cScore) return;
+    static void* obj = nullptr;
+    static ULONGLONG lastFind = 0;
+    if (!obj) {
+        if (GetTickCount() - lastFind < 2000) return;
+        lastFind = GetTickCount();
+        auto v = FindAll(G.cScore);
+        if (!v.empty()) { obj = v[0]; L("score config instance %p", obj); }
+        return;
+    }
+    if (!C.scoreBoost) return;
+    *(unsigned char*)((char*)obj + OFF_SCORE_INF) = 1;
+    *(int*)((char*)obj + OFF_SCORE_HIT)  = C.scoreHit;
+    *(int*)((char*)obj + OFF_SCORE_KILL) = C.scoreKill;
+    *(int*)((char*)obj + OFF_SCORE_HEAD) = C.scoreHead;
 }
 static void ApplyWaves() {
     if (!G.waves) return;
@@ -1598,7 +1623,7 @@ static DWORD WINAPI Worker(LPVOID) {
         if (now - lastApply > 250) {
             lastApply = now;
             if (!G.waves) { auto v = FindAll(G.cWaves); if (!v.empty()) { G.waves = (Il2CppObject*)v[0]; L("waves instance %p", G.waves); } }
-            ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyWaves(); FireActions();
+            ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyScoreBoost(); ApplyWaves(); FireActions();
         }
         RECT cr{}; GetClientRect(g_game, &cr);
         // game-side IL2CPP calls (set_position / field writes) are expensive and force
