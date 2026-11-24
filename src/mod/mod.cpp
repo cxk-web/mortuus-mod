@@ -1012,10 +1012,61 @@ static bool Clicked(float x, float y, float w, float h) {
     return g_mdown && !g_mprev && MouseIn(x, y, w, h);
 }
 
+// ---- keyboard navigation -------------------------------------------------
+// The overlay is click-through (it must never be hit-testable, see OverlayProc),
+// and a fullscreen FPS keeps the cursor captured, so GetCursorPos cannot drive
+// the menu. Keyboard control is therefore the primary interaction:
+//   UP/DOWN  select row      SPACE/ENTER  toggle / press
+//   LEFT/RIGHT  adjust slider value
+struct RowRef { int kind; bool* b; float* f; float lo, hi; };
+static std::vector<RowRef> g_rows;
+static int g_sel = 0;
+
+static bool KeyOnce(int vk) {
+    static bool prev[256]{};
+    if (vk < 0 || vk > 255) return false;
+    bool now = (GetAsyncKeyState(vk) & 0x8000) != 0;
+    bool once = now && !prev[vk];
+    prev[vk] = now;
+    return once;
+}
+
+static int RegisterRow(int kind, bool* b, float* f, float lo, float hi) {
+    int idx = (int)g_rows.size();
+    RowRef r{ kind, b, f, lo, hi };
+    g_rows.push_back(r);
+    return idx;
+}
+
+static void ApplyKeyboard() {
+    if (KeyOnce(VK_TAB)) g_tab = (g_tab + 1) % 6;   // page switch without the mouse
+    int n = (int)g_rows.size();
+    if (n <= 0) { g_sel = 0; return; }
+    if (g_sel >= n) g_sel = n - 1;
+    if (g_sel < 0) g_sel = 0;
+    if (KeyOnce(VK_DOWN)) g_sel = (g_sel + 1) % n;
+    if (KeyOnce(VK_UP)) g_sel = (g_sel - 1 + n) % n;
+    RowRef& r = g_rows[g_sel];
+    if (KeyOnce(VK_SPACE) || KeyOnce(VK_RETURN)) {
+        if (r.kind == 1 && r.b) *r.b = !*r.b;             // toggle
+        else if (r.kind == 3 && r.b) *r.b = true;         // button
+    }
+    if (r.kind == 2 && r.f) {
+        float step = (r.hi - r.lo) / 20.f;
+        if (KeyOnce(VK_RIGHT)) { *r.f += step; if (*r.f > r.hi) *r.f = r.hi; }
+        if (KeyOnce(VK_LEFT)) { *r.f -= step; if (*r.f < r.lo) *r.f = r.lo; }
+    }
+}
+
 static void Toggle(Graphics& g, float x, float y, const wchar_t* label, bool* v) {
+    int row = RegisterRow(1, v, nullptr, 0.f, 0.f);
     float w = 372.f, h = 34.f;
     bool hover = MouseIn(x, y, w, h);
     if (hover) { RectF hr(x, y, w, h); FillRound(g, hr, 8, Color(34, 255, 255, 255)); }
+    if (row == g_sel) {
+        FillRound(g, RectF(x, y, w, h), 8, Color(52, 124, 92, 255));
+        StrokeRound(g, RectF(x + 0.5f, y + 0.5f, w - 1, h - 1), 8, Accent(200), 1.f);
+    }
     Text(g, label, RectF(x + 12, y, w - 90, h), TextC(), g_font);
     float sx = x + w - 56.f, sy = y + 8.f;
     RectF track(sx, sy, 44, 18);
@@ -1027,7 +1078,12 @@ static void Toggle(Graphics& g, float x, float y, const wchar_t* label, bool* v)
 }
 static void Slider(Graphics& g, float x, float y, const wchar_t* label, float* v, float lo, float hi, const wchar_t* fmt) {
     float w = 372.f, h = 42.f;
+    int row = RegisterRow(2, nullptr, v, lo, hi);
     if (MouseIn(x, y, w, h)) FillRound(g, RectF(x, y, w, h), 8, Color(28, 255, 255, 255));
+    if (row == g_sel) {
+        FillRound(g, RectF(x, y, w, h), 8, Color(40, 124, 92, 255));
+        StrokeRound(g, RectF(x + 0.5f, y + 0.5f, w - 1, h - 1), 8, Accent(170), 1.f);
+    }
     Text(g, label, RectF(x + 12, y + 2, w - 120, 20), DimC(), g_fontS);
     wchar_t val[64]; swprintf(val, 64, fmt, *v);
     Text(g, val, RectF(x, y + 2, w - 12, 20), Accent(), g_fontS, false, true);
@@ -1043,7 +1099,8 @@ static void Slider(Graphics& g, float x, float y, const wchar_t* label, float* v
 }
 static void Button(Graphics& g, float x, float y, float w, const wchar_t* label, bool* fire) {
     float h = 32.f;
-    bool hover = MouseIn(x, y, w, h);
+    int row = RegisterRow(3, fire, nullptr, 0.f, 0.f);
+    bool hover = MouseIn(x, y, w, h) || (row == g_sel);
     FillRound(g, RectF(x, y, w, h), 9, hover ? Accent(220) : Color(46, 124, 92, 255));
     Text(g, label, RectF(x, y, w, h), TextC(), g_font, true);
     if (Clicked(x, y, w, h) && fire) *fire = true;
@@ -1130,6 +1187,7 @@ static void DrawESP(Graphics& g, const RECT& client) {
 }
 
 static void DrawMenu(Graphics& g, int w, int h) {
+    g_rows.clear();
     float mw = 760, mh = 520;
     float x = (w - mw) * 0.5f, y = (h - mh) * 0.5f;
     // shadow
@@ -1169,6 +1227,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         if (Clicked(sx + 8, iy, sw - 16, 34)) g_tab = i;
     }
     Text(g, L"INSERT 开关  END 卸载", RectF(sx + 8, sy + sh - 30, sw - 16, 24), Color(255, 214, 212, 232), g_fontS);
+    Text(g, L"↑↓ 选择 空格 切换 ←→ 调节 TAB 换页", RectF(sx + 8, sy + sh - 50, sw - 16, 22), Color(255, 186, 184, 210), g_fontS);
 
     // content
     float cx = x + sw + 22, cy = sy + 16;
@@ -1299,7 +1358,7 @@ static void RenderFrame() {
     }
 #endif
     DrawESP(g, client);
-    if (g_menuOpen) DrawMenu(g, w, h);
+    if (g_menuOpen) { DrawMenu(g, w, h); ApplyKeyboard(); }
 
     POINT dst{ tl.x, tl.y };
     SIZE sz{ w, h };
