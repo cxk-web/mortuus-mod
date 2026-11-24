@@ -97,6 +97,8 @@ struct Game {
     Il2CppClass* cCamera = nullptr;
     Il2CppClass* cWaves = nullptr;
     Il2CppClass* cRogue = nullptr;
+    const MethodInfo* mRogueList = nullptr;   // rhj() -> IReadOnlyList<bmy> (current draft offers)
+    const MethodInfo* mRoguePick = nullptr;   // rhl(int index) -> void (take that offer)
     Il2CppClass* cDev = nullptr;      // Brutalist.Dungeon.DevCheats
     Il2CppClass* cGun = nullptr;      // Brutalist.Guns.GunDebug
     Il2CppClass* cScore = nullptr;    // scoring config (obfuscated "bfi")
@@ -184,7 +186,7 @@ bool espIsland = false;
     bool aimLead = true;
     // Weapon
     bool infMag = false, infReserve = false, noRecoil = false, noSpread = false;
-bool scoreBoost = true; int scoreHit = 500, scoreKill = 5000, scoreHead = 5000;
+bool scoreBoost = true; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 5000.f;
     float fireRate = 1.f;
     // Enemy
     float zombieHpMul = 1.f;      // via DevCheats.DamageMultiplier inverse
@@ -205,6 +207,7 @@ bool scoreBoost = true; int scoreHit = 500, scoreKill = 5000, scoreHead = 5000;
     float dmgMul = 1.f, pointsMul = 1.f;
     bool freeBuy = false;
     bool wantPerks = false, wantRefill = false, wantRevive = false, wantPower = false;
+    bool autoPickCards = true;   // take every draft offer as soon as it appears
 };
 static Config C;
 
@@ -324,6 +327,10 @@ static bool ResolveAll(bool firstTime) {
     G.cStats = FindClass("Game.Shared", "EnemyStats");
     G.cWaves = FindClass("Brutalist.Dungeon", "DungeonWaves");
     G.cRogue = FindClass("Brutalist.Dungeon", "DungeonRoguelike");
+    if (G.cRogue) {
+        G.mRogueList = FindMethod(G.cRogue, "rhj", 0);
+        G.mRoguePick = FindMethod(G.cRogue, "rhl", 1);
+    }
     G.cDev = FindClass("Brutalist.Dungeon", "DevCheats");
     G.cGun = FindClass("Brutalist.Guns", "GunDebug");
     G.cScore = FindClass("", "bfi");
@@ -823,9 +830,9 @@ static void ApplyScoreBoost() {
     }
     if (!C.scoreBoost) return;
     *(unsigned char*)((char*)obj + OFF_SCORE_INF) = 1;
-    *(int*)((char*)obj + OFF_SCORE_HIT)  = C.scoreHit;
-    *(int*)((char*)obj + OFF_SCORE_KILL) = C.scoreKill;
-    *(int*)((char*)obj + OFF_SCORE_HEAD) = C.scoreHead;
+    *(int*)((char*)obj + OFF_SCORE_HIT)  = (int)C.scoreHit;
+    *(int*)((char*)obj + OFF_SCORE_KILL) = (int)C.scoreKill;
+    *(int*)((char*)obj + OFF_SCORE_HEAD) = (int)C.scoreHead;
 }
 static void ApplyWaves() {
     if (!G.waves) return;
@@ -874,8 +881,75 @@ static int WipeZombies() {
     return n;
 }
 
+
+// ------------------------------------------------------------------ roguelike draft cards
+static void* RogueInst() {
+    static void* cached = nullptr; static DWORD stamp = 0;
+    DWORD t = GetTickCount();
+    if (cached && t - stamp < 2000) return cached;
+    stamp = t; cached = nullptr;
+    if (!G.cRogue) return nullptr;
+    std::vector<void*> v = FindAll(G.cRogue);
+    if (!v.empty()) cached = v[0];
+    return cached;
+}
+
+// List<T> layout: +0x10 _items array, +0x18 _size. array_length is the CAPACITY, not Count,
+// so read _size -- using capacity made an idle draft look like 4 live offers and picking did nothing.
+static int RogueOffers(void* inst) {
+    if (!inst) return 0;
+    void* lst = nullptr; memcpy(&lst, (char*)inst + 0x68, 8);
+    if (!lst) return 0;
+    int size = 0; memcpy(&size, (char*)lst + 0x18, 4);
+    return size;
+}
+
+static const char* RogueOfferName(void* inst, int i) {
+    static char buf[96]; buf[0] = 0;
+    if (!inst) return buf;
+    void* lst = nullptr; memcpy(&lst, (char*)inst + 0x68, 8);
+    if (!lst) return buf;
+    void* items = nullptr; memcpy(&items, (char*)lst + 0x10, 8);
+    if (!items) return buf;
+    int cap = (int)g_api.array_length((Il2CppObject*)items);
+    if (i < 0 || i >= cap) return buf;
+    void* card = nullptr; memcpy(&card, (char*)items + 0x20 + (size_t)i * 8, 8);
+    if (!card) return buf;
+    void* str = nullptr; memcpy(&str, (char*)card + 0x10, 8);
+    if (!str) return buf;
+    uint16_t* c = g_api.string_chars((Il2CppString*)str);
+    if (!c) return buf;
+    int k = 0;
+    while (c[k] && k < 90) { buf[k] = (char)(c[k] < 128 ? c[k] : '?'); ++k; }
+    buf[k] = 0;
+    return buf;
+}
+
+static int PickDraftCards(int maxPicks) {
+    void* inst = RogueInst();
+    if (!inst || !G.mRoguePick) return 0;
+    int picked = 0;
+    for (int i = 0; i < maxPicks; ++i) {
+        int before = RogueOffers(inst);
+        if (before <= 0) break;
+        int idx = 0;
+        void* argv[1] = { &idx };
+        Il2CppObject* exc = nullptr;
+        InvokeObj(G.mRoguePick, inst, argv, &exc);
+        int after = RogueOffers(inst);
+        L("card pick: offers %d -> %d exc=%p next='%s'", before, after, (void*)exc, RogueOfferName(inst, 0));
+        ++picked;
+        if (after >= before) break;
+    }
+    return picked;
+}
+
 static void FireActions() {
-    if (C.wantPerks && G.mGiveAllPerks) { InvokeVoid(G.mGiveAllPerks, nullptr, nullptr); L("action: GiveAllPerks()"); C.wantPerks = false; }
+    if (C.wantPerks) { L("action: pick draft cards -> %d", PickDraftCards(3)); C.wantPerks = false; }
+    if (C.autoPickCards) {
+        static DWORD s_lastPick = 0; DWORD tp = GetTickCount();
+        if (tp - s_lastPick > 500) { s_lastPick = tp; PickDraftCards(3); }
+    }
     if (C.wantRefill && G.mRefillAmmo) { InvokeVoid(G.mRefillAmmo, nullptr, nullptr); L("action: RefillAmmo()"); C.wantRefill = false; }
     if (C.wantRevive && G.mReviveAll) { InvokeVoid(G.mReviveAll, nullptr, nullptr); L("action: ReviveAll()"); C.wantRevive = false; }
     if (C.wantPower && G.mTurnPowerOn) { InvokeVoid(G.mTurnPowerOn, nullptr, nullptr); L("action: TurnPowerOn()"); C.wantPower = false; }
@@ -1072,6 +1146,7 @@ static int RegisterRow(int kind, bool* b, float* f, float lo, float hi) {
 }
 
 static void ApplyKeyboard() {
+    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % 6; g_sel = 0; L("tab -> %d", g_tab); }
     int n = (int)g_rows.size();
     if (n <= 0) { g_sel = 0; return; }
     if (g_sel >= n) g_sel = n - 1;
@@ -1319,9 +1394,14 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Slider(g, cx, cy + 84, L"伤害倍率", &C.dmgMul, 0.1f, 50.f, L"x%.2f");
         Slider(g, cx, cy + 130, L"点数倍率", &C.pointsMul, 0.1f, 100.f, L"x%.1f");
         Toggle(g, cx, cy + 184, L"免费购买", &C.freeBuy);
-        Button(g, cx, cy + 230, 372, L"拿取全部强化牌", &C.wantPerks);
-        Button(g, cx, cy + 270, 372, L"复活 / 通电", &C.wantRevive);
-        Button(g, cx, cy + 310, 372, L"全部门打开", &C.wantPower);
+        Toggle(g, cx, cy + 230, L"自动拿牌 (候选一出现就拿)", &C.autoPickCards);
+        Button(g, cx, cy + 276, 372, L"立刻拿取当前候选牌", &C.wantPerks);
+        Button(g, cx, cy + 316, 372, L"复活 / 通电", &C.wantRevive);
+        Button(g, cx, cy + 356 - 46, 372, L"全部门打开", &C.wantPower);
+        Toggle(g, cx, cy + 356, L"无限点数 (HUD 显示无限)", &C.scoreBoost);
+        Slider(g, cx, cy + 400, L"命中得分", &C.scoreHit, 0.f, 5000.f, L"%.0f");
+        Slider(g, cx, cy + 446, L"击杀得分", &C.scoreKill, 0.f, 50000.f, L"%.0f");
+        Slider(g, cx, cy + 492, L"爆头击杀得分", &C.scoreHead, 0.f, 50000.f, L"%.0f");
     }
 }
 
