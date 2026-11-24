@@ -1010,6 +1010,7 @@ static bool MouseIn(float x, float y, float w, float h) {
     return g_mx >= x && g_mx <= x + w && g_my >= y && g_my <= y + h;
 }
 static bool Clicked(float x, float y, float w, float h) {
+    if (g_clickLatch && MouseIn(x, y, w, h)) L("click hit %.0f,%.0f box %.0f,%.0f", g_mx, g_my, x, y);
     return g_clickLatch && MouseIn(x, y, w, h);
 }
 
@@ -1344,7 +1345,7 @@ static LRESULT CALLBACK MenuProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                         dx = (int)((float)dx / 65535.f * (float)MENU_W) - (int)g_vx;
                         dy = (int)((float)dy / 65535.f * (float)MENU_H) - (int)g_vy;
                     }
-                    if (ri->data.mouse.usButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN) g_clickLatch = true;
+                    if (ri->data.mouse.usButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN) { g_clickLatch = true; L("raw down at %.0f,%.0f", g_vx, g_vy); }
                     if (ri->data.mouse.usButtonFlags & RI_MOUSE_LEFT_BUTTON_UP) g_mdown = false;
                     g_vx += (float)dx * 1.0f;
                     g_vy += (float)dy * 1.0f;
@@ -1355,6 +1356,15 @@ static LRESULT CALLBACK MenuProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
+    case WM_HOTKEY:
+        if (wp == 77) {                       // INSERT: toggle the menu
+            g_menuOpen = !g_menuOpen;
+            L("menu=%s (hotkey)", g_menuOpen ? "open" : "closed");
+        } else if (wp == 78) {                    // END: unload
+            L("END pressed - unloading");
+            g_running = false;
+        }
+        return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_ERASEBKGND:
@@ -1392,6 +1402,7 @@ static void RenderMenuWindow() {
     int py = gy + (ght - MENU_H) / 2;
     SetWindowPos(g_menuWnd, HWND_TOPMOST, px, py, MENU_W, MENU_H, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
+    g_mx = g_vx; g_my = g_vy;   // hit-test with exactly what we draw
     Graphics g(g_mmdc);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
@@ -1428,7 +1439,7 @@ static void CreateMenuWindowOnce() {
     // unique class per module instance: a class registered by an earlier (unloaded)
     // copy of this DLL cannot be reused - CreateWindowExW then fails with ERROR_INVALID_HANDLE
     static wchar_t cls[64]{};
-    swprintf(cls, 64, L"MortuusModMenu_%p", (void*)g_self);
+    swprintf(cls, 64, L"MortuusModMenu_%p_%lu", (void*)g_self, (unsigned long)GetTickCount());
     WNDCLASSEXW mc{};
     mc.cbSize = sizeof(mc);
     mc.style = CS_HREDRAW | CS_VREDRAW;
@@ -1443,6 +1454,11 @@ static void CreateMenuWindowOnce() {
                                 nullptr, nullptr, g_self, nullptr);
     DWORD crErr = GetLastError();
     L("menu hwnd=%p createErr=%lu regErr=%lu", (void*)g_menuWnd, crErr, regErr);
+    if (g_menuWnd) {
+        BOOL h1 = RegisterHotKey(g_menuWnd, 77, 0x4000 /*MOD_NOREPEAT*/, VK_INSERT);
+        BOOL h2 = RegisterHotKey(g_menuWnd, 78, 0x4000 /*MOD_NOREPEAT*/, VK_END);
+        L("hotkeys: insert=%d end=%d err=%lu", h1, h2, GetLastError());
+    }
     if (!g_rawReg) {
         RAWINPUTDEVICE rid{};
         rid.usUsagePage = 0x01; rid.usUsage = 0x02;
@@ -1645,7 +1661,8 @@ static DWORD WINAPI Worker(LPVOID) {
         }
     }
     L("resolve ok");
-    InstallSetPosHook();
+    // set_position/set_localPosition MethodInfo hooks removed: pinHits stayed 0 and
+    // swapping slots on that hot Unity API destabilised the game.
     {   // diagnostic: prove raw field writes work by bumping the player's point counter
         Il2CppClass* npc = FindClass("Brutalist.Net", "NetPlayer");
         if (npc) {
@@ -1712,7 +1729,14 @@ static DWORD WINAPI Worker(LPVOID) {
         // input
         POINT pt{}; GetCursorPos(&pt);
         RECT wr{}; GetWindowRect(g_ov, &wr);
-        if (g_menuOpen && g_menuWnd) { g_mx = g_vx; g_my = g_vy; }   // virtual cursor from raw input
+        if (g_menuOpen && g_menuWnd) {
+            RECT mr{}; GetWindowRect(g_menuWnd, &mr);
+            if (pt.x >= mr.left && pt.x < mr.right && pt.y >= mr.top && pt.y < mr.bottom) {
+                g_vx = (float)(pt.x - mr.left);      // real cursor is over the menu
+                g_vy = (float)(pt.y - mr.top);
+            }
+            g_mx = g_vx; g_my = g_vy;
+        }
         else { g_mx = pt.x - wr.left; g_my = pt.y - wr.top; }
         if (g_mdown && !g_mprev) g_clickLatch = true;   // edge BEFORE prev is overwritten
         g_mprev = g_mdown;
@@ -1731,21 +1755,9 @@ static DWORD WINAPI Worker(LPVOID) {
             if (g_menuWnd && !hiddenDone) { ShowWindow(g_menuWnd, SW_HIDE); hiddenDone = true; }
             if (g_menuOpen) hiddenDone = false;
         }
-        int kIns = (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0;
-        int kEnd = (GetAsyncKeyState(VK_END) & 0x8000) != 0;
-        if (kIns && !g_hotkeyPrev[VK_INSERT]) {
-            g_menuOpen = !g_menuOpen;
-            // NOTE: never drop WS_EX_TRANSPARENT. Making this huge layered window
-            // hit-testable makes the fullscreen Unity window lose focus/device
-            // (white screen, then crash). Menu clicks are read via GetAsyncKeyState.
-            L("menu=%s (click-through)", g_menuOpen ? "open" : "closed");
-        }
-        if (kEnd && !g_hotkeyPrev[VK_END]) {
-            L("END pressed — unloading");
-            g_running = false;
-        }
-        g_hotkeyPrev[VK_INSERT] = kIns;
-        g_hotkeyPrev[VK_END] = kEnd;
+        // INSERT / END come through RegisterHotKey -> WM_HOTKEY in MenuProc.
+        // Do NOT also poll GetAsyncKeyState here: both paths would fire and the
+        // menu would toggle twice (open then instantly closed).
 
         RefreshCamera();
         if (now - lastScan > 2500) {
