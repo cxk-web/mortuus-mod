@@ -215,6 +215,7 @@ static const char* kTabs[6] = { "视觉", "自瞄", "武器", "敌人", "波次"
 // mouse state
 static int g_mx = 0, g_my = 0;
 static bool g_mdown = false, g_mprev = false;
+static bool g_clickLatch = false;   // set by the input loop, consumed by one DrawMenu pass
 static int g_hotkeyPrev[256] = { 0 };
 
 // saved originals for restore
@@ -1009,7 +1010,7 @@ static bool MouseIn(float x, float y, float w, float h) {
     return g_mx >= x && g_mx <= x + w && g_my >= y && g_my <= y + h;
 }
 static bool Clicked(float x, float y, float w, float h) {
-    return g_mdown && !g_mprev && MouseIn(x, y, w, h);
+    return g_clickLatch && MouseIn(x, y, w, h);
 }
 
 // ---- keyboard navigation -------------------------------------------------
@@ -1227,7 +1228,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         if (Clicked(sx + 8, iy, sw - 16, 34)) g_tab = i;
     }
     Text(g, L"INSERT 开关  END 卸载", RectF(sx + 8, sy + sh - 30, sw - 16, 24), Color(255, 214, 212, 232), g_fontS);
-    Text(g, L"↑↓ 选择 空格 切换 ←→ 调节 TAB 换页", RectF(sx + 8, sy + sh - 50, sw - 16, 22), Color(255, 186, 184, 210), g_fontS);
+    Text(g, L"鼠标/↑↓ 选择  空格 切换  ←→ 调节  TAB 换页", RectF(sx + 8, sy + sh - 50, sw - 16, 22), Color(255, 186, 184, 210), g_fontS);
 
     // content
     float cx = x + sw + 22, cy = sy + 16;
@@ -1300,6 +1301,158 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, m, wp, lp);
 }
 
+// ---- dedicated menu window ------------------------------------------------
+// The fullscreen overlay must stay click-through (making it hit-testable killed
+// the Unity device: black -> white -> crash). The menu therefore lives in its own
+// small layered window that CAN be hit-tested: 760x520, WS_EX_NOACTIVATE so the
+// game keeps focus, per-pixel alpha so the glass look survives.
+static HWND g_menuWnd = nullptr;
+static HDC  g_mmdc = nullptr;
+static HBITMAP g_mmbmp = nullptr;
+static void* g_mbits = nullptr;
+static const int MENU_W = 760, MENU_H = 520;
+// The game captures the mouse (SetCapture + ClipCursor), so WM_MOUSEMOVE and
+// WM_LBUTTONDOWN never reach our window. Raw Input with RIDEV_INPUTSINK still
+// delivers deltas, so the menu drives a virtual cursor from those.
+static float g_vx = MENU_W * 0.5f, g_vy = MENU_H * 0.5f;
+static bool  g_rawReg = false;
+
+static LRESULT CALLBACK MenuProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    switch (m) {
+    case WM_MOUSEMOVE:
+        g_vx = (float)(short)LOWORD(lp);
+        g_vy = (float)(short)HIWORD(lp);
+        return 0;
+    case WM_LBUTTONDOWN:
+        g_vx = (float)(short)LOWORD(lp);
+        g_vy = (float)(short)HIWORD(lp);
+        g_mdown = true;
+        return 0;
+    case WM_LBUTTONUP:
+        g_mdown = false;
+        return 0;
+    case WM_INPUT: {
+        UINT sz = 0;
+        GetRawInputData((HRAWINPUT)lp, RID_INPUT, nullptr, &sz, sizeof(RAWINPUTHEADER));
+        if (sz && sz <= 256) {
+            BYTE buf[256]{};
+            if (GetRawInputData((HRAWINPUT)lp, RID_INPUT, buf, &sz, sizeof(RAWINPUTHEADER)) == sz) {
+                RAWINPUT* ri = (RAWINPUT*)buf;
+                if (ri->header.dwType == RIM_TYPEMOUSE) {
+                    int dx = ri->data.mouse.lLastX, dy = ri->data.mouse.lLastY;
+                    if (ri->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) {
+                        dx = (int)((float)dx / 65535.f * (float)MENU_W) - (int)g_vx;
+                        dy = (int)((float)dy / 65535.f * (float)MENU_H) - (int)g_vy;
+                    }
+                    if (ri->data.mouse.usButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN) g_clickLatch = true;
+                    if (ri->data.mouse.usButtonFlags & RI_MOUSE_LEFT_BUTTON_UP) g_mdown = false;
+                    g_vx += (float)dx * 1.0f;
+                    g_vy += (float)dy * 1.0f;
+                    if (g_vx < 0) g_vx = 0; if (g_vx > MENU_W - 1) g_vx = (float)(MENU_W - 1);
+                    if (g_vy < 0) g_vy = 0; if (g_vy > MENU_H - 1) g_vy = (float)(MENU_H - 1);
+                }
+            }
+        }
+        return 0;
+    }
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+    case WM_ERASEBKGND:
+        return 1;
+    default:
+        return DefWindowProcW(h, m, wp, lp);
+    }
+}
+
+static bool EnsureMenuSurface() {
+    if (g_mmdc && g_mbits) return true;
+    HDC screen = GetDC(nullptr);
+    g_mmdc = CreateCompatibleDC(screen);
+    ReleaseDC(nullptr, screen);
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = MENU_W;
+    bi.bmiHeader.biHeight = -MENU_H;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    g_mmbmp = CreateDIBSection(g_mmdc, &bi, DIB_RGB_COLORS, &g_mbits, nullptr, 0);
+    if (!g_mmbmp) return false;
+    SelectObject(g_mmdc, g_mmbmp);
+    return true;
+}
+
+static void RenderMenuWindow() {
+    if (!g_menuWnd || !g_game) return;
+    if (!EnsureMenuSurface()) return;
+    RECT gr{}; GetWindowRect(g_game, &gr);
+    int gx = gr.left, gy = gr.top;
+    int gwin = gr.right - gr.left, ght = gr.bottom - gr.top;
+    int px = gx + (gwin - MENU_W) / 2;
+    int py = gy + (ght - MENU_H) / 2;
+    SetWindowPos(g_menuWnd, HWND_TOPMOST, px, py, MENU_W, MENU_H, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+
+    Graphics g(g_mmdc);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+    g.SetCompositingMode(CompositingModeSourceCopy);
+    g.Clear(Color(0, 0, 0, 0));
+    g.SetCompositingMode(CompositingModeSourceOver);
+    DrawMenu(g, MENU_W, MENU_H);
+    g_clickLatch = false;   // one menu frame consumes at most one click
+    {   // software cursor: the OS cursor stays hidden by the game
+        SolidBrush cb(Color(255, 255, 255, 255));
+        PointF tri[3] = { PointF(g_vx, g_vy), PointF(g_vx, g_vy + 17.f), PointF(g_vx + 12.f, g_vy + 12.f) };
+        Pen cp(Color(255, 20, 20, 27), 1.6f);
+        g.FillPolygon(&cb, tri, 3);
+        g.DrawPolygon(&cp, tri, 3);
+    }
+    ApplyKeyboard();
+
+    if (g_mbits) {
+        unsigned int* p = (unsigned int*)g_mbits;
+        int n = MENU_W * MENU_H;
+        for (int i = 0; i < n; ++i) { unsigned int v = p[i]; if (v & 0x00FFFFFFu) p[i] = v | 0xFF000000u; }
+    }
+    POINT dst{ px, py }; SIZE sz{ MENU_W, MENU_H }; POINT src{ 0, 0 };
+    BLENDFUNCTION bf{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    if (!UpdateLayeredWindow(g_menuWnd, nullptr, &dst, &sz, g_mmdc, &src, 0, &bf, ULW_ALPHA)) {
+        static int f = 0; if (f++ < 3) L("menu ULW failed err=%lu", GetLastError());
+    }
+}
+
+static void CreateMenuWindowOnce() {
+    static bool tried = false;
+    if (g_menuWnd || tried) return;
+    tried = true;
+    // unique class per module instance: a class registered by an earlier (unloaded)
+    // copy of this DLL cannot be reused - CreateWindowExW then fails with ERROR_INVALID_HANDLE
+    static wchar_t cls[64]{};
+    swprintf(cls, 64, L"MortuusModMenu_%p", (void*)g_self);
+    WNDCLASSEXW mc{};
+    mc.cbSize = sizeof(mc);
+    mc.style = CS_HREDRAW | CS_VREDRAW;
+    mc.lpfnWndProc = MenuProc;
+    mc.hInstance = g_self;
+    mc.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW);
+    mc.lpszClassName = cls;
+    RegisterClassExW(&mc);
+    DWORD regErr = GetLastError();
+    g_menuWnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                                cls, L"", WS_POPUP, 0, 0, MENU_W, MENU_H,
+                                nullptr, nullptr, g_self, nullptr);
+    DWORD crErr = GetLastError();
+    L("menu hwnd=%p createErr=%lu regErr=%lu", (void*)g_menuWnd, crErr, regErr);
+    if (!g_rawReg) {
+        RAWINPUTDEVICE rid{};
+        rid.usUsagePage = 0x01; rid.usUsage = 0x02;
+        rid.dwFlags = RIDEV_INPUTSINK;
+        rid.hwndTarget = g_menuWnd;
+        g_rawReg = RegisterRawInputDevices(&rid, 1, sizeof(rid)) == TRUE;
+        L("raw input sink: %s (err=%lu)", g_rawReg ? "ok" : "failed", GetLastError());
+    }
+}
+
 static void RenderFrame() {
     if (!g_ov || !g_game) return;
     RECT cr{}; GetClientRect(g_game, &cr);
@@ -1358,7 +1511,6 @@ static void RenderFrame() {
     }
 #endif
     DrawESP(g, client);
-    if (g_menuOpen) { DrawMenu(g, w, h); ApplyKeyboard(); }
 
     POINT dst{ tl.x, tl.y };
     SIZE sz{ w, h };
@@ -1538,7 +1690,16 @@ static DWORD WINAPI Worker(LPVOID) {
     int frames = 0;
     long renderMsSum = 0; int renderFrames = 0;
     ULONGLONG lastCombat = 0;
+    ULONGLONG lastMenuDraw = 0;
     while (g_running) {
+        {   // pump our own windows: WM_INPUT is a queued message, so Raw Input
+            // deltas only arrive if somebody dispatches the queue
+            MSG msg{};
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
         ULONGLONG now = (ULONGLONG)GetTickCount();
         g_game = FindWindowW(L"UnityWndClass", nullptr);
         if (!g_game) g_game = (HWND)0;
@@ -1551,10 +1712,25 @@ static DWORD WINAPI Worker(LPVOID) {
         // input
         POINT pt{}; GetCursorPos(&pt);
         RECT wr{}; GetWindowRect(g_ov, &wr);
-        g_mx = pt.x - wr.left; g_my = pt.y - wr.top;
+        if (g_menuOpen && g_menuWnd) { g_mx = g_vx; g_my = g_vy; }   // virtual cursor from raw input
+        else { g_mx = pt.x - wr.left; g_my = pt.y - wr.top; }
+        if (g_mdown && !g_mprev) g_clickLatch = true;   // edge BEFORE prev is overwritten
         g_mprev = g_mdown;
         g_mdown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
 
+        if (!g_menuWnd) CreateMenuWindowOnce();
+        if (g_menuOpen) {
+            // the game hides/clips the cursor while playing; free it so the menu
+            // window receives real mouse positions
+            static bool clipFreed = false;
+            if (!clipFreed) { ClipCursor(nullptr); clipFreed = true; }
+            ShowCursor(TRUE);
+            if (now - lastMenuDraw >= 16) { lastMenuDraw = now; RenderMenuWindow(); }
+        } else {
+            static bool hiddenDone = false;
+            if (g_menuWnd && !hiddenDone) { ShowWindow(g_menuWnd, SW_HIDE); hiddenDone = true; }
+            if (g_menuOpen) hiddenDone = false;
+        }
         int kIns = (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0;
         int kEnd = (GetAsyncKeyState(VK_END) & 0x8000) != 0;
         if (kIns && !g_hotkeyPrev[VK_INSERT]) {
