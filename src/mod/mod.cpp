@@ -102,6 +102,11 @@ struct Game {
     Il2CppClass* cDev = nullptr;      // Brutalist.Dungeon.DevCheats
     Il2CppClass* cGun = nullptr;      // Brutalist.Guns.GunDebug
     Il2CppClass* cScore = nullptr;    // scoring config (obfuscated "bfi")
+    Il2CppClass* cPool = nullptr;       // bnb: card pool, all static
+    const MethodInfo* mCardApply = nullptr;   // bnb.czq(bmy) -> bool
+    const MethodInfo* mCardRandom = nullptr;  // bnb.riu() -> bmy
+    const MethodInfo* mCardAdd = nullptr;     // bnb.riw(bmy) -> void
+    Il2CppClass* cGunState = nullptr;   // ProceduralGuns.ccb: live magazine / reserve
     Il2CppClass* cObj = nullptr;      // UnityEngine.Object
     Il2CppClass* cComp = nullptr;     // UnityEngine.Component
     Il2CppClass* cTr = nullptr;       // UnityEngine.Transform
@@ -195,7 +200,7 @@ bool scoreBoost = true; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 
     bool autoClear = false;   // DevCheats.KillAllZombies is a stub in this demo build    // clear the wave every few seconds instead of freezing zombies
     bool freezeZombies = true;      // zombie walk/run/sprint forced to 0
     bool freezeLockHard = false;   // OFF: writing Transform from a non-main thread crashes this game    // hard transform pin (crash-prone, off by default)
-    bool freezeHard = true;         // disable zombie AI components entirely    // lock zombie transforms + zero their MoveSpeed
+    bool freezeHard = false;        // disable the AI component (off: toggling freeze back on/off stays reversible)    // lock zombie transforms + zero their MoveSpeed
     // Waves
     bool waveCapOn = false;
     float waveHardCap = 520.f, waveConcurrent = 0.85f, waveSpawnRate = 0.3f;
@@ -208,6 +213,7 @@ bool scoreBoost = true; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 
     bool freeBuy = false;
     bool wantPerks = false, wantRefill = false, wantRevive = false, wantPower = false;
     bool autoPickCards = true;   // take every draft offer as soon as it appears
+bool wantAllCards = false;      // one-shot: apply every card in the pool
 };
 static Config C;
 
@@ -218,7 +224,13 @@ static bool g_running = true;
 static HWND g_ov = nullptr, g_game = nullptr;
 static HMODULE g_self = nullptr;
 static int g_tab = 0;
-static const char* kTabs[6] = { "视觉", "自瞄", "武器", "敌人", "波次", "玩家" };
+static const char* kTabs[7] = { "视觉", "自瞄", "武器", "敌人", "波次", "玩家", "卡牌" };
+static int g_cardPage = 0;
+// persistent fire flags: ApplyKeyboard writes these AFTER Button() ran this frame,
+// so a local bool would be thrown away and keyboard activation would never fire.
+static bool g_cardFire[9] = {};
+static bool g_cardPrev = false, g_cardNext = false, g_cardRand = false;
+static bool g_cardDraftTry = false;
 
 // mouse state
 static int g_mx = 0, g_my = 0;
@@ -334,6 +346,16 @@ static bool ResolveAll(bool firstTime) {
     G.cDev = FindClass("Brutalist.Dungeon", "DevCheats");
     G.cGun = FindClass("Brutalist.Guns", "GunDebug");
     G.cScore = FindClass("", "bfi");
+    G.cPool = FindClass("", "bnb");
+    if (G.cPool) {
+        G.mCardApply = FindMethod(G.cPool, "czq", 1);
+        G.mCardRandom = FindMethod(G.cPool, "riu", 0);
+        G.mCardAdd = FindMethod(G.cPool, "riw", 1);
+        L("resolve card pool bnb=%p apply=%p random=%p", (void*)G.cPool, (void*)G.mCardApply, (void*)G.mCardRandom);
+    G.cGunState = FindClass("ProceduralGuns", "ccb");
+    if (!G.cGunState) G.cGunState = FindClass("", "ccb");
+    L("resolve gun state ccb=%p", (void*)G.cGunState);
+    }
     L("resolve score class bfi=%p", (void*)G.cScore);
     G.cPlayer = FindClass("", "blq");
     G.cBvv = FindClass("", "bvv");
@@ -690,18 +712,68 @@ static void UpdateTargetsFast() {
     { TargGuard g; g_targets.swap(snap); }
 }
 
+static std::map<void*, float> g_baseZSpeed;   // EnemyStats.MoveSpeed as authored by the game
+static bool g_waveSaved = false;
+static bool g_freezeWasOn = false;
+
+static float ZombieBaseSpeed(void* obj) {
+    auto it = g_baseZSpeed.find(obj);
+    if (it != g_baseZSpeed.end()) return it->second;
+    void* st = Rd<void*>(obj, OFF_ZOMBIE_STATS);
+    if (!st) return -1.f;
+    float v = Rd<float>(st, OFF_STATS_MOVESPEED);
+    if (v > 0.f && v < 200.f) { g_baseZSpeed[obj] = v; return v; }
+    return -1.f;
+}
+
+static void RestoreFreeze() {
+    if (G.waves && g_waveSaved) {
+        Wr<float>(G.waves, OFF_W_WALK, S.wWalk);
+        Wr<float>(G.waves, OFF_W_RUN, S.wRun);
+        Wr<float>(G.waves, OFF_W_SPRINT, S.wSprint);
+        g_waveSaved = false;
+        L("freeze: restored waves walk=%.2f run=%.2f sprint=%.2f", S.wWalk, S.wRun, S.wSprint);
+    }
+    int nSpeed = 0;
+    for (auto& kv : g_baseZSpeed) {
+        void* st = Rd<void*>(kv.first, OFF_ZOMBIE_STATS);
+        if (!st) continue;
+        Wr<float>(st, OFF_STATS_MOVESPEED, kv.second);
+        ++nSpeed;
+    }
+    if (nSpeed) L("freeze: restored %d zombie move speeds", nSpeed);
+    int nEn = 0;
+    for (void* o : g_disabledZombies) {
+        if (!o || !G.mSetEnabled) continue;
+        unsigned char on = 1;
+        void* a[1] = { &on };
+        InvokeVoid(G.mSetEnabled, o, a);
+        ++nEn;
+    }
+    if (nEn) L("freeze: re-enabled %d zombies", nEn);
+    g_disabledZombies.clear();
+    g_frozenPos.clear();
+}
+
 static void ApplyFreeze() {
     static DWORD s_lastLock = 0;
     DWORD nowMs = GetTickCount();
+    bool wantFreeze = C.freezeZombies || C.freezeLockHard;
+    if (!wantFreeze) {
+        if (g_freezeWasOn) { g_freezeWasOn = false; RestoreFreeze(); }
+        for (auto& t : g_targets) t.hasFrozen = false;
+        return;
+    }
+    g_freezeWasOn = true;
     if (C.freezeLockHard && nowMs - s_lastLock < 120) return;   // rate-limit non-main-thread Unity calls
     s_lastLock = nowMs;
+
     if (G.waves && C.freezeZombies) {
-        static bool savedSpeeds = false;
-        if (!savedSpeeds) {
+        if (!g_waveSaved) {
             S.wWalk = Rd<float>(G.waves, OFF_W_WALK);
             S.wRun = Rd<float>(G.waves, OFF_W_RUN);
             S.wSprint = Rd<float>(G.waves, OFF_W_SPRINT);
-            savedSpeeds = true;
+            g_waveSaved = true;
             L("freeze: saved waves speeds walk=%.2f run=%.2f sprint=%.2f", S.wWalk, S.wRun, S.wSprint);
         }
         Wr<float>(G.waves, OFF_W_WALK, 0.f);
@@ -710,7 +782,8 @@ static void ApplyFreeze() {
         static bool logged = false;
         if (!logged) { logged = true; L("freeze: waves walk/run/sprint forced to 0"); }
         std::vector<Target> snap1; { TargGuard g; snap1 = g_targets; }
-        for (auto& t : snap1) {                 // also zero each enemy's own MoveSpeed
+        for (auto& t : snap1) {                 // also zero each enemy's own MoveSpeed (base kept for restore)
+            ZombieBaseSpeed(t.obj);
             void* st = Rd<void*>(t.obj, OFF_ZOMBIE_STATS);
             if (st) Wr<float>(st, OFF_STATS_MOVESPEED, 0.f);
         }
@@ -729,15 +802,13 @@ static void ApplyFreeze() {
                     L("freeze: disabled %p enabled_readback=%d", (void*)t.obj, r ? *(unsigned char*)((char*)r + 0x10) : -1);
                 }
             }
-        } else if (!C.freezeHard && !g_disabledZombies.empty()) {
-            for (void* o : g_disabledZombies) {
-                unsigned char on = 1;
-                void* a[1] = { &on };
-                if (o) InvokeVoid(G.mSetEnabled, o, a);
-            }
-            g_disabledZombies.clear();
-            L("freeze: zombies re-enabled");
         }
+    } else if (G.waves && !C.freezeZombies && g_waveSaved) {
+        Wr<float>(G.waves, OFF_W_WALK, S.wWalk);
+        Wr<float>(G.waves, OFF_W_RUN, S.wRun);
+        Wr<float>(G.waves, OFF_W_SPRINT, S.wSprint);
+        g_waveSaved = false;
+        L("freeze: waves restored (lock-only mode)");
     }
     if (!G.mSetPosition) return;
     std::vector<Target> snap2; { TargGuard g; snap2 = g_targets; }
@@ -760,13 +831,9 @@ static void ApplyFreeze() {
                 t.frozen = p; t.hasFrozen = true; g_frozenPos[t.obj] = p;
                 continue;
             }
-            static int dbg = 0;
-            if (dbg < 6) { ++dbg; V3 tp{}; bool ok = GetV3(G.mGetPosition, t.tr, &tp); L("fzdbg obj=%p tr=%p ok=%d trpos=(%.2f,%.2f,%.2f) anchor=(%.2f,%.2f,%.2f) eye=(%.2f,%.2f,%.2f)", (void*)t.obj, t.tr, (int)ok, tp.x, tp.y, tp.z, t.frozen.x, t.frozen.y, t.frozen.z, t.world.x, t.world.y, t.world.z); }
             V3 v = t.frozen;
             void* argv[1] = { &v };
             InvokeVoid(G.mSetPosition, t.tr, argv);
-            void* st = Rd<void*>(t.obj, OFF_ZOMBIE_STATS);
-            if (st) Wr<float>(st, OFF_STATS_MOVESPEED, 0.f);
         } else if (t.hasFrozen) {
             t.hasFrozen = false;
         }
@@ -774,13 +841,15 @@ static void ApplyFreeze() {
 }
 
 static void ApplyZombieSpeed() {
-    if (fabsf(C.zombieSpeedMul - 1.f) < 0.001f) return;
+    bool mulOn = fabsf(C.zombieSpeedMul - 1.f) >= 0.001f;
+    if (!mulOn && !g_freezeWasOn) return;
     for (auto& t : g_targets) {
         void* st = Rd<void*>(t.obj, OFF_ZOMBIE_STATS);
         if (!st) continue;
-        float base = Rd<float>(st, OFF_STATS_MOVESPEED);
-        float want = base * C.zombieSpeedMul;
-        Wr<float>(st, OFF_STATS_MOVESPEED, want);
+        float base = ZombieBaseSpeed(t.obj);
+        if (base < 0.f) continue;
+        float want = (C.freezeZombies && g_freezeWasOn) ? 0.f : base * C.zombieSpeedMul;
+        if (fabsf(Rd<float>(st, OFF_STATS_MOVESPEED) - want) > 0.0001f) Wr<float>(st, OFF_STATS_MOVESPEED, want);
     }
 }
 
@@ -834,6 +903,71 @@ static void ApplyScoreBoost() {
     *(int*)((char*)obj + OFF_SCORE_KILL) = (int)C.scoreKill;
     *(int*)((char*)obj + OFF_SCORE_HEAD) = (int)C.scoreHead;
 }
+// ProceduralGuns.ccb is the live weapon state (1 instance, found via FindAll).
+// +0x15C <bwfj>k__BackingField int = rounds in magazine, +0x160 <bwfk>k__BackingField int = reserve,
+// +0xB0 infiniteMagazine bool. Verified against the HUD reading 5 / 72.
+#define OFF_GUN_MAG      0x15C
+#define OFF_GUN_RESERVE  0x160
+#define OFF_GUN_INFMAG   0xB0
+
+static void* GunStateInst() {
+    static void* cached = nullptr;
+    static DWORD last = 0;
+    DWORD now = GetTickCount();
+    if (cached && now - last < 2000) return cached;
+    last = now;
+    cached = nullptr;
+    if (!G.cGunState) return nullptr;
+    std::vector<void*> v = FindAll(G.cGunState);
+    if (!v.empty()) cached = v[0];
+    return cached;
+}
+
+static void ApplyAmmo() {
+    if (!C.infMag && !C.infReserve) return;
+    void* w = GunStateInst();
+    if (!w) return;
+    static std::map<void*, int> s_magMax, s_resMax;
+    int mag = 0, res = 0;
+    memcpy(&mag, (char*)w + OFF_GUN_MAG, 4);
+    memcpy(&res, (char*)w + OFF_GUN_RESERVE, 4);
+    if (mag > 0 && mag < 1000) { int& m = s_magMax[w]; if (mag > m) m = mag; }
+    if (res >= 0 && res < 100000) { int& r = s_resMax[w]; if (res > r) r = res; }
+    int magMax = s_magMax[w], resMax = s_resMax[w];
+    // authoritative caps live in ProceduralGuns.WeaponFeelProfile (ccb+0x20):
+    // +0x30 magazineSize, +0x34 startingReserve
+    void* prof = nullptr;
+    memcpy(&prof, (char*)w + 0x20, 8);
+    if (prof) {
+        int cap = 0, rcap = 0;
+        memcpy(&cap, (char*)prof + 0x30, 4);
+        memcpy(&rcap, (char*)prof + 0x34, 4);
+        if (cap > 0 && cap < 1000) magMax = cap;
+        if (rcap > 0 && rcap < 100000) resMax = rcap;
+    }
+    if (C.infMag) {
+        unsigned char one = 1;
+        memcpy((char*)w + OFF_GUN_INFMAG, &one, 1);
+        if (magMax > 0 && mag < magMax) {
+            memcpy((char*)w + OFF_GUN_MAG, &magMax, 4);
+            static int n = 0;
+            if (n++ < 5) L("ammo: magazine %d -> %d (cap)", mag, magMax);
+        }
+    }
+    if (C.infReserve && resMax > 0 && res < resMax) {
+        memcpy((char*)w + OFF_GUN_RESERVE, &resMax, 4);
+        static int n2 = 0;
+        if (n2++ < 5) L("ammo: reserve %d -> %d (cap)", res, resMax);
+    }
+    static DWORD lastLog = 0;
+    if (GetTickCount() - lastLog > 5000) {
+        lastLog = GetTickCount();
+        L("ammo: state w=%p mag=%d/%d reserve=%d/%d", w,
+          *(int*)((char*)w + OFF_GUN_MAG), magMax,
+          *(int*)((char*)w + OFF_GUN_RESERVE), resMax);
+    }
+}
+
 static void ApplyWaves() {
     if (!G.waves) return;
     if (!S.haveWaves) {
@@ -944,8 +1078,125 @@ static int PickDraftCards(int maxPicks) {
     return picked;
 }
 
+// ---- card pool: bnb.bror is the full card list (List<bmy> static field) ----
+static void* PoolItems(int* countOut) {
+    if (countOut) *countOut = 0;
+    if (!G.cPool) return nullptr;
+    static FieldInfo* f = nullptr;
+    if (!f) f = g_api.class_get_field_from_name(G.cPool, "bror");
+    if (!f) return nullptr;
+    void* lst = nullptr; g_api.field_static_get_value(f, &lst);
+    if (!lst) return nullptr;
+    void* items = nullptr; memcpy(&items, (char*)lst + 0x10, 8);
+    int size = 0; memcpy(&size, (char*)lst + 0x18, 4);
+    if (countOut) *countOut = size;
+    return items;
+}
+
+static void* PoolCard(int i) {
+    int n = 0; void* items = PoolItems(&n);
+    if (!items || i < 0 || i >= n) return nullptr;
+    void* card = nullptr; memcpy(&card, (char*)items + 0x20 + (size_t)i * 8, 8);
+    return card;
+}
+
+static const char* PoolCardName(int i) {
+    static char buf[96]; buf[0] = 0;
+    void* card = PoolCard(i);
+    if (!card) return buf;
+    void* str = nullptr; memcpy(&str, (char*)card + 0x10, 8);
+    if (!str) return buf;
+    uint16_t* c = g_api.string_chars((Il2CppString*)str);
+    if (!c) return buf;
+    int k = 0;
+    while (c[k] && k < 90) { buf[k] = (char)(c[k] < 128 ? c[k] : '?'); ++k; }
+    buf[k] = 0;
+    return buf;
+}
+
+// applies one card through bnb.czq(bmy); logs before the call so a crash still leaves a trace
+static bool GiveCardIndex(int i) {
+    void* card = PoolCard(i);
+    if (!card) { L("card give: index %d out of range", i); return false; }
+    const char* nm = PoolCardName(i);
+    if (!G.mCardApply) { L("card give: czq missing"); return false; }
+    L("card give: calling czq('%s') card=%p", nm, card);
+    void* argv[1] = { card };
+    Il2CppObject* exc = nullptr;
+    Il2CppObject* r = InvokeObj(G.mCardApply, nullptr, argv, &exc);
+    int ok = r ? *(unsigned char*)((char*)r + 0x10) : -1;
+    L("card give: '%s' -> %d exc=%p", nm, ok, (void*)exc);
+    if (ok == 1) return true;
+    if (G.mCardAdd) {                        // bnb.riw(bmy): add-to-owned path
+        L("card add: riw('%s') card=%p", nm, card);
+        void* a3[1] = { card };
+        Il2CppObject* e3 = nullptr;
+        InvokeObj(G.mCardAdd, nullptr, a3, &e3);
+        L("card add: riw done exc=%p", (void*)e3);
+        if (!e3) return true;
+    }
+    // czq is only a predicate here; push the card into the draft offers list and take it
+    void* inst = RogueInst();
+    if (!inst || !G.mRoguePick) { L("card draft: no roguelike/pick"); return false; }
+    void* lst = nullptr; memcpy(&lst, (char*)inst + 0x68, 8);
+    if (!lst) { L("card draft: no offers list"); return false; }
+    void* items = nullptr; memcpy(&items, (char*)lst + 0x10, 8);
+    if (!items) { L("card draft: no items array"); return false; }
+    int cap = (int)g_api.array_length((Il2CppObject*)items);
+    if (cap < 1) { L("card draft: items cap %d", cap); return false; }
+    int size = 0; memcpy(&size, (char*)lst + 0x18, 4);
+    void* old0 = nullptr; memcpy(&old0, (char*)items + 0x20, 8);
+    memcpy((char*)items + 0x20, &card, 8);
+    int one = 1; memcpy((char*)lst + 0x18, &one, 4);
+    L("card draft: offering '%s' (was size=%d) then rhl(0)", nm, size);
+    int z = 0; void* argv2[1] = { &z };
+    Il2CppObject* exc2 = nullptr;
+    InvokeObj(G.mRoguePick, inst, argv2, &exc2);
+    int after = RogueOffers(inst);
+    L("card draft: rhl(0) exc=%p offers_now=%d (was %d)", (void*)exc2, after, size);
+    memcpy((char*)items + 0x20, &old0, 8);
+    if (after > size) { memcpy((char*)lst + 0x18, &size, 4); L("card draft: offers restored to %d", size); }
+    return exc2 == nullptr && after < 1;
+}
+
+static int g_draftTry = 0;
+static const char* kDraftCand[] = { "rif", "rih", "ris", "riy", "rij", "rhw", "rhh", "rhf", "rhd", "rhb" };
+static void TryStartDraft() {
+    void* inst = RogueInst();
+    if (!inst) { L("draft try: no roguelike instance"); return; }
+    const char* nm = kDraftCand[g_draftTry % (int)(sizeof(kDraftCand) / sizeof(kDraftCand[0]))];
+    ++g_draftTry;
+    const MethodInfo* m = FindMethod(G.cRogue, nm, 0);
+    L("draft try: %s() method=%p offers_before=%d", nm, (void*)m, RogueOffers(inst));
+    if (!m) return;
+    Il2CppObject* exc = nullptr;
+    InvokeObj(m, inst, nullptr, &exc);
+    L("draft try: %s exc=%p offers_after=%d", nm, (void*)exc, RogueOffers(inst));
+}
+
+static int GiveAllCards() {
+    int n = 0; PoolItems(&n);
+    int ok = 0;
+    for (int i = 0; i < n; ++i) if (GiveCardIndex(i)) ++ok;
+    L("card give all: %d/%d applied", ok, n);
+    return ok;
+}
+
+static void GiveRandomCard() {
+    if (!G.mCardRandom) { L("card random: riu missing"); return; }
+    Il2CppObject* exc = nullptr;
+    Il2CppObject* r = InvokeObj(G.mCardRandom, nullptr, nullptr, &exc);
+    L("card random: riu() -> %p exc=%p", (void*)r, (void*)exc);
+    if (!r || !G.mCardApply) return;
+    void* argv[1] = { (void*)r };
+    Il2CppObject* exc2 = nullptr;
+    Il2CppObject* r2 = InvokeObj(G.mCardApply, nullptr, argv, &exc2);
+    L("card random: czq -> %d exc=%p", r2 ? *(unsigned char*)((char*)r2 + 0x10) : -1, (void*)exc2);
+}
+
 static void FireActions() {
     if (C.wantPerks) { L("action: pick draft cards -> %d", PickDraftCards(3)); C.wantPerks = false; }
+    if (C.wantAllCards) { C.wantAllCards = false; L("action: give all cards -> %d", GiveAllCards()); }
     if (C.autoPickCards) {
         static DWORD s_lastPick = 0; DWORD tp = GetTickCount();
         if (tp - s_lastPick > 500) { s_lastPick = tp; PickDraftCards(3); }
@@ -1146,7 +1397,8 @@ static int RegisterRow(int kind, bool* b, float* f, float lo, float hi) {
 }
 
 static void ApplyKeyboard() {
-    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % 6; g_sel = 0; L("tab -> %d", g_tab); }
+    if (KeyOnce(VK_F8)) TryStartDraft();   // debug: probe DungeonRoguelike draft triggers
+    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % 7; g_sel = 0; L("tab -> %d", g_tab); }
     int n = (int)g_rows.size();
     if (n <= 0) { g_sel = 0; return; }
     if (g_sel >= n) g_sel = n - 1;
@@ -1408,7 +1660,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Tog(L"回血开启", &C.regenOn);
         Sld(L"回血延迟 (秒)", &C.regenDelay, 0.f, 20.f, L"%.1f");
         Sld(L"回血速度 (点/秒)", &C.regenPerSec, 1.f, 500.f, L"%.0f");
-    } else {
+    } else if (g_tab == 5) {
         Sec(L"状态");
         Tog(L"无敌", &C.god);
         Sld(L"伤害倍率", &C.dmgMul, 0.1f, 50.f, L"x%.2f");
@@ -1425,6 +1677,39 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sec(L"行动");
         Btn(L"复活 / 通电", &C.wantRevive);
         Btn(L"全部门打开", &C.wantPower);
+    } else {
+        Sec(L"卡牌库");
+        int total = 0; PoolItems(&total);
+        const int per = 9;
+        int pages = (total + per - 1) / per; if (pages < 1) pages = 1;
+        if (g_cardPage >= pages) g_cardPage = 0;
+        static int dbgNames = 0;
+        if (dbgNames < 1) {
+            ++dbgNames;
+            for (int k = 0; k < 4 && k < total; ++k)
+                L("pool card[%d] ptr=%p name='%s'", k, PoolCard(k), PoolCardName(k));
+        }
+        for (int i = 0; i < per; ++i) {
+            int idx = g_cardPage * per + i;
+            if (idx >= total) break;
+            wchar_t lb[180];
+            swprintf(lb, 180, L"%2d. %s", idx + 1, Widen(PoolCardName(idx)).c_str());
+            Btn(lb, &g_cardFire[i]);
+            if (g_cardFire[i]) { g_cardFire[i] = false; GiveCardIndex(idx); }
+        }
+        { wchar_t pg[64];
+          swprintf(pg, 64, L"第 %d / %d 页  (共 %d 张)", g_cardPage + 1, pages, total);
+          Text(g, pg, RectF(cx, cy, 372.f, 20.f), DimC(), g_fontS);
+          cy += 22.f; }
+        Btn(L"上一页", &g_cardPrev);
+        if (g_cardPrev) { g_cardPrev = false; g_cardPage = (g_cardPage + pages - 1) % pages; }
+        Btn(L"下一页", &g_cardNext);
+        if (g_cardNext) { g_cardNext = false; g_cardPage = (g_cardPage + 1) % pages; }
+        Btn(L"随机拿一张", &g_cardRand);
+        if (g_cardRand) { g_cardRand = false; GiveRandomCard(); }
+        Btn(L"尝试触发抽卡", &g_cardDraftTry);
+        if (g_cardDraftTry) { g_cardDraftTry = false; TryStartDraft(); }
+        Btn(L"拿取全部卡牌", &C.wantAllCards);
     }
 }
 
@@ -1726,7 +2011,7 @@ static DWORD WINAPI Worker(LPVOID) {
         if (now - lastApply > 250) {
             lastApply = now;
             if (!G.waves) { auto v = FindAll(G.cWaves); if (!v.empty()) { G.waves = (Il2CppObject*)v[0]; L("waves instance %p", G.waves); } }
-            ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyScoreBoost(); ApplyWaves(); FireActions();
+            ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyScoreBoost(); ApplyWaves(); FireActions();
         }
         RECT cr{}; GetClientRect(g_game, &cr);
         // game-side IL2CPP calls (set_position / field writes) are expensive and force
