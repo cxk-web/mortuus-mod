@@ -238,7 +238,7 @@ static bool g_cardTake = false;
 static std::set<std::string> g_granted;      // ids already handed out by the batch button
 static std::vector<int> g_allQueue;
 static bool CardBlocked(const std::string& id) {
-    static const char* bad[] = { "carpenter", "slam", "meleeexpert" };
+    static const char* bad[] = { "carpenter", "meleeexpert" };
     for (const char* b : bad) if (id == b) return true;
     return false;
 }
@@ -1147,6 +1147,26 @@ static bool GiveCardIndex(int i) {
     const char* id = PoolCardName(i);
     const char* title = PoolCardTitle(i);
     if (!G.mCardGive || !g_api.string_new) { L("card give: crz/string_new missing"); return false; }
+
+    // Our own ledger: the game happily applies the same card twice, and a second copy of a movement
+    // ability (double jump / wall run / slide) is what makes it die on the next jump. czq() below can
+    // only see passive stat cards, so it cannot be the whole guard.
+    if (g_granted.count(id)) {
+        L("card give: '%s' already granted by us, skipped", id);
+        return false;
+    }
+
+    // bnb.czq(card) -> bool is the game's own "already owns this card" predicate.
+    // Granting a duplicate makes the game stack a second copy of the effect, which is one of the
+    // ways we saw it die, so ask first and skip when it says yes.
+    if (G.mCardApply) {
+        void* a1[1] = { card };
+        Il2CppObject* e2 = nullptr;
+        Il2CppObject* r = InvokeObj(G.mCardApply, nullptr, a1, &e2);
+        int owned = 0;
+        if (r) memcpy(&owned, (char*)r + 0x10, 1);
+        if (owned) { L("card give: '%s' already owned (czq=1), skipped", id); return false; }
+    }
     Il2CppString* sid = g_api.string_new(id);
     if (!sid) { L("card give: string_new('%s') failed", id); return false; }
     L("card give: crz('%s' / %s)", id, title);
@@ -1154,6 +1174,7 @@ static bool GiveCardIndex(int i) {
     Il2CppObject* exc = nullptr;
     InvokeObj(G.mCardGive, nullptr, argv, &exc);
     L("card give: crz('%s') exc=%p", id, (void*)exc);
+    if (!exc) g_granted.insert(id);
     {
         void* w = GunStateInst();
         if (w) {
@@ -1990,7 +2011,8 @@ static DWORD WINAPI Worker(LPVOID) {
         }
     }
     L("resolve ok");
-    InstallSetPosHook();
+    // InstallSetPosHook();  -- off: pinHits stays 0 and writing into Unity's hot method slots is a
+    // needless crash surface while we are chasing native crashes. Re-enable only with evidence.
     {   // diagnostic: prove raw field writes work by bumping the player's point counter
         Il2CppClass* npc = FindClass("Brutalist.Net", "NetPlayer");
         if (npc) {
