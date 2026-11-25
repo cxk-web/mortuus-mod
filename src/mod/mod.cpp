@@ -106,6 +106,7 @@ struct Game {
     const MethodInfo* mCardApply = nullptr;   // bnb.czq(bmy) -> bool
     const MethodInfo* mCardRandom = nullptr;  // bnb.riu() -> bmy
     const MethodInfo* mCardAdd = nullptr;     // bnb.riw(bmy) -> void
+    const MethodInfo* mCardGive = nullptr;    // bnb.crz(string id) -> void: applies the card for real
     Il2CppClass* cGunState = nullptr;   // ProceduralGuns.ccb: live magazine / reserve
     Il2CppClass* cObj = nullptr;      // UnityEngine.Object
     Il2CppClass* cComp = nullptr;     // UnityEngine.Component
@@ -192,6 +193,9 @@ bool espIsland = false;
     // Weapon
     bool infMag = true, infReserve = true, noRecoil = false, noSpread = false;
 bool scoreBoost = true; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 5000.f;
+    float weaponDamage = 1.f;    // ccb+0x68 damageMultiplier
+    float weaponFireRate = 1.f;  // ccb+0x80 fireRateMultiplier
+    float weaponReload = 1.f;    // ccb+0x64 reloadSpeedMultiplier
     float fireRate = 1.f;
     // Enemy
     float zombieHpMul = 1.f;      // via DevCheats.DamageMultiplier inverse
@@ -351,6 +355,7 @@ static bool ResolveAll(bool firstTime) {
         G.mCardApply = FindMethod(G.cPool, "czq", 1);
         G.mCardRandom = FindMethod(G.cPool, "riu", 0);
         G.mCardAdd = FindMethod(G.cPool, "riw", 1);
+        G.mCardGive = FindMethod(G.cPool, "crz", 1);   // THE real "grant card by id"
         L("resolve card pool bnb=%p apply=%p random=%p", (void*)G.cPool, (void*)G.mCardApply, (void*)G.mCardRandom);
     G.cGunState = FindClass("ProceduralGuns", "ccb");
     if (!G.cGunState) G.cGunState = FindClass("", "ccb");
@@ -968,6 +973,45 @@ static void ApplyAmmo() {
     }
 }
 
+// ProceduralGuns.ccb also carries the real tuning multipliers (verified layout):
+// +0x64 reloadSpeedMultiplier  +0x68 damageMultiplier  +0x80 fireRateMultiplier
+// +0x88 magazineMultiplier     +0x8C reserveMultiplier +0x98 gunSpreadMultiplier
+// +0xB4 recoilMultiplier
+#define OFF_GUN_RELOAD   0x64
+#define OFF_GUN_DMG      0x68
+#define OFF_GUN_FIRE     0x80
+#define OFF_GUN_MAGMUL   0x88
+#define OFF_GUN_RESMUL   0x8C
+#define OFF_GUN_SPREAD   0x98
+#define OFF_GUN_RECOIL   0xB4
+
+static void WrF(void* o, int off, float v) { memcpy((char*)o + off, &v, 4); }
+
+static void ApplyWeaponTune() {
+    void* w = GunStateInst();
+    if (!w) return;
+    float dmg = C.weaponDamage, fire = C.weaponFireRate, reload = C.weaponReload;
+    if (dmg < 0.1f) dmg = 0.1f;
+    if (fire < 0.1f) fire = 0.1f;
+    if (reload < 0.1f) reload = 0.1f;
+    WrF(w, OFF_GUN_DMG,    dmg);
+    WrF(w, OFF_GUN_FIRE,   fire);
+    WrF(w, OFF_GUN_RELOAD, reload);
+    WrF(w, OFF_GUN_RECOIL, C.noRecoil ? 0.f : 1.f);
+    WrF(w, OFF_GUN_SPREAD, C.noSpread ? 0.f : 1.f);
+    static DWORD lastLog = 0;
+    if (GetTickCount() - lastLog > 5000) {
+        lastLog = GetTickCount();
+        float a = 0, b = 0, c = 0, d = 0, e = 0;
+        memcpy(&a, (char*)w + OFF_GUN_DMG, 4);
+        memcpy(&b, (char*)w + OFF_GUN_FIRE, 4);
+        memcpy(&c, (char*)w + OFF_GUN_RELOAD, 4);
+        memcpy(&d, (char*)w + OFF_GUN_RECOIL, 4);
+        memcpy(&e, (char*)w + OFF_GUN_SPREAD, 4);
+        L("weapon: dmg=%.2f fire=%.2f reload=%.2f recoil=%.2f spread=%.2f", a, b, c, d, e);
+    }
+}
+
 static void ApplyWaves() {
     if (!G.waves) return;
     if (!S.haveWaves) {
@@ -1100,6 +1144,22 @@ static void* PoolCard(int i) {
     return card;
 }
 
+static const char* PoolCardField(int i, int off) {
+    static char buf[96]; buf[0] = 0;
+    void* card = PoolCard(i);
+    if (!card) return buf;
+    void* str = nullptr; memcpy(&str, (char*)card + off, 8);
+    if (!str) return buf;
+    uint16_t* c = g_api.string_chars((Il2CppString*)str);
+    if (!c) return buf;
+    int k = 0;
+    while (c[k] && k < 90) { buf[k] = (char)(c[k] < 128 ? c[k] : '?'); ++k; }
+    buf[k] = 0;
+    return buf;
+}
+
+static const char* PoolCardTitle(int i) { return PoolCardField(i, 0x18); }   // "Speed Loader"
+
 static const char* PoolCardName(int i) {
     static char buf[96]; buf[0] = 0;
     void* card = PoolCard(i);
@@ -1114,49 +1174,23 @@ static const char* PoolCardName(int i) {
     return buf;
 }
 
-// applies one card through bnb.czq(bmy); logs before the call so a crash still leaves a trace
+// bnb.crz(string cardId) is the game's own "grant this card" entry:
+// verified live -- crz("mags") raised ccb reloadSpeedMultiplier 1.000 -> 1.080,
+// crz("pockets") raised reserve 80 -> 92. No draft needed, works mid-round.
 static bool GiveCardIndex(int i) {
     void* card = PoolCard(i);
     if (!card) { L("card give: index %d out of range", i); return false; }
-    const char* nm = PoolCardName(i);
-    if (!G.mCardApply) { L("card give: czq missing"); return false; }
-    L("card give: calling czq('%s') card=%p", nm, card);
-    void* argv[1] = { card };
+    const char* id = PoolCardName(i);
+    const char* title = PoolCardTitle(i);
+    if (!G.mCardGive || !g_api.string_new) { L("card give: crz/string_new missing"); return false; }
+    Il2CppString* sid = g_api.string_new(id);
+    if (!sid) { L("card give: string_new('%s') failed", id); return false; }
+    L("card give: crz('%s' / %s)", id, title);
+    void* argv[1] = { sid };
     Il2CppObject* exc = nullptr;
-    Il2CppObject* r = InvokeObj(G.mCardApply, nullptr, argv, &exc);
-    int ok = r ? *(unsigned char*)((char*)r + 0x10) : -1;
-    L("card give: '%s' -> %d exc=%p", nm, ok, (void*)exc);
-    if (ok == 1) return true;
-    if (G.mCardAdd) {                        // bnb.riw(bmy): add-to-owned path
-        L("card add: riw('%s') card=%p", nm, card);
-        void* a3[1] = { card };
-        Il2CppObject* e3 = nullptr;
-        InvokeObj(G.mCardAdd, nullptr, a3, &e3);
-        L("card add: riw done exc=%p", (void*)e3);
-        if (!e3) return true;
-    }
-    // czq is only a predicate here; push the card into the draft offers list and take it
-    void* inst = RogueInst();
-    if (!inst || !G.mRoguePick) { L("card draft: no roguelike/pick"); return false; }
-    void* lst = nullptr; memcpy(&lst, (char*)inst + 0x68, 8);
-    if (!lst) { L("card draft: no offers list"); return false; }
-    void* items = nullptr; memcpy(&items, (char*)lst + 0x10, 8);
-    if (!items) { L("card draft: no items array"); return false; }
-    int cap = (int)g_api.array_length((Il2CppObject*)items);
-    if (cap < 1) { L("card draft: items cap %d", cap); return false; }
-    int size = 0; memcpy(&size, (char*)lst + 0x18, 4);
-    void* old0 = nullptr; memcpy(&old0, (char*)items + 0x20, 8);
-    memcpy((char*)items + 0x20, &card, 8);
-    int one = 1; memcpy((char*)lst + 0x18, &one, 4);
-    L("card draft: offering '%s' (was size=%d) then rhl(0)", nm, size);
-    int z = 0; void* argv2[1] = { &z };
-    Il2CppObject* exc2 = nullptr;
-    InvokeObj(G.mRoguePick, inst, argv2, &exc2);
-    int after = RogueOffers(inst);
-    L("card draft: rhl(0) exc=%p offers_now=%d (was %d)", (void*)exc2, after, size);
-    memcpy((char*)items + 0x20, &old0, 8);
-    if (after > size) { memcpy((char*)lst + 0x18, &size, 4); L("card draft: offers restored to %d", size); }
-    return exc2 == nullptr && after < 1;
+    InvokeObj(G.mCardGive, nullptr, argv, &exc);
+    L("card give: crz('%s') exc=%p", id, (void*)exc);
+    return exc == nullptr;
 }
 
 static int g_draftTry = 0;
@@ -1636,7 +1670,9 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sec(L"手感");
         Tog(L"无后坐力", &C.noRecoil);
         Tog(L"无扩散", &C.noSpread);
-        Sld(L"射速倍率", &C.fireRate, 0.2f, 6.f, L"x%.2f");
+        Sld(L"伤害倍率", &C.weaponDamage, 0.1f, 50.f, L"x%.2f");
+        Sld(L"射速倍率", &C.weaponFireRate, 0.2f, 10.f, L"x%.2f");
+        Sld(L"换弹速度", &C.weaponReload, 0.2f, 10.f, L"x%.2f");
         Btn(L"立即补满弹药", &C.wantRefill);
     } else if (g_tab == 3) {
         Sec(L"敌人属性");
@@ -1693,7 +1729,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
             int idx = g_cardPage * per + i;
             if (idx >= total) break;
             wchar_t lb[180];
-            swprintf(lb, 180, L"%2d. %s", idx + 1, Widen(PoolCardName(idx)).c_str());
+            swprintf(lb, 180, L"%2d. %ls", idx + 1, Widen(PoolCardTitle(idx)).c_str());
             Btn(lb, &g_cardFire[i]);
             if (g_cardFire[i]) { g_cardFire[i] = false; GiveCardIndex(idx); }
         }
@@ -2011,7 +2047,7 @@ static DWORD WINAPI Worker(LPVOID) {
         if (now - lastApply > 250) {
             lastApply = now;
             if (!G.waves) { auto v = FindAll(G.cWaves); if (!v.empty()) { G.waves = (Il2CppObject*)v[0]; L("waves instance %p", G.waves); } }
-            ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyScoreBoost(); ApplyWaves(); FireActions();
+            ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyWeaponTune(); ApplyScoreBoost(); ApplyWaves(); FireActions();
         }
         RECT cr{}; GetClientRect(g_game, &cr);
         // game-side IL2CPP calls (set_position / field writes) are expensive and force
