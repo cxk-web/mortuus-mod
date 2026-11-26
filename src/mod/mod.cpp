@@ -105,11 +105,21 @@ struct Game {
     Il2CppClass* cPool = nullptr;       // bnb: card pool, all static
     Il2CppClass* cBmt = nullptr;        // bmt: element status controller
     Il2CppClass* cBjw = nullptr;        // bjw: element proc chance (pki)
-    Il2CppClass* cBoj = nullptr;        // boj: elite enemy (sfj)
-    Il2CppClass* cBni = nullptr;        // bni: heavy enemy
+    Il2CppClass* cBoj = nullptr;        // boj: elite enemy (sfj, RoundEnemyKind)
+    Il2CppClass* cBni = nullptr;        // bni: heavy boss enemy
+    Il2CppClass* cBvy = nullptr;        // bvy: Drone elite
+    Il2CppClass* cBwk = nullptr;        // bwk: Ram elite
+    Il2CppClass* cBwl = nullptr;        // bwl: Sentry elite
+    Il2CppClass* cBwm = nullptr;        // bwm: elite subclass
+    Il2CppClass* cBwn = nullptr;        // bwn: elite subclass
+    Il2CppClass* cBwo = nullptr;        // bwo: elite subclass
     Il2CppClass* cBnh = nullptr;        // bnh: buff/power-up drop manager
     Il2CppClass* cCamRig = nullptr;     // ProceduralGuns cbf: camera recoil rig
     Il2CppClass* cPhysics = nullptr;    // UnityEngine.Physics
+    Il2CppClass* cCollider = nullptr;   // UnityEngine.Collider
+    Il2CppClass* cRenderer = nullptr;   // UnityEngine.Renderer
+    const MethodInfo* mColliderBounds = nullptr; // Collider.get_bounds() -> Bounds
+    const MethodInfo* mRendererBounds = nullptr; // Renderer.get_bounds() -> Bounds
     const MethodInfo* mCardApply = nullptr;   // bnb.czq(bmy) -> bool
     const MethodInfo* mCardRandom = nullptr;  // bnb.riu() -> bmy
     const MethodInfo* mCardAdd = nullptr;     // bnb.riw(bmy) -> void
@@ -228,7 +238,7 @@ struct Config {
     int btPriority = 0;          // 0 = 准星最近 (屏幕中心), 1 = 距离最近 (米数)
     int btPart = 0;              // 0 = 头部, 1 = 胸部, 2 = 腿部
     float btFov = 260.f;         // 20..800 px
-    float btStrength = 10.0f;    // 0.0..10.0 (10.0 = 100% redirect)
+    float btChancePct = 100.f;   // 0..100% probability (default 100%, full lock on hit)
     int btTriggerMode = 0;       // 0 = 开火, 1 = 开镜, 2 = 开火/开镜同时, 3 = 任何, 4 = 指定按键
     int btKey = VK_LSHIFT;       // default Left Shift
     // Weapon
@@ -445,8 +455,18 @@ static bool ResolveAll(bool firstTime) {
     G.cBjw = FindClass("", "bjw");
     G.cBoj = FindClass("", "boj");
     G.cBni = FindClass("", "bni");
+    G.cBvy = FindClass("", "bvy");
+    G.cBwk = FindClass("", "bwk");
+    G.cBwl = FindClass("", "bwl");
+    G.cBwm = FindClass("", "bwm");
+    G.cBwn = FindClass("", "bwn");
+    G.cBwo = FindClass("", "bwo");
     G.cBnh = FindClass("", "bnh");
     G.cPhysics = FindClass("UnityEngine", "Physics");
+    G.cCollider = FindClass("UnityEngine", "Collider");
+    G.cRenderer = FindClass("UnityEngine", "Renderer");
+    if (G.cCollider) G.mColliderBounds = FindMethod(G.cCollider, "get_bounds", 0);
+    if (G.cRenderer) G.mRendererBounds = FindMethod(G.cRenderer, "get_bounds", 0);
     G.cGunState = FindClass("ProceduralGuns", "ccb");
     if (!G.cGunState) G.cGunState = FindClass("", "ccb");
     G.cCamRig = FindClass("ProceduralGuns", "cbf");
@@ -482,9 +502,13 @@ static bool ResolveAll(bool firstTime) {
         G.mCamPunch = FindMethod(G.cCamRig, "xop", 3);
     }
     if (firstTime) {
-        L("resolve p2: bmt=%p bjw=%p boj=%p bni=%p bnh=%p rph=%p xvm=%p xvn=%p phys=%p lc4=%p lc2=%p mask=0x%X riq=%p lcy=%p pki=%p sfj=%p xol=%p xop=%p",
-          (void*)G.cBmt, (void*)G.cBjw, (void*)G.cBoj, (void*)G.cBni, (void*)G.cBnh, (void*)G.mBnhDrop,
-          (void*)G.mGunXvm, (void*)G.mGunXvn, (void*)G.cPhysics, (void*)G.mLinecast4, (void*)G.mLinecast2, G.shotThroughMask,
+        L("resolve p2: bmt=%p bjw=%p boj=%p bni=%p elites=(%p,%p,%p,%p,%p,%p) bnh=%p rph=%p xvm=%p xvn=%p phys=%p lc4=%p col=%p(%p) rnd=%p(%p) mask=0x%X riq=%p lcy=%p pki=%p sfj=%p xol=%p xop=%p",
+          (void*)G.cBmt, (void*)G.cBjw, (void*)G.cBoj, (void*)G.cBni,
+          (void*)G.cBvy, (void*)G.cBwk, (void*)G.cBwl, (void*)G.cBwm, (void*)G.cBwn, (void*)G.cBwo,
+          (void*)G.cBnh, (void*)G.mBnhDrop,
+          (void*)G.mGunXvm, (void*)G.mGunXvn, (void*)G.cPhysics, (void*)G.mLinecast4,
+          (void*)G.cCollider, (void*)G.mColliderBounds, (void*)G.cRenderer, (void*)G.mRendererBounds,
+          G.shotThroughMask,
           (void*)G.mRogueRoll, (void*)G.mWaveLcy, (void*)G.mElemPki, (void*)G.mEliteSfj,
           (void*)G.mCamRecoil, (void*)G.mCamPunch);
     }
@@ -780,12 +804,39 @@ static V3 CameraPos() {
 }
 
 // ------------------------------------------------------------------ zombies
+enum EnemyKind {
+    EK_ZOMBIE = 0,
+    EK_LOPE,
+    EK_SKITTER,
+    EK_BLOATER,
+    EK_BOSS,
+    EK_DRONE,
+    EK_RAM,
+    EK_SENTRY,
+    EK_BWM,
+    EK_BWN,
+    EK_BWO,
+    EK_ELITE_OTHER
+};
+
+struct EliteBounds {
+    V3 center{};
+    V3 extents{};
+    bool valid = false;
+    bool hasHead = false;
+    V3 headPos{};
+};
+
 struct Target {
     void* obj;
     V3 world; V3 frozen{}; bool hasFrozen = false; void* tr = nullptr;
     float hp = 0, maxHp = 1; float dist = 0;
-    V3 sh{}; V3 sf{}; bool onOk = false;   // screen-space cache, filled on the main thread
+    V3 sh{}; V3 sf{}; bool onOk = false;   // screen-space cache
+    bool hasExactBox = false;
+    float bx1 = 0.f, by1 = 0.f, bx2 = 0.f, by2 = 0.f;
+    V3 headPos{}, chestPos{}, legPos{};
     bool visible = true;                  // Physics.Linecast cover check result
+    int kind = EK_ZOMBIE;
     int typeIdx = 0;
 };
 static std::vector<Target> g_targets;
@@ -803,10 +854,12 @@ static float g_btLockX = 0.f, g_btLockY = 0.f;
 static V3 g_btWorldTarget{};
 static volatile LONG g_btLockReady = 0;
 static std::map<void*, bool> g_visCache;
+static std::map<void*, EliteBounds> g_eliteBounds;
 static CRITICAL_SECTION g_visLock;
 static bool g_visLockInit = false;
 struct VisGuard { VisGuard() { if (g_visLockInit) EnterCriticalSection(&g_visLock); } ~VisGuard() { if (g_visLockInit) LeaveCriticalSection(&g_visLock); } };
 static size_t g_visCursor = 0;
+static size_t g_eliteCursor = 0;
 static void* g_origTick = nullptr;
 static volatile long g_ticks = 0;
 static std::vector<std::pair<void*, V3>> g_prevPos;   // for lead prediction
@@ -935,6 +988,153 @@ static std::vector<void*> CollectActiveZombies() {
     return out;
 }
 
+static int ClassifyEnemy(void* o) {
+    if (!o || !g_api.object_get_class) return EK_ZOMBIE;
+    Il2CppClass* k = g_api.object_get_class((Il2CppObject*)o);
+    if (!k || k == G.cBlb) return EK_ZOMBIE;
+    if (k == G.cBoj) {
+        if (!IsBadReadPtr(o, 0x120)) {
+            unsigned char rk = Rd<unsigned char>(o, 0x119); // boj.<bsoi>k__BackingField (RoundEnemyKind)
+            if (rk == 0) return EK_LOPE;
+            if (rk == 1) return EK_SKITTER;
+            if (rk == 2) return EK_BLOATER;
+        }
+        return EK_ELITE_OTHER;
+    }
+    if (k == G.cBni) return EK_BOSS;
+    if (k == G.cBvy) return EK_DRONE;
+    if (k == G.cBwk) return EK_RAM;
+    if (k == G.cBwl) return EK_SENTRY;
+    if (k == G.cBwm) return EK_BWM;
+    if (k == G.cBwn) return EK_BWN;
+    if (k == G.cBwo) return EK_BWO;
+    return EK_ELITE_OTHER;
+}
+
+static const wchar_t* EnemyKindLabel(int kind) {
+    switch (kind) {
+        case EK_LOPE:        return L"LOPE [精英]";
+        case EK_SKITTER:     return L"SKITTER [精英]";
+        case EK_BLOATER:     return L"BLOATER [精英]";
+        case EK_BOSS:        return L"BOSS";
+        case EK_DRONE:       return L"DRONE [精英]";
+        case EK_RAM:         return L"RAM [精英]";
+        case EK_SENTRY:      return L"SENTRY [精英]";
+        case EK_BWM:         return L"BWM [精英]";
+        case EK_BWN:         return L"BWN [精英]";
+        case EK_BWO:         return L"BWO [精英]";
+        case EK_ELITE_OTHER: return L"ELITE [精英]";
+        default:             return L"ZOMBIE";
+    }
+}
+
+static bool ComputeTargetGeometry(Target& t) {
+    V3 eye{};
+    if (!GetV3(G.mZombieEye, t.obj, &eye)) return false;
+    if (fabsf(eye.x) < 0.01f && fabsf(eye.z) < 0.01f) return false;
+
+    t.world = eye;
+    t.hasExactBox = false;
+    t.onOk = false;
+
+    if (t.kind == EK_ZOMBIE) {
+        t.headPos  = eye;
+        t.chestPos = V3{ eye.x, eye.y - 0.45f, eye.z };
+        t.legPos   = V3{ eye.x, eye.y - 1.10f, eye.z };
+        V3 hd = eye; hd.y += 0.28f;
+        V3 shh{}, sff{};
+        bool headOk = WorldToScreen(hd, &shh);
+        if (headOk && shh.x > -120.f && shh.x < (float)G.pixW + 120.f && shh.y > -250.f && shh.y < (float)G.pixH + 250.f) {
+            V3 ft = eye; ft.y -= 1.88f;
+            t.onOk = true;
+            t.sh = shh;
+            t.sf = WorldToScreen(ft, &sff) ? sff : shh;
+        } else {
+            t.sh = shh;
+            t.sf = shh;
+        }
+    } else {
+        EliteBounds eb{};
+        bool gotEb = false;
+        {
+            VisGuard vg;
+            auto ebit = g_eliteBounds.find(t.obj);
+            if (ebit != g_eliteBounds.end() && ebit->second.valid) {
+                eb = ebit->second;
+                gotEb = true;
+            }
+        }
+        if (gotEb) {
+            float botY = eb.center.y - eb.extents.y;
+            float topY = eb.center.y + eb.extents.y;
+            float h = std::max(0.25f, topY - botY);
+            float headFrac = (t.kind == EK_DRONE) ? 0.58f : (t.kind == EK_SKITTER ? 0.72f : (t.kind == EK_BOSS ? 0.86f : 0.84f));
+            t.world    = eb.center;
+            t.headPos  = eb.hasHead ? eb.headPos : V3{ eb.center.x, botY + h * headFrac, eb.center.z };
+            t.chestPos = V3{ eb.center.x, botY + h * (t.kind == EK_DRONE ? 0.50f : 0.58f), eb.center.z };
+            t.legPos   = V3{ eb.center.x, botY + h * (t.kind == EK_DRONE ? 0.28f : 0.25f), eb.center.z };
+
+            float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+            int hits = 0;
+            for (int c = 0; c < 8; ++c) {
+                V3 pt{
+                    eb.center.x + ((c & 1) ? eb.extents.x : -eb.extents.x),
+                    eb.center.y + ((c & 2) ? eb.extents.y : -eb.extents.y),
+                    eb.center.z + ((c & 4) ? eb.extents.z : -eb.extents.z)
+                };
+                V3 sc{};
+                if (WorldToScreen(pt, &sc)) {
+                    minX = std::min(minX, sc.x); minY = std::min(minY, sc.y);
+                    maxX = std::max(maxX, sc.x); maxY = std::max(maxY, sc.y);
+                    ++hits;
+                }
+            }
+            if (hits >= 4 && maxX > -120.f && minX < (float)G.pixW + 120.f && maxY > -250.f && minY < (float)G.pixH + 250.f) {
+                float bw = maxX - minX, bh = maxY - minY;
+                if (bw >= 3.f && bh >= 5.f && bw < (float)G.pixW * 1.8f && bh < (float)G.pixH * 1.8f) {
+                    t.onOk = true;
+                    t.hasExactBox = true;
+                    t.bx1 = minX; t.by1 = minY; t.bx2 = maxX; t.by2 = maxY;
+                    t.sh = V3{ (minX + maxX) * 0.5f, minY, 1.f };
+                    t.sf = V3{ (minX + maxX) * 0.5f, maxY, 1.f };
+                }
+            }
+        } else {
+            // Calibrated per-subtype coordinate reset while waiting for Collider.get_bounds()
+            float topAdd = 0.32f, botSub = 1.95f, chestSub = 0.50f, legSub = 1.25f, widMul = 0.40f;
+            if (t.kind == EK_BOSS)         { topAdd = 0.45f; botSub = 2.90f; chestSub = 0.85f; legSub = 1.90f; widMul = 0.48f; }
+            else if (t.kind == EK_DRONE)   { topAdd = 0.42f; botSub = 0.45f; chestSub = 0.00f; legSub = 0.28f; widMul = 0.95f; }
+            else if (t.kind == EK_SKITTER) { topAdd = 0.35f; botSub = 0.85f; chestSub = 0.22f; legSub = 0.55f; widMul = 0.85f; }
+            else if (t.kind == EK_BLOATER) { topAdd = 0.35f; botSub = 1.85f; chestSub = 0.45f; legSub = 1.15f; widMul = 0.56f; }
+            t.headPos  = eye;
+            t.chestPos = V3{ eye.x, eye.y - chestSub, eye.z };
+            t.legPos   = V3{ eye.x, eye.y - legSub, eye.z };
+            V3 hd = eye; hd.y += topAdd;
+            V3 shh{}, sff{};
+            if (WorldToScreen(hd, &shh) && shh.x > -120.f && shh.x < (float)G.pixW + 120.f && shh.y > -250.f && shh.y < (float)G.pixH + 250.f) {
+                V3 ft = eye; ft.y -= botSub;
+                t.onOk = true;
+                t.sh = shh;
+                t.sf = WorldToScreen(ft, &sff) ? sff : shh;
+                float hgt = std::max(6.f, fabsf(t.sf.y - t.sh.y));
+                float wid = hgt * widMul;
+                t.hasExactBox = true;
+                t.bx1 = t.sh.x - wid * 0.5f; t.by1 = t.sh.y;
+                t.bx2 = t.sh.x + wid * 0.5f; t.by2 = std::max(t.sh.y + 6.f, t.sf.y);
+            } else {
+                t.sh = shh; t.sf = shh;
+            }
+        }
+    }
+    t.dist = V3Len(V3Sub(t.world, g_camPos));
+    {
+        VisGuard vg;
+        auto vit = g_visCache.find(t.obj);
+        t.visible = (vit != g_visCache.end()) ? vit->second : true;
+    }
+    return true;
+}
+
 static void ScanTargets() {
     auto list = CollectActiveZombies();
     std::vector<Target> nw;
@@ -942,39 +1142,23 @@ static void ScanTargets() {
     for (void* o : list) {
         if (!IsZombieActive(o)) continue;
         Target t{}; t.obj = o;
-        if (!GetV3(G.mZombieEye, o, &t.world)) continue;
-        if (fabsf(t.world.x) < 0.01f && fabsf(t.world.z) < 0.01f) continue;  // uninitialised spawn slots
+        t.kind = ClassifyEnemy(o);
+        if (!ComputeTargetGeometry(t)) continue;
         t.hp = Rd<float>(o, OFF_ZOMBIE_HP);
         float mx = 0;
         if (GetF(G.mZombieMaxHp, o, &mx) && mx > 1.f) t.maxHp = mx; else t.maxHp = (t.hp > 1.f ? t.hp : 1.f);
         auto fz = g_frozenPos.find(o);
         if (fz != g_frozenPos.end()) { t.frozen = fz->second; t.hasFrozen = true; }
-        // screen-space cache (WorldToScreen), cull offscreen foot transform
-        V3 hd = t.world; hd.y += 0.28f;
-        V3 shh{}, sff{};
-        bool headOk = WorldToScreen(hd, &shh);
-        if (headOk && shh.x > -120.f && shh.x < (float)G.pixW + 120.f && shh.y > -250.f && shh.y < (float)G.pixH + 250.f) {
-            V3 ft = t.world; ft.y -= 1.88f;
-            t.onOk = true;
-            t.sh = shh;
-            t.sf = WorldToScreen(ft, &sff) ? sff : shh;
-        } else {
-            t.onOk = false;
-            t.sh = shh;
-            t.sf = shh;
-        }
-        t.dist = V3Len(V3Sub(t.world, g_camPos));
-        {
-            VisGuard vg;
-            auto vit = g_visCache.find(o);
-            t.visible = (vit != g_visCache.end()) ? vit->second : true;
-        }
         nw.push_back(t);
     }
     {
         VisGuard vg;
         for (auto it = g_visCache.begin(); it != g_visCache.end(); ) {
             if (!UnityAlive(it->first)) it = g_visCache.erase(it);
+            else ++it;
+        }
+        for (auto it = g_eliteBounds.begin(); it != g_eliteBounds.end(); ) {
+            if (!UnityAlive(it->first)) it = g_eliteBounds.erase(it);
             else ++it;
         }
     }
@@ -1004,7 +1188,7 @@ static void ScanTargets() {
 }
 
 // Cheap per-frame pass: reuses the object list from ScanTargets (no FindAll, no
-// transform lookups) and only refreshes eye position / hp / screen projection.
+// transform lookups) and only refreshes positions / hp / screen projection.
 // ScanTargets() runs periodically; this runs every frame so the boxes track smoothly.
 static void UpdateTargetsFast() {
     std::vector<Target> snap;
@@ -1014,29 +1198,8 @@ static void UpdateTargetsFast() {
     alive.reserve(snap.size());
     for (auto& t : snap) {
         if (!IsZombieActive(t.obj)) continue;
-        V3 eye{};
-        if (GetV3(G.mZombieEye, t.obj, &eye)) t.world = eye;
-        if (fabsf(t.world.x) < 0.01f && fabsf(t.world.z) < 0.01f) continue;
+        if (!ComputeTargetGeometry(t)) continue;
         t.hp = Rd<float>(t.obj, OFF_ZOMBIE_HP);
-        V3 hd = t.world; hd.y += 0.28f;
-        V3 shh{}, sff{};
-        bool headOk = WorldToScreen(hd, &shh);
-        if (headOk && shh.x > -120.f && shh.x < (float)G.pixW + 120.f && shh.y > -250.f && shh.y < (float)G.pixH + 250.f) {
-            V3 ft = t.world; ft.y -= 1.88f;
-            t.onOk = true;
-            t.sh = shh;
-            t.sf = WorldToScreen(ft, &sff) ? sff : shh;
-        } else {
-            t.onOk = false;
-            t.sh = shh;
-            t.sf = shh;
-        }
-        t.dist = V3Len(V3Sub(t.world, g_camPos));
-        {
-            VisGuard vg;
-            auto vit = g_visCache.find(t.obj);
-            t.visible = (vit != g_visCache.end()) ? vit->second : true;
-        }
         alive.push_back(t);
     }
     { TargGuard g; g_targets.swap(alive); }
@@ -1244,10 +1407,122 @@ static void UpdateVisibilityOnMainThread() {
     if (n > 0) g_visCursor = (g_visCursor + (size_t)std::max(1, checked)) % n;
 }
 
+static bool ReadBoundsMethod(const MethodInfo* m, void* comp, V3* outCenter, V3* outExtents) {
+    if (!m || !comp || !UnityAlive(comp)) return false;
+    Il2CppObject* exc = nullptr;
+    Il2CppObject* r = g_api.runtime_invoke(m, comp, nullptr, &exc);
+    if (exc || !r) return false;
+    V3 c{}, e{};
+    memcpy(&c, (char*)r + 0x10, 12);
+    memcpy(&e, (char*)r + 0x1C, 12);
+    e.x = fabsf(e.x); e.y = fabsf(e.y); e.z = fabsf(e.z);
+    if (e.x > 30.f || e.y > 30.f || e.z > 30.f || (e.x + e.y + e.z) < 0.05f) return false;
+    *outCenter = c; *outExtents = e;
+    return true;
+}
+
+static void AccumBounds(const MethodInfo* m, void* comp, V3* bmin, V3* bmax, int* count) {
+    V3 c{}, e{};
+    if (!ReadBoundsMethod(m, comp, &c, &e)) return;
+    if (*count == 0) {
+        *bmin = V3{ c.x - e.x, c.y - e.y, c.z - e.z };
+        *bmax = V3{ c.x + e.x, c.y + e.y, c.z + e.z };
+    } else {
+        bmin->x = std::min(bmin->x, c.x - e.x); bmin->y = std::min(bmin->y, c.y - e.y); bmin->z = std::min(bmin->z, c.z - e.z);
+        bmax->x = std::max(bmax->x, c.x + e.x); bmax->y = std::max(bmax->y, c.y + e.y); bmax->z = std::max(bmax->z, c.z + e.z);
+    }
+    ++(*count);
+}
+
+static void AccumColliderArray(void* arr, V3* bmin, V3* bmax, int* count) {
+    if (!arr || IsBadReadPtr(arr, 0x20)) return;
+    int len = std::min(16, (int)g_api.array_length((Il2CppObject*)arr));
+    for (int i = 0; i < len; ++i) {
+        void* c = Rd<void*>(arr, 0x20 + (size_t)i * 8);
+        if (c) AccumBounds(G.mColliderBounds, c, bmin, bmax, count);
+    }
+}
+
+static void AccumColliderList(void* lst, V3* bmin, V3* bmax, int* count) {
+    if (!lst || IsBadReadPtr(lst, 0x20)) return;
+    void* items = Rd<void*>(lst, 0x10);
+    int sz = std::min(16, Rd<int>(lst, 0x18));
+    if (!items || IsBadReadPtr(items, 0x20) || sz <= 0) return;
+    int cap = (int)g_api.array_length((Il2CppObject*)items);
+    if (sz > cap) sz = cap;
+    for (int i = 0; i < sz; ++i) {
+        void* c = Rd<void*>(items, 0x20 + (size_t)i * 8);
+        if (c) AccumBounds(G.mColliderBounds, c, bmin, bmax, count);
+    }
+}
+
+static void UpdateEliteBoundsOnMainThread() {
+    if (!g_running || !g_targLockInit || !G.mColliderBounds) return;
+    std::vector<Target> snap;
+    if (!TryEnterCriticalSection(&g_targLock)) return;
+    snap = g_targets;
+    LeaveCriticalSection(&g_targLock);
+    if (snap.empty()) return;
+
+    std::vector<size_t> eliteIdx;
+    for (size_t i = 0; i < snap.size(); ++i) {
+        if (snap[i].kind != EK_ZOMBIE) eliteIdx.push_back(i);
+    }
+    if (eliteIdx.empty()) return;
+
+    size_t ne = eliteIdx.size();
+    int checked = 0;
+    std::vector<std::pair<void*, EliteBounds>> updates;
+    updates.reserve(6);
+    for (size_t k = 0; k < ne && checked < 6; ++k) {
+        const Target& t = snap[eliteIdx[(g_eliteCursor + k) % ne]];
+        if (!UnityAlive(t.obj) || IsBadReadPtr(t.obj, 0x100)) continue;
+        ++checked;
+        V3 bmin{}, bmax{}; int count = 0;
+        EliteBounds eb{};
+        if (t.kind == EK_BOSS && !IsBadReadPtr(t.obj, 0x290)) {
+            AccumColliderArray(Rd<void*>(t.obj, 0x258), &bmin, &bmax, &count); // bni.brxp Collider[]
+            if (count == 0) AccumBounds(G.mColliderBounds, Rd<void*>(t.obj, 0x160), &bmin, &bmax, &count); // bni.brwc
+            if (count == 0) AccumColliderArray(Rd<void*>(t.obj, 0xD0), &bmin, &bmax, &count);  // bvz.bvep
+            if (count == 0 && G.mRendererBounds) AccumBounds(G.mRendererBounds, Rd<void*>(t.obj, 0x288), &bmin, &bmax, &count); // bni.brxy
+            void* headCol = Rd<void*>(t.obj, 0x168); // bni.brwd
+            V3 hc{}, he{};
+            if (headCol && ReadBoundsMethod(G.mColliderBounds, headCol, &hc, &he)) {
+                eb.hasHead = true; eb.headPos = hc;
+            }
+        } else if ((t.kind == EK_LOPE || t.kind == EK_SKITTER || t.kind == EK_BLOATER) && !IsBadReadPtr(t.obj, 0x160)) {
+            AccumBounds(G.mColliderBounds, Rd<void*>(t.obj, 0x148), &bmin, &bmax, &count); // boj.bsoq
+            AccumColliderList(Rd<void*>(t.obj, 0x150), &bmin, &bmax, &count);             // boj.bsor
+            if (count == 0) AccumColliderArray(Rd<void*>(t.obj, 0xD0), &bmin, &bmax, &count);
+        } else {
+            AccumColliderArray(Rd<void*>(t.obj, 0xD0), &bmin, &bmax, &count); // bvz.bvep
+        }
+        if (count > 0) {
+            eb.valid = true;
+            eb.center  = V3{ (bmin.x + bmax.x) * 0.5f, (bmin.y + bmax.y) * 0.5f, (bmin.z + bmax.z) * 0.5f };
+            eb.extents = V3{ (bmax.x - bmin.x) * 0.5f, (bmax.y - bmin.y) * 0.5f, (bmax.z - bmin.z) * 0.5f };
+            updates.push_back({ t.obj, eb });
+            static int s_ebLogs = 0;
+            if (s_ebLogs++ < 6) {
+                L("elite bounds [MT]: obj=%p kind=%ls cols=%d c=(%.1f,%.1f,%.1f) ext=(%.2f,%.2f,%.2f) head=%d",
+                  t.obj, EnemyKindLabel(t.kind), count,
+                  eb.center.x, eb.center.y, eb.center.z,
+                  eb.extents.x, eb.extents.y, eb.extents.z, (int)eb.hasHead);
+            }
+        }
+    }
+    if (!updates.empty() && g_visLockInit && TryEnterCriticalSection(&g_visLock)) {
+        for (auto& u : updates) g_eliteBounds[u.first] = u.second;
+        LeaveCriticalSection(&g_visLock);
+    }
+    g_eliteCursor = (g_eliteCursor + (size_t)std::max(1, checked)) % ne;
+}
+
 static void HookMainTick(void* self, const MethodInfo* m) {
     ++g_mtTicks;
     SyncBlzFreezeOnMainThread();
     UpdateVisibilityOnMainThread();
+    UpdateEliteBoundsOnMainThread();
     RunMtQueueOneTick();
     if (g_mtOrigTick) ((void(*)(void*, const MethodInfo*))g_mtOrigTick)(self, m);
 }
@@ -2229,10 +2504,9 @@ static void FireActions() {
 
 // ------------------------------------------------------------------ aimbot & bullet track
 static V3 TargetPartPos(const Target& t, int part) {
-    V3 p = t.world;
-    if (part == 1) p.y -= 0.45f;      // 胸部
-    else if (part == 2) p.y -= 1.10f; // 腿部
-    return p;
+    if (part == 1) return t.chestPos;
+    if (part == 2) return t.legPos;
+    return t.headPos;
 }
 
 static bool IsTriggerHeld(int mode, int customVk) {
@@ -2357,25 +2631,23 @@ static FnCcbXvn g_origCcbXvn = nullptr;
 static unsigned char HookBulletTrackXvn(void* self, V3* origin, V3* dir, void* hit, const MethodInfo* methodInfo) {
     V3 localDir{};
     V3* useDir = dir;
-    if (C.bt && !g_menuOpen && g_btLockReady && origin && dir && C.btStrength > 0.01f &&
+    if (C.bt && !g_menuOpen && g_btLockReady && origin && dir && C.btChancePct > 0.1f &&
         IsTriggerHeld(C.btTriggerMode, C.btKey)) {
-        V3 delta = V3Sub(g_btWorldTarget, *origin);
-        float len = V3Len(delta);
-        if (len > 0.1f && len < 400.f) {
-            V3 aimDir = V3Mul(delta, 1.f / len);
-            float s = std::max(0.f, std::min(1.f, C.btStrength / 10.f));
-            if (s >= 0.995f) {
-                localDir = aimDir;
-            } else {
-                V3 bl = V3Add(V3Mul(*dir, 1.f - s), V3Mul(aimDir, s));
-                float bLen = V3Len(bl);
-                localDir = (bLen > 1e-4f) ? V3Mul(bl, 1.f / bLen) : aimDir;
-            }
-            useDir = &localDir;
-            static int btLogs = 0;
-            if (btLogs++ < 5) {
-                L("bt [MT]: redirected shot -> target (%.1f,%.1f,%.1f) str=%.1f",
-                  g_btWorldTarget.x, g_btWorldTarget.y, g_btWorldTarget.z, C.btStrength);
+        static uint32_t s_btRng = 0x6D2B79F5u;
+        s_btRng ^= s_btRng << 13; s_btRng ^= s_btRng >> 17; s_btRng ^= s_btRng << 5;
+        uint32_t roll = s_btRng % 10000u;
+        uint32_t thresh = (uint32_t)(std::max(0.f, std::min(100.f, C.btChancePct)) * 100.f + 0.5f);
+        if (roll < thresh) {
+            V3 delta = V3Sub(g_btWorldTarget, *origin);
+            float len = V3Len(delta);
+            if (len > 0.1f && len < 400.f) {
+                localDir = V3Mul(delta, 1.f / len); // full lock on roll hit
+                useDir = &localDir;
+                static int btLogs = 0;
+                if (btLogs++ < 5) {
+                    L("bt [MT]: redirected shot -> target (%.1f,%.1f,%.1f) prob=%.0f%%",
+                      g_btWorldTarget.x, g_btWorldTarget.y, g_btWorldTarget.z, C.btChancePct);
+                }
             }
         }
     }
@@ -2822,14 +3094,29 @@ static void DrawESP(Graphics& g, const RECT& client) {
 
     for (auto& t : snap) {
         if (!t.onOk) continue;
-        float hx = t.sh.x * scale, hy = t.sh.y * vscale;
-        float fx = t.sf.x * scale, fy = t.sf.y * vscale;
-        if (hx < -50.f || hx > (float)G.pixW + 50.f || hy < -50.f || hy > (float)G.pixH + 50.f) continue;
-        float hgt = fabsf(fy - hy);
-        if (hgt < 6 || hgt > 1400) continue;
         if (t.dist > 300.f) continue;
-        float wid = hgt * 0.36f;
-        RectF box(hx - wid * 0.5f, hy, wid, hgt);
+        RectF box{};
+        float hx = t.sh.x * scale, hy = t.sh.y * vscale;
+        if (t.hasExactBox) {
+            float x1 = t.bx1 * scale, y1 = t.by1 * vscale;
+            float x2 = t.bx2 * scale, y2 = t.by2 * vscale;
+            float bw = x2 - x1, bh = y2 - y1;
+            if (bh < 5.f || bh > 1500.f || bw < 3.f || bw > 2400.f) continue;
+            box = RectF(x1, y1, bw, bh);
+            V3 shHead{};
+            if (WorldToScreen(t.headPos, &shHead)) {
+                hx = shHead.x * scale; hy = shHead.y * vscale;
+            } else {
+                hx = x1 + bw * 0.5f; hy = y1 + bh * 0.14f;
+            }
+        } else {
+            float fx = t.sf.x * scale, fy = t.sf.y * vscale;
+            if (hx < -50.f || hx > (float)G.pixW + 50.f || hy < -50.f || hy > (float)G.pixH + 50.f) continue;
+            float hgt = fabsf(fy - hy);
+            if (hgt < 6 || hgt > 1400) continue;
+            float wid = hgt * 0.36f;
+            box = RectF(hx - wid * 0.5f, hy, wid, hgt);
+        }
         float ratio = t.hp / (t.maxHp > 0.01f ? t.maxHp : 1.f);
         bool lowHp = (ratio < 0.4f);
         Pen* boxPen = C.espVisColor ? (t.visible ? &penVis : &penHidden) : (lowHp ? &penLow : &penNorm);
@@ -2844,16 +3131,15 @@ static void DrawESP(Graphics& g, const RECT& client) {
             g.FillRectangle(&brHpBar, box.X - 7.f, box.Y + box.Height * (1.f - cl), 4.f, box.Height * cl);
         }
         if (C.espHead) {
-            g.FillEllipse(dotBr, (REAL)(hx - 2.5f), (REAL)(hy - 5.5f), (REAL)5, (REAL)5);
+            g.FillEllipse(dotBr, (REAL)(hx - 2.5f), (REAL)(hy - 2.5f), (REAL)5, (REAL)5);
         }
         float mid = box.X + box.Width * 0.5f;
         if (C.espName) {
-            float pw = std::max(box.Width + 12.f, s_zombieW);
-            RectF nr(mid - pw * 0.5f, box.Y - 23.f, pw, 20.f);
-            g.FillRectangle(&brBg, nr.X, box.Y - 22.f, pw, 19.f);
-            RectF nrs(nr.X + 1.f, nr.Y + 1.f, nr.Width, nr.Height);
-            g.DrawString(L"ZOMBIE", -1, g_fontSB, nrs, &sf, &brShadow);
-            g.DrawString(L"ZOMBIE", -1, g_fontSB, nr, &sf, &brWhite);
+            const wchar_t* label = EnemyKindLabel(t.kind);
+            Color nameCol = (t.kind == EK_ZOMBIE) ? Color(255, 255, 255, 255)
+                          : (t.kind == EK_BOSS   ? Color(255, 255, 196, 68)
+                                                 : Color(255, 130, 226, 255));
+            DrawLabel(label, mid, box.Y - 23.f, box.Width + 12.f, nameCol);
         }
         float underY = box.Y + box.Height + 2.f;
         if (C.espDist) {
@@ -2949,7 +3235,6 @@ static void DrawMenu(Graphics& g, int w, int h) {
         bool* pFovDraw = isAim ? &C.aimDrawFov : &C.btDrawFov;
         bool* pLineDraw = isAim ? &C.aimDrawLine : &C.btDrawLine;
         float* pFov = isAim ? &C.aimFov : &C.btFov;
-        float* pStr = isAim ? &C.aimStrength : &C.btStrength;
         int* pPri = isAim ? &C.aimPriority : &C.btPriority;
         int* pPart = isAim ? &C.aimPart : &C.btPart;
         int* pMode = isAim ? &C.aimTriggerMode : &C.btTriggerMode;
@@ -2963,9 +3248,13 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Tog(L"显示范围圈", pFovDraw);
         Tog(isAim ? L"自瞄准线 (中心射线指向目标)" : L"子追准线 (中心射线指向目标)", pLineDraw);
         Sld(L"范围圈大小", pFov, 20.f, 800.f, L"%.0f px");
-        SldH(isAim ? L"自瞄强度" : L"子追强度", pStr, 0.f, 10.f, L"%.1f",
-             isAim ? L"自瞄强度：数字越大自瞄强度越大，10.0 时始终保持在指定部位"
-                   : L"子追强度：数字越大弹道修正越强，10.0 时 100% 命中指定部位");
+        if (isAim) {
+            SldH(L"自瞄强度", &C.aimStrength, 0.f, 10.f, L"%.1f",
+                 L"自瞄强度：数字越大自瞄强度越大，10.0 时始终保持在指定部位");
+        } else {
+            SldH(L"子追概率", &C.btChancePct, 0.f, 100.f, L"%.0f%%",
+                 L"子追概率 (0–100)：数字越大触发子弹追踪的概率越大，100% 时每发必中指定部位");
+        }
 
         Sec(L"目标判断与部位");
         const wchar_t* pris[2] = { L"准星最近 (屏幕中心)", L"距离最近 (三维米数)" };
