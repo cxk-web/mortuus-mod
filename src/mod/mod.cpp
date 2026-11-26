@@ -250,7 +250,7 @@ struct Config {
     int btKey = VK_LSHIFT;       // default Left Shift
     // Weapon
     bool infMag = false, infReserve = false, noRecoil = false, noSpread = false;
-    bool scoreBoost = false; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 5000.f;
+    bool scoreBoost = false; float scoreHit = 10.f, scoreKill = 60.f, scoreHead = 100.f;
     float weaponDamage = 1.f;    // ccb+0x68 damageMultiplier
     float weaponFireRate = 1.f;  // ccb+0x80 fireRateMultiplier
     float weaponReload = 1.f;    // ccb+0x64 reloadSpeedMultiplier
@@ -2221,25 +2221,29 @@ static bool g_scoreSaved = false;
 static unsigned char g_origScoreInf = 0;
 static int g_origScoreHit = 10, g_origScoreKill = 100, g_origScoreHead = 150;
 
-static void RestoreScoreState(bool refreshHud) {
+static void RestoreScoreState(bool fullRestore, bool refreshHud) {
     if (!g_scoreObj || !UnityAlive(g_scoreObj) || IsBadReadPtr(g_scoreObj, 0x68)) return;
     if (!g_scoreSaved) return;
     Wr<unsigned char>(g_scoreObj, OFF_SCORE_INF, g_origScoreInf);
-    Wr<int>(g_scoreObj, OFF_SCORE_HIT, g_origScoreHit);
-    Wr<int>(g_scoreObj, OFF_SCORE_KILL, g_origScoreKill);
-    Wr<int>(g_scoreObj, OFF_SCORE_HEAD, g_origScoreHead);
+    if (fullRestore) {
+        Wr<int>(g_scoreObj, OFF_SCORE_HIT, g_origScoreHit);
+        Wr<int>(g_scoreObj, OFF_SCORE_KILL, g_origScoreKill);
+        Wr<int>(g_scoreObj, OFF_SCORE_HEAD, g_origScoreHead);
+    }
     int pts = Rd<int>(g_scoreObj, OFF_SCORE_PTS);
     int earn = Rd<int>(g_scoreObj, OFF_SCORE_EARN);
     if (refreshHud) QueueMtJob(MT_REFRESH_SCORE, "", g_scoreObj, pts, earn);
-    L("score: restored inf=%d pts=%d earned=%d", (int)g_origScoreInf, pts, earn);
+    L("score: restored inf=%d full=%d pts=%d earned=%d", (int)g_origScoreInf, fullRestore ? 1 : 0, pts, earn);
 }
 
 static void ApplyScoreBoost() {
     if (!G.cScore) return;
     static ULONGLONG lastFind = 0;
     static bool s_wasOn = false;
+    static int s_lastHit = -1, s_lastKill = -1, s_lastHead = -1;
     if (!g_scoreObj || !UnityAlive(g_scoreObj)) {
         g_scoreObj = nullptr;
+        s_lastHit = s_lastKill = s_lastHead = -1;
         if (GetTickCount() - lastFind < 500) return;
         lastFind = GetTickCount();
         FieldInfo* fs = FindField(G.cScore, "<blhf>k__BackingField");
@@ -2262,18 +2266,28 @@ static void ApplyScoreBoost() {
         }
         return;
     }
+    if (!g_scoreSaved) {
+        g_origScoreInf = Rd<unsigned char>(g_scoreObj, OFF_SCORE_INF);
+        g_origScoreHit = Rd<int>(g_scoreObj, OFF_SCORE_HIT);
+        g_origScoreKill = Rd<int>(g_scoreObj, OFF_SCORE_KILL);
+        g_origScoreHead = Rd<int>(g_scoreObj, OFF_SCORE_HEAD);
+        g_scoreSaved = true;
+    }
+
+    // Always apply Hit / Kill / Headshot score values independently of 无限点数
+    int wantHit  = std::max(0, (int)roundf(C.scoreHit));
+    int wantKill = std::max(0, (int)roundf(C.scoreKill));
+    int wantHead = std::max(0, (int)roundf(C.scoreHead));
+    Wr<int>(g_scoreObj, OFF_SCORE_HIT,  wantHit);
+    Wr<int>(g_scoreObj, OFF_SCORE_KILL, wantKill);
+    Wr<int>(g_scoreObj, OFF_SCORE_HEAD, wantHead);
+    if (wantHit != s_lastHit || wantKill != s_lastKill || wantHead != s_lastHead) {
+        s_lastHit = wantHit; s_lastKill = wantKill; s_lastHead = wantHead;
+        L("score: rates hit=%d kill=%d head=%d", wantHit, wantKill, wantHead);
+    }
+
     if (C.scoreBoost) {
-        if (!g_scoreSaved) {
-            g_origScoreInf = Rd<unsigned char>(g_scoreObj, OFF_SCORE_INF);
-            g_origScoreHit = Rd<int>(g_scoreObj, OFF_SCORE_HIT);
-            g_origScoreKill = Rd<int>(g_scoreObj, OFF_SCORE_KILL);
-            g_origScoreHead = Rd<int>(g_scoreObj, OFF_SCORE_HEAD);
-            g_scoreSaved = true;
-        }
         Wr<unsigned char>(g_scoreObj, OFF_SCORE_INF, 1);
-        Wr<int>(g_scoreObj, OFF_SCORE_HIT,  (int)C.scoreHit);
-        Wr<int>(g_scoreObj, OFF_SCORE_KILL, (int)C.scoreKill);
-        Wr<int>(g_scoreObj, OFF_SCORE_HEAD, (int)C.scoreHead);
         if (!s_wasOn) {
             s_wasOn = true;
             QueueMtJob(MT_REFRESH_SCORE, "", g_scoreObj, Rd<int>(g_scoreObj, OFF_SCORE_PTS), Rd<int>(g_scoreObj, OFF_SCORE_EARN));
@@ -2281,7 +2295,7 @@ static void ApplyScoreBoost() {
         }
     } else if (s_wasOn) {
         s_wasOn = false;
-        RestoreScoreState(true);
+        RestoreScoreState(false, true);
     }
 }
 
@@ -3419,30 +3433,36 @@ static void SliderReset(Graphics& g, float x, float y, float w, const wchar_t* l
         *v = resetVal;
     }
 }
-static void SliderResetEdit(Graphics& g, float x, float y, float w, const wchar_t* label, float* v, float sldLo, float sldHi, float editLo, float editHi, float resetVal = 1.f) {
-    const float bw = 64.f, iw = 104.f;
-    float sw = w - bw - iw - 14.f;
-    wchar_t fmtBuf[32];
-    if (*v >= 1000.f) swprintf(fmtBuf, 32, L"x%.0f");
-    else swprintf(fmtBuf, 32, L"x%.2f");
-    Slider(g, x, y, sw, label, v, sldLo, sldHi, fmtBuf);
-
-    float ix = x + sw + 7.f;
+static void NumericInputReset(Graphics& g, float x, float y, float w, const wchar_t* label, float* v, float editLo, float editHi, float resetVal = 1.f) {
+    const float bw = 64.f, cardW = w - bw - 8.f;
+    float h = 48.f;
+    int row = RegisterRow(2, nullptr, v, editLo, std::min(editHi, 100.f));
     bool editing = (g_editFloatPtr == v);
-    bool ihov = MouseIn(ix, y, iw, 48.f);
-    FillRound(g, RectF(ix, y, iw, 48.f), 8.f, editing ? Color(255, 48, 40, 86) : (ihov ? Color(255, 40, 44, 64) : Color(255, 26, 29, 42)));
-    StrokeRound(g, RectF(ix + 0.5f, y + 0.5f, iw - 1.f, 47.f), 8.f, editing ? Accent(255) : (ihov ? ValueC() : Color(110, 145, 165, 220)), editing ? 1.8f : 1.1f);
+    bool hover = MouseIn(x, y, cardW, h);
+    bool sel = (row == g_sel);
+
+    FillRound(g, RectF(x, y, cardW, h), 8, (sel || editing) ? Color(255, 52, 42, 92) : (hover ? Color(255, 40, 44, 62) : Color(255, 30, 33, 46)));
+    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, cardW - 1.f, h - 1.f), 8, (sel || editing) ? Color(255, 180, 158, 255) : Color(70, 255, 255, 255), (sel || editing) ? 1.5f : 1.f);
+    Text(g, label, RectF(x + 14.f, y, cardW - 190.f, h), TextC(), g_font);
+
+    const float iw = 160.f;
+    float ix = x + cardW - iw - 10.f, iy = y + 7.f, ih = 34.f;
+    bool ihov = MouseIn(ix, iy, iw, ih);
+    FillRound(g, RectF(ix, iy, iw, ih), 7.f, editing ? Color(255, 44, 36, 82) : (ihov ? Color(255, 36, 40, 58) : Color(255, 20, 22, 34)));
+    StrokeRound(g, RectF(ix + 0.5f, iy + 0.5f, iw - 1.f, ih - 1.f), 7.f, editing ? Accent(255) : (ihov ? ValueC() : Color(120, 150, 175, 210)), editing ? 1.8f : 1.1f);
+
     wchar_t disp[64];
     if (editing) {
         std::wstring wb = Widen(g_editBuf);
-        swprintf(disp, 64, L"%ls_", wb.c_str());
+        swprintf(disp, 64, L"x%ls_", wb.c_str());
     } else if (*v >= 100.f) {
-        swprintf(disp, 64, L"%.0f", *v);
+        swprintf(disp, 64, L"x%.0f", *v);
     } else {
-        swprintf(disp, 64, L"%.2f", *v);
+        swprintf(disp, 64, L"x%.2f", *v);
     }
-    Text(g, disp, RectF(ix + 4.f, y, iw - 8.f, 48.f), editing ? TextC() : ValueC(), g_fontS, true);
-    if (Clicked(ix, y, iw, 48.f)) {
+    Text(g, disp, RectF(ix + 6.f, iy, iw - 12.f, ih), editing ? TextC() : ValueC(), g_fontSB, true);
+    if (Clicked(x, y, cardW, h)) {
+        g_sel = row;
         if (editing) {
             CommitNumericEdit();
         } else {
@@ -3457,12 +3477,12 @@ static void SliderResetEdit(Graphics& g, float x, float y, float w, const wchar_
         }
     }
 
-    float bx = ix + iw + 7.f;
-    bool bhov = MouseIn(bx, y, bw, 48.f);
-    FillRound(g, RectF(bx, y, bw, 48.f), 8, bhov ? Accent(255) : Color(255, 40, 44, 64));
-    StrokeRound(g, RectF(bx + 0.5f, y + 0.5f, bw - 1.f, 47.f), 8, bhov ? Color(255, 236, 232, 255) : Color(120, 155, 136, 255), bhov ? 1.5f : 1.f);
-    Text(g, L"重置", RectF(bx, y, bw, 48.f), TextC(), g_fontSB, true);
-    if (Clicked(bx, y, bw, 48.f) && v) {
+    float bx = x + w - bw;
+    bool bhov = MouseIn(bx, y, bw, h);
+    FillRound(g, RectF(bx, y, bw, h), 8, bhov ? Accent(255) : Color(255, 40, 44, 64));
+    StrokeRound(g, RectF(bx + 0.5f, y + 0.5f, bw - 1.f, h - 1.f), 8, bhov ? Color(255, 236, 232, 255) : Color(120, 155, 136, 255), bhov ? 1.5f : 1.f);
+    Text(g, L"重置", RectF(bx, y, bw, h), TextC(), g_fontSB, true);
+    if (Clicked(bx, y, bw, h) && v) {
         if (g_editFloatPtr == v) CancelNumericEdit();
         *v = resetVal;
     }
@@ -3731,11 +3751,11 @@ static void DrawMenu(Graphics& g, int w, int h) {
     };
     auto Btn = [&](const wchar_t* t, bool* fire) { Button(g, cx, cy, colW, t, fire); cy += rowB; };
 
-    auto SldR = [&](const wchar_t* t, float* v, float lo, float hi, const wchar_t* f) {
-        SliderReset(g, cx, cy, colW, t, v, lo, hi, f, 1.f); cy += rowS;
+    auto SldR = [&](const wchar_t* t, float* v, float lo, float hi, const wchar_t* f, float rst = 1.f) {
+        SliderReset(g, cx, cy, colW, t, v, lo, hi, f, rst); cy += rowS;
     };
-    auto SldRE = [&](const wchar_t* t, float* v, float sldLo, float sldHi, float editLo, float editHi) {
-        SliderResetEdit(g, cx, cy, colW, t, v, sldLo, sldHi, editLo, editHi, 1.f); cy += rowS;
+    auto NumRE = [&](const wchar_t* t, float* v, float editLo, float editHi, float rst = 1.f) {
+        NumericInputReset(g, cx, cy, colW, t, v, editLo, editHi, rst); cy += rowS;
     };
     auto SldH = [&](const wchar_t* t, float* v, float lo, float hi, const wchar_t* f, const wchar_t* tip) {
         SliderHelp(g, cx, cy, colW, t, v, lo, hi, f, tip); cy += rowS;
@@ -3845,7 +3865,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sld(L"元素触发概率", &C.elemChancePct, 0.f, 100.f, L"%.0f%%");
     } else if (g_tab == 4) {
         Sec(L"敌人属性");
-        SldRE(L"僵尸血量 (点框输入上限9999999)", &C.zombieHpMul, 0.1f, 20.f, 0.1f, 9999999.f);
+        NumRE(L"僵尸血量倍率 (上限9999999)", &C.zombieHpMul, 0.1f, 9999999.f, 1.f);
         SldR(L"僵尸移速倍率", &C.zombieSpeedMul, 0.1f, 5.f, L"x%.2f");
         Sec(L"行为");
         Tog(L"一击必杀", &C.oneHitKill);
@@ -3884,9 +3904,9 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Tog(L"免费购买", &C.freeBuy);
         Sec(L"点数");
         Tog(L"无限点数 (HUD 显示无限)", &C.scoreBoost);
-        Sld(L"命中得分", &C.scoreHit, 0.f, 5000.f, L"%.0f");
-        Sld(L"击杀得分", &C.scoreKill, 0.f, 50000.f, L"%.0f");
-        Sld(L"爆头击杀得分", &C.scoreHead, 0.f, 50000.f, L"%.0f");
+        SldR(L"命中得分", &C.scoreHit, 0.f, 5000.f, L"%.0f", 10.f);
+        SldR(L"击杀得分", &C.scoreKill, 0.f, 50000.f, L"%.0f", 60.f);
+        SldR(L"爆头击杀得分", &C.scoreHead, 0.f, 50000.f, L"%.0f", 100.f);
         Sec(L"强化牌");
         Tog(L"自动拿牌 (候选一出现就拿)", &C.autoPickCards);
         Btn(L"立刻拿取当前候选牌", &C.wantPerks);
@@ -4175,7 +4195,7 @@ static void SaveAndRestore() {
         if (itOh != g_savedOneHitHp.end()) Wr<float>(kv.first, OFF_ZOMBIE_HP, itOh->second);
     }
     if (G.bvv && UnityAlive(G.bvv)) Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, 0);
-    RestoreScoreState(false);
+    RestoreScoreState(true, false);
     L("restore: all saved values written back");
 }
 
@@ -4327,6 +4347,7 @@ static DWORD WINAPI Worker(LPVOID) {
         int kEnd = (sEnd & 0x8000) != 0;
         if ((kIns && !g_hotkeyPrev[VK_INSERT]) || ((sIns & 1) && !kIns && !g_hotkeyPrev[VK_INSERT])) {
             g_menuOpen = !g_menuOpen;
+            if (!g_menuOpen) CommitNumericEdit();
             g_clickLatch = false;
             g_dragRow = -1;
             memset(g_keyLatch, 0, sizeof(g_keyLatch));
