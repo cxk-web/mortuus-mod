@@ -222,10 +222,10 @@ enum : size_t {
 // ------------------------------------------------------------------ feature state
 struct Config {
     // ESP
-    bool esp = true, espBox = true, espName = true, espDist = true, espHpText = true, espHp = true, espHead = true;
+    bool esp = false, espBox = true, espName = true, espDist = true, espHpText = true, espHp = true, espHead = true;
     bool espVisColor = true;     // 掩体变色（可见绿 / 掩体后红）
     bool espRays = false;        // 灵动岛底部 -> 僵尸 的射线
-    bool espIsland = true;       // 顶部小灵动岛（显示剩余僵尸数）
+    bool espIsland = false;      // 顶部小灵动岛（显示剩余僵尸数）
     bool pauseOverlay = false;   // 诊断用：完全停止叠层渲染，判断卡顿来源
     // Aimbot (Tab 1 - completely independent from Bullet Track)
     bool aim = false, aimVisOnly = true, aimTrigger = false, aimDrawFov = true, aimDrawLine = true;
@@ -244,8 +244,8 @@ struct Config {
     int btTriggerMode = 0;       // 0 = 开火, 1 = 开镜, 2 = 开火/开镜同时, 3 = 任何, 4 = 指定按键
     int btKey = VK_LSHIFT;       // default Left Shift
     // Weapon
-    bool infMag = true, infReserve = true, noRecoil = false, noSpread = false;
-    bool scoreBoost = true; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 5000.f;
+    bool infMag = false, infReserve = false, noRecoil = false, noSpread = false;
+    bool scoreBoost = false; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 5000.f;
     float weaponDamage = 1.f;    // ccb+0x68 damageMultiplier
     float weaponFireRate = 1.f;  // ccb+0x80 fireRateMultiplier
     float weaponReload = 1.f;    // ccb+0x64 reloadSpeedMultiplier
@@ -260,25 +260,200 @@ struct Config {
     bool freezeZombies = false;     // freeze blz swarm + non-blb elites (reversible)
     bool freezeLockHard = false;   // OFF: writing Transform from a non-main thread crashes this game
     bool freezeHard = true;        // disable non-blb elite AI components on main thread
-    bool buffDropOverride = false; // override bnh.rph PowerUp drop probability
+    bool buffDropOverride = false; // override bmq.reo PowerUp drop probability
     float buffDropPct = 100.f;     // 0..100%
     // Waves
     bool waveCapOn = false;
     float waveHardCap = 520.f, waveConcurrent = 0.85f, waveSpawnRate = 0.3f;
     bool waveCountOn = false; float waveZombieCount = 30.f;
     bool eliteCountOn = false; float eliteCount = 8.f;
-    bool regenOn = true;
+    bool regenOn = false;
     float regenPerSec = 30.f, regenDelay = 4.f;
     float jumpRound = 1.f;
     // Player
-    bool god = true;
+    bool god = false;
     float dmgMul = 1.f, pointsMul = 1.f;
     bool freeBuy = false;
     bool wantPerks = false, wantRefill = false, wantRevive = false, wantPower = false;
-    bool autoPickCards = true;   // take every draft offer as soon as it appears
-bool wantAllCards = false;      // one-shot: apply every card in the pool
+    bool autoPickCards = false;  // take every draft offer as soon as it appears
+    bool wantAllCards = false;   // one-shot: apply every card in the pool
 };
 static Config C;
+
+static bool g_cfgInit = false, g_cfgSave = false, g_cfgLoad = false, g_cfgDel = false;
+static std::wstring g_cfgStatus = L"默认初始配置";
+
+static bool ConfigFilePath(char* out, size_t cap) {
+    char base[MAX_PATH]{};
+    DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", base, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH - 40) lstrcpynA(base, "C:\\Users\\Public", MAX_PATH);
+    char dir[MAX_PATH]{};
+    snprintf(dir, MAX_PATH, "%s\\MortuusMod", base);
+    CreateDirectoryA(dir, nullptr);
+    snprintf(out, cap, "%s\\config.ini", dir);
+    return true;
+}
+
+static bool ConfigFileExists() {
+    char path[MAX_PATH]{};
+    ConfigFilePath(path, MAX_PATH);
+    DWORD attr = GetFileAttributesA(path);
+    return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+enum CfgType { CF_BOOL, CF_INT, CF_FLOAT };
+struct CfgField { const char* key; CfgType tp; void* ptr; float lo; float hi; };
+static const CfgField kCfgFields[] = {
+    { "esp",              CF_BOOL,  &C.esp,              0.f, 1.f },
+    { "espBox",           CF_BOOL,  &C.espBox,           0.f, 1.f },
+    { "espName",          CF_BOOL,  &C.espName,          0.f, 1.f },
+    { "espDist",          CF_BOOL,  &C.espDist,          0.f, 1.f },
+    { "espHpText",        CF_BOOL,  &C.espHpText,        0.f, 1.f },
+    { "espHp",            CF_BOOL,  &C.espHp,            0.f, 1.f },
+    { "espHead",          CF_BOOL,  &C.espHead,          0.f, 1.f },
+    { "espVisColor",      CF_BOOL,  &C.espVisColor,      0.f, 1.f },
+    { "espRays",          CF_BOOL,  &C.espRays,          0.f, 1.f },
+    { "espIsland",        CF_BOOL,  &C.espIsland,        0.f, 1.f },
+    { "aim",              CF_BOOL,  &C.aim,              0.f, 1.f },
+    { "aimVisOnly",       CF_BOOL,  &C.aimVisOnly,       0.f, 1.f },
+    { "aimTrigger",       CF_BOOL,  &C.aimTrigger,       0.f, 1.f },
+    { "aimDrawFov",       CF_BOOL,  &C.aimDrawFov,       0.f, 1.f },
+    { "aimDrawLine",      CF_BOOL,  &C.aimDrawLine,      0.f, 1.f },
+    { "aimPriority",      CF_INT,   &C.aimPriority,      0.f, 1.f },
+    { "aimPart",          CF_INT,   &C.aimPart,          0.f, 2.f },
+    { "aimFov",           CF_FLOAT, &C.aimFov,          20.f, 800.f },
+    { "aimStrength",      CF_FLOAT, &C.aimStrength,      0.f, 10.f },
+    { "aimTriggerMode",   CF_INT,   &C.aimTriggerMode,   0.f, 4.f },
+    { "aimKey",           CF_INT,   &C.aimKey,           1.f, 254.f },
+    { "bt",               CF_BOOL,  &C.bt,               0.f, 1.f },
+    { "btVisOnly",        CF_BOOL,  &C.btVisOnly,        0.f, 1.f },
+    { "btDrawFov",        CF_BOOL,  &C.btDrawFov,        0.f, 1.f },
+    { "btDrawLine",       CF_BOOL,  &C.btDrawLine,       0.f, 1.f },
+    { "btPriority",       CF_INT,   &C.btPriority,       0.f, 1.f },
+    { "btPart",           CF_INT,   &C.btPart,           0.f, 2.f },
+    { "btFov",            CF_FLOAT, &C.btFov,           20.f, 800.f },
+    { "btChancePct",      CF_FLOAT, &C.btChancePct,      0.f, 100.f },
+    { "btTriggerMode",    CF_INT,   &C.btTriggerMode,    0.f, 4.f },
+    { "btKey",            CF_INT,   &C.btKey,            1.f, 254.f },
+    { "infMag",           CF_BOOL,  &C.infMag,           0.f, 1.f },
+    { "infReserve",       CF_BOOL,  &C.infReserve,       0.f, 1.f },
+    { "noRecoil",         CF_BOOL,  &C.noRecoil,         0.f, 1.f },
+    { "noSpread",         CF_BOOL,  &C.noSpread,         0.f, 1.f },
+    { "scoreBoost",       CF_BOOL,  &C.scoreBoost,       0.f, 1.f },
+    { "scoreHit",         CF_FLOAT, &C.scoreHit,         0.f, 5000.f },
+    { "scoreKill",        CF_FLOAT, &C.scoreKill,        0.f, 50000.f },
+    { "scoreHead",        CF_FLOAT, &C.scoreHead,        0.f, 50000.f },
+    { "weaponDamage",     CF_FLOAT, &C.weaponDamage,     0.1f, 20.f },
+    { "weaponFireRate",   CF_FLOAT, &C.weaponFireRate,   0.1f, 10.f },
+    { "weaponReload",     CF_FLOAT, &C.weaponReload,     0.1f, 10.f },
+    { "fireRate",         CF_FLOAT, &C.fireRate,         0.1f, 10.f },
+    { "elemOverride",     CF_BOOL,  &C.elemOverride,     0.f, 1.f },
+    { "elemChancePct",    CF_FLOAT, &C.elemChancePct,    0.f, 100.f },
+    { "zombieHpMul",      CF_FLOAT, &C.zombieHpMul,      0.1f, 20.f },
+    { "zombieSpeedMul",   CF_FLOAT, &C.zombieSpeedMul,   0.1f, 5.f },
+    { "oneHitKill",       CF_BOOL,  &C.oneHitKill,       0.f, 1.f },
+    { "autoClear",        CF_BOOL,  &C.autoClear,        0.f, 1.f },
+    { "freezeZombies",    CF_BOOL,  &C.freezeZombies,    0.f, 1.f },
+    { "buffDropOverride", CF_BOOL,  &C.buffDropOverride, 0.f, 1.f },
+    { "buffDropPct",      CF_FLOAT, &C.buffDropPct,      0.f, 100.f },
+    { "waveCapOn",        CF_BOOL,  &C.waveCapOn,        0.f, 1.f },
+    { "waveHardCap",      CF_FLOAT, &C.waveHardCap,     10.f, 2000.f },
+    { "waveConcurrent",   CF_FLOAT, &C.waveConcurrent,   0.05f, 3.f },
+    { "waveSpawnRate",    CF_FLOAT, &C.waveSpawnRate,    0.05f, 3.f },
+    { "waveCountOn",      CF_BOOL,  &C.waveCountOn,      0.f, 1.f },
+    { "waveZombieCount",  CF_FLOAT, &C.waveZombieCount,  1.f, 500.f },
+    { "eliteCountOn",     CF_BOOL,  &C.eliteCountOn,     0.f, 1.f },
+    { "eliteCount",       CF_FLOAT, &C.eliteCount,       0.f, 100.f },
+    { "regenOn",          CF_BOOL,  &C.regenOn,          0.f, 1.f },
+    { "regenPerSec",      CF_FLOAT, &C.regenPerSec,      1.f, 500.f },
+    { "regenDelay",       CF_FLOAT, &C.regenDelay,       0.f, 20.f },
+    { "jumpRound",        CF_FLOAT, &C.jumpRound,        1.f, 200.f },
+    { "god",              CF_BOOL,  &C.god,              0.f, 1.f },
+    { "dmgMul",           CF_FLOAT, &C.dmgMul,           0.1f, 50.f },
+    { "pointsMul",        CF_FLOAT, &C.pointsMul,        0.1f, 100.f },
+    { "freeBuy",          CF_BOOL,  &C.freeBuy,          0.f, 1.f },
+    { "autoPickCards",    CF_BOOL,  &C.autoPickCards,    0.f, 1.f },
+};
+
+static bool SaveConfigFile() {
+    char path[MAX_PATH]{};
+    ConfigFilePath(path, MAX_PATH);
+    FILE* f = fopen(path, "w");
+    if (!f) {
+        g_cfgStatus = L"保存失败：无法写入配置文件";
+        L("cfg: save failed (%s)", path);
+        return false;
+    }
+    fprintf(f, "[MortuusMod]\n");
+    for (const auto& cf : kCfgFields) {
+        if (cf.tp == CF_BOOL) fprintf(f, "%s=%d\n", cf.key, *(bool*)cf.ptr ? 1 : 0);
+        else if (cf.tp == CF_INT) fprintf(f, "%s=%d\n", cf.key, *(int*)cf.ptr);
+        else fprintf(f, "%s=%.4f\n", cf.key, *(float*)cf.ptr);
+    }
+    fclose(f);
+    g_cfgStatus = L"已保存当前配置到本地";
+    L("cfg: saved -> %s", path);
+    return true;
+}
+
+static bool LoadConfigFile(bool silent) {
+    char path[MAX_PATH]{};
+    ConfigFilePath(path, MAX_PATH);
+    FILE* f = fopen(path, "r");
+    if (!f) {
+        if (!silent) g_cfgStatus = L"未找到已保存的配置文件";
+        L("cfg: load skipped (not found: %s)", path);
+        return false;
+    }
+    C = Config{};
+    char line[256];
+    int count = 0;
+    while (fgets(line, sizeof(line), f)) {
+        char* eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0;
+        char* val = eq + 1;
+        for (const auto& cf : kCfgFields) {
+            if (strcmp(line, cf.key) != 0) continue;
+            if (cf.tp == CF_BOOL) {
+                *(bool*)cf.ptr = (atoi(val) != 0);
+            } else if (cf.tp == CF_INT) {
+                int v = atoi(val);
+                if (v < (int)cf.lo) v = (int)cf.lo;
+                if (v > (int)cf.hi) v = (int)cf.hi;
+                *(int*)cf.ptr = v;
+            } else {
+                float v = (float)atof(val);
+                if (v < cf.lo) v = cf.lo;
+                if (v > cf.hi) v = cf.hi;
+                *(float*)cf.ptr = v;
+            }
+            ++count;
+            break;
+        }
+    }
+    fclose(f);
+    g_cfgStatus = L"已从本地读取配置";
+    L("cfg: loaded %d keys <- %s", count, path);
+    return true;
+}
+
+static bool DeleteConfigFile() {
+    char path[MAX_PATH]{};
+    ConfigFilePath(path, MAX_PATH);
+    if (!ConfigFileExists()) {
+        g_cfgStatus = L"本地没有配置文件可删除";
+        return false;
+    }
+    if (DeleteFileA(path)) {
+        g_cfgStatus = L"已删除本地配置文件";
+        L("cfg: deleted %s", path);
+        return true;
+    }
+    g_cfgStatus = L"删除失败：文件可能正被占用";
+    L("cfg: delete failed err=%lu (%s)", GetLastError(), path);
+    return false;
+}
 
 static bool g_camInfoLogged = false;
 static bool g_godPatched = false;
@@ -287,7 +462,7 @@ static bool g_running = true;
 static HWND g_ov = nullptr, g_game = nullptr;
 static HMODULE g_self = nullptr;
 static int g_tab = 0;
-static const char* kTabs[8] = { "视觉", "自瞄", "子弹追踪", "武器", "敌人", "波次", "玩家", "卡牌" };
+static const char* kTabs[9] = { "视觉", "自瞄", "子弹追踪", "武器", "敌人", "波次", "玩家", "卡牌", "配置" };
 static int g_cardPage = 0;
 // persistent fire flags: ApplyKeyboard writes these AFTER Button() ran this frame,
 // so a local bool would be thrown away and keyboard activation would never fire.
@@ -2903,7 +3078,7 @@ static int RegisterRow(int kind, bool* b, float* f, float lo, float hi) {
 
 static void ApplyKeyboard() {
     if (KeyOnce(VK_F8)) TryStartDraft();   // debug: probe DungeonRoguelike draft triggers
-    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % 8; g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; L("tab -> %d", g_tab); }
+    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % (int)(sizeof(kTabs) / sizeof(kTabs[0])); g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; L("tab -> %d", g_tab); }
     int n = (int)g_rows.size();
     if (n <= 0) { g_sel = 0; return; }
     if (g_sel >= n) g_sel = n - 1;
@@ -3412,7 +3587,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sec(L"行动");
         Btn(L"复活 / 通电", &C.wantRevive);
         Btn(L"全部门打开", &C.wantPower);
-    } else {
+    } else if (g_tab == 7) {
         Sec(L"卡牌库");
         int total = 0; PoolItems(&total);
         const int per = 9;
@@ -3485,6 +3660,36 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 Text(g, info, RectF(rx + 16, ry + 350, rw - 32, 26), ValueC(), g_fontSB);
             }
         }
+    } else {
+        Sec(L"配置管理");
+        Btn(L"初始化配置", &g_cfgInit);
+        if (g_cfgInit) {
+            g_cfgInit = false;
+            C = Config{};
+            g_bindAimKey = false;
+            g_bindBtKey = false;
+            g_dragRow = -1;
+            g_cfgStatus = L"已初始化全部配置 (全部开关与倍率已重置)";
+            L("cfg: reset all to defaults");
+        }
+        Btn(L"保存配置", &g_cfgSave);
+        if (g_cfgSave) { g_cfgSave = false; SaveConfigFile(); }
+        Btn(L"读取配置", &g_cfgLoad);
+        if (g_cfgLoad) { g_cfgLoad = false; LoadConfigFile(false); }
+        Btn(L"删除配置", &g_cfgDel);
+        if (g_cfgDel) { g_cfgDel = false; DeleteConfigFile(); }
+
+        cy += 12.f;
+        char cpath[MAX_PATH]{};
+        ConfigFilePath(cpath, MAX_PATH);
+        bool exists = ConfigFileExists();
+        FillRound(g, RectF(cx, cy, colW, 130.f), 10.f, Color(255, 24, 27, 38));
+        StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 129.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+        Text(g, L"配置状态", RectF(cx + 16.f, cy + 12.f, colW - 32.f, 24.f), SecC(), g_fontSB);
+        Text(g, exists ? L"本地文件: 已存在" : L"本地文件: 未创建 (使用默认初始配置)",
+             RectF(cx + 16.f, cy + 40.f, colW - 32.f, 24.f), exists ? ValueC() : DimC(), g_font);
+        Text(g, g_cfgStatus.c_str(), RectF(cx + 16.f, cy + 68.f, colW - 32.f, 24.f), TextC(), g_fontS);
+        Text(g, Widen(cpath).c_str(), RectF(cx + 16.f, cy + 94.f, colW - 32.f, 24.f), DimC(), g_fontS);
     }
     if (!g_tooltipText.empty()) {
         float tw = 310.f, th = 78.f;
@@ -3753,6 +3958,7 @@ static DWORD WINAPI Worker(LPVOID) {
         }
     }
     L("resolve ok");
+    if (ConfigFileExists()) LoadConfigFile(true);
     // InstallSetPosHook();  -- off: pinHits stays 0 and writing into Unity's hot method slots is a
     // needless crash surface while we are chasing native crashes. Re-enable only with evidence.
     {   // diagnostic: prove raw field writes work by bumping the player's point counter
