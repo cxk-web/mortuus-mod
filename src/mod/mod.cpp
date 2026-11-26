@@ -163,6 +163,8 @@ struct Game {
     const MethodInfo* mEliteSfj = nullptr;    // boj.sfj(a,b,c,d) -> int
     const MethodInfo* mWaveLcy = nullptr;     // DungeonWaves.lcy(a,b) -> int
     const MethodInfo* mWaveLct = nullptr;     // DungeonWaves.lct(a) -> float
+    const MethodInfo* mWaveKillAll = nullptr; // DungeonWaves.KillAll() -> void
+    const MethodInfo* mWaveBeginRound = nullptr; // DungeonWaves.BeginRound(int r) -> void
     const MethodInfo* mCqCzl = nullptr;       // cq.czl(int round) -> void
     const MethodInfo* mRogueRoll = nullptr;   // DungeonRoguelike.riq(int) -> void
     const MethodInfo* mCamRecoil = nullptr;   // cbf.xol(a,b,c) -> void
@@ -677,6 +679,8 @@ static bool ResolveAll(bool firstTime) {
     if (G.cWaves) {
         G.mWaveLcy = FindMethod(G.cWaves, "lcy", 2);
         G.mWaveLct = FindMethod(G.cWaves, "lct", 1);
+        G.mWaveKillAll = FindMethod(G.cWaves, "KillAll", 0);
+        G.mWaveBeginRound = FindMethod(G.cWaves, "BeginRound", 1);
     }
     if (G.cCq) G.mCqCzl = FindMethod(G.cCq, "czl", 1);
     if (G.cBjw) G.mElemPki = FindMethod(G.cBjw, "pki", 3);
@@ -718,7 +722,8 @@ static bool ResolveAll(bool firstTime) {
           G.shotThroughMask,
           (void*)G.mRogueRoll, (void*)G.mWaveLcy, (void*)G.mElemPki, (void*)G.mEliteSfj,
           (void*)G.mCamRecoil, (void*)G.mCamPunch);
-        L("resolve loop: cq=%p czl=%p lct=%p", (void*)G.cCq, (void*)G.mCqCzl, (void*)G.mWaveLct);
+        L("resolve loop: cq=%p czl=%p lct=%p killAll=%p beginRound=%p",
+          (void*)G.cCq, (void*)G.mCqCzl, (void*)G.mWaveLct, (void*)G.mWaveKillAll, (void*)G.mWaveBeginRound);
     }
     L("resolve score class bfi=%p", (void*)G.cScore);
     G.cPlayer = FindClass("", "blq");
@@ -1112,7 +1117,16 @@ static float g_aimLockX = 0.f, g_aimLockY = 0.f;
 static bool g_aimLockVis = false;
 static bool g_btHasLock = false;
 static float g_btLockX = 0.f, g_btLockY = 0.f;
-static V3 g_btWorldTarget{};
+struct BtCand {
+    void* obj = nullptr;
+    V3 worldPos{};
+    V3 vel{};
+    DWORD stampMs = 0;
+};
+static CRITICAL_SECTION g_btCs;
+static bool g_btCsInit = false;
+static BtCand g_btCands[4]{};
+static int g_btCandCount = 0;
 static volatile LONG g_btLockReady = 0;
 static std::map<void*, bool> g_visCache;
 static std::map<void*, EliteBounds> g_eliteBounds;
@@ -1475,7 +1489,13 @@ static bool g_waveSaved = false;
 static bool g_freezeWasOn = false;
 
 // ---- Main-thread action queue (executed inside hooked Update, zero FindAll/type calls!) ----
-enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE };
+enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND };
+static volatile LONG g_loopCycles = 0;
+static void* g_loopWavesPtr = nullptr;
+static int g_loopLastAppliedRound = -1;
+static void* volatile g_activeGun = nullptr;
+static volatile LONG g_activeMagCap = 0;
+static volatile LONG g_activeResCap = 0;
 struct MtJob {
     MtJobKind kind = MT_NONE;
     std::string str;
@@ -1620,6 +1640,28 @@ static void RunMtQueueOneTick() {
                 Il2CppObject* exc = nullptr;
                 InvokeObj(G.mScoreSet, job.ptr, argv, &exc);
                 L("score refresh [MT]: nqb(%d, %d) exc=%p", pts, earned, (void*)exc);
+            }
+        } else if (job.kind == MT_JUMP_ROUND) {
+            if (job.ptr && UnityAlive(job.ptr) && !IsBadReadPtr(job.ptr, 0x200)) {
+                int wantR = std::max(1, std::min(200, job.ival));
+                int cycles = 0, realR = wantR;
+                if (wantR > 25) {
+                    cycles = (wantR - 1) / 25;
+                    realR = (wantR - 1) % 25 + 1;
+                    if (!C.loopMode) C.loopMode = true;
+                }
+                Il2CppObject* excKill = nullptr;
+                if (G.mWaveKillAll) InvokeObj(G.mWaveKillAll, job.ptr, nullptr, &excKill);
+                InterlockedExchange(&g_loopCycles, cycles);
+                g_loopLastAppliedRound = -1;
+                Il2CppObject* excBeg = nullptr;
+                if (G.mWaveBeginRound) {
+                    void* argv[1] = { &realR };
+                    InvokeObj(G.mWaveBeginRound, job.ptr, argv, &excBeg);
+                }
+                L("jump [MT]: BeginRound(%d) want=%d cycles=%d killExc=%p exc=%p -> curR=%d total=%d",
+                  realR, wantR, cycles, (void*)excKill, (void*)excBeg,
+                  Rd<int>(job.ptr, OFF_W_CURROUND), Rd<int>(job.ptr, OFF_W_TOTAL_Z));
             }
         }
         break;
@@ -1789,10 +1831,6 @@ static void UpdateEliteBoundsOnMainThread() {
     g_eliteCursor = (g_eliteCursor + (size_t)std::max(1, checked)) % ne;
 }
 
-static volatile LONG g_loopCycles = 0;
-static void* g_loopWavesPtr = nullptr;
-static int g_loopLastAppliedRound = -1;
-
 static void TickLoopModeOnMainThread() {
     if (!g_running || !C.loopMode || !G.waves || !UnityAlive(G.waves) || IsBadReadPtr(G.waves, 0x200)) return;
     int phase = Rd<int>(G.waves, OFF_W_PHASE);
@@ -1805,9 +1843,24 @@ static void TickLoopModeOnMainThread() {
     }
 }
 
+static void TickAmmoOnMainThread() {
+    void* w = g_activeGun;
+    if (!g_running || !w || !UnityAlive(w) || IsBadReadPtr(w, 0x170)) return;
+    if (C.infMag) {
+        Wr<unsigned char>(w, 0xB0, 1);
+        int cap = (int)g_activeMagCap;
+        if (cap > 0 && Rd<int>(w, 0x15C) < cap) Wr<int>(w, 0x15C, cap);
+    }
+    if (C.infReserve) {
+        int rcap = (int)g_activeResCap;
+        if (rcap > 0 && Rd<int>(w, 0x160) < rcap) Wr<int>(w, 0x160, rcap);
+    }
+}
+
 static void HookMainTick(void* self, const MethodInfo* m) {
     ++g_mtTicks;
     TickLoopModeOnMainThread();
+    TickAmmoOnMainThread();
     SyncBlzFreezeOnMainThread();
     UpdateVisibilityOnMainThread();
     UpdateEliteBoundsOnMainThread();
@@ -2425,7 +2478,22 @@ static void* GunStateInst() {
     static void* cached = nullptr;
     static DWORD last = 0;
     DWORD now = GetTickCount();
-    if (cached && UnityAlive(cached) && now - last < 250) return cached;
+    if (cached && UnityAlive(cached) && now - last < 250) {
+        bool stillActive = true;
+        if (G.mGetEnabled) {
+            Il2CppObject* er = InvokeObj(G.mGetEnabled, cached, nullptr, nullptr);
+            if (!er || *(unsigned char*)((char*)er + 0x10) == 0) stillActive = false;
+        }
+        if (stillActive && G.mGetGameObject && G.mActiveInHierarchy) {
+            Il2CppObject* go = InvokeObj(G.mGetGameObject, cached, nullptr, nullptr);
+            if (!UnityAlive(go)) stillActive = false;
+            else {
+                Il2CppObject* ar = InvokeObj(G.mActiveInHierarchy, go, nullptr, nullptr);
+                if (!ar || *(unsigned char*)((char*)ar + 0x10) == 0) stillActive = false;
+            }
+        }
+        if (stillActive) return cached;
+    }
     last = now;
     cached = nullptr;
     if (!G.cGunState) return nullptr;
@@ -2464,9 +2532,26 @@ static void* GunStateInst() {
 }
 
 static void ApplyAmmo() {
-    if (!C.infMag && !C.infReserve) return;
+    static bool prevInfMag = false;
     void* w = GunStateInst();
-    if (!w || !UnityAlive(w)) return;
+    if (!w || !UnityAlive(w) || IsBadReadPtr(w, 0x170)) {
+        g_activeGun = nullptr;
+        InterlockedExchange(&g_activeMagCap, 0);
+        InterlockedExchange(&g_activeResCap, 0);
+        return;
+    }
+    if (!C.infMag && prevInfMag) {
+        unsigned char zero = 0;
+        memcpy((char*)w + OFF_GUN_INFMAG, &zero, 1);
+        L("ammo: infMag OFF -> restored ccb+0xB0=0 on %p", w);
+    }
+    prevInfMag = C.infMag;
+    if (!C.infMag && !C.infReserve) {
+        g_activeGun = w;
+        InterlockedExchange(&g_activeMagCap, 0);
+        InterlockedExchange(&g_activeResCap, 0);
+        return;
+    }
     static std::map<void*, int> s_magMax, s_resMax;
     int mag = 0, res = 0;
     memcpy(&mag, (char*)w + OFF_GUN_MAG, 4);
@@ -2475,16 +2560,26 @@ static void ApplyAmmo() {
     if (res >= 0 && res < 100000) { int& r = s_resMax[w]; if (res > r) r = res; }
     int magMax = s_magMax[w], resMax = s_resMax[w];
     // authoritative caps live in ProceduralGuns.WeaponFeelProfile (ccb+0x20):
-    // +0x30 magazineSize, +0x34 startingReserve
+    // +0x30 magazineSize, +0x34 startingReserve, scaled by ccb+0x88 / +0x8C
+    float magMul = 1.f, resMul = 1.f;
+    memcpy(&magMul, (char*)w + 0x88, 4);
+    memcpy(&resMul, (char*)w + 0x8C, 4);
+    if (!(magMul > 0.f && magMul < 100.f)) magMul = 1.f;
+    if (!(resMul > 0.f && resMul < 100.f)) resMul = 1.f;
     void* prof = nullptr;
     memcpy(&prof, (char*)w + 0x20, 8);
-    if (prof && UnityAlive(prof)) {
+    if (prof && UnityAlive(prof) && !IsBadReadPtr(prof, 0x38)) {
         int cap = 0, rcap = 0;
         memcpy(&cap, (char*)prof + 0x30, 4);
         memcpy(&rcap, (char*)prof + 0x34, 4);
-        if (cap > 0 && cap < 1000) magMax = cap;
-        if (rcap > 0 && rcap < 100000) resMax = rcap;
+        int scaledCap = (cap > 0 && cap < 1000) ? std::max(cap, (int)roundf((float)cap * std::max(1.f, std::min(50.f, magMul)))) : 0;
+        int scaledRcap = (rcap > 0 && rcap < 100000) ? std::max(rcap, (int)roundf((float)rcap * std::max(1.f, std::min(50.f, resMul)))) : 0;
+        magMax = std::max(magMax, scaledCap);
+        resMax = std::max(resMax, scaledRcap);
     }
+    g_activeGun = w;
+    InterlockedExchange(&g_activeMagCap, magMax);
+    InterlockedExchange(&g_activeResCap, resMax);
     if (C.infMag) {
         unsigned char one = 1;
         memcpy((char*)w + OFF_GUN_INFMAG, &one, 1);
@@ -3196,22 +3291,45 @@ static FnCcbXvn g_origCcbXvn = nullptr;
 static unsigned char HookBulletTrackXvn(void* self, V3* origin, V3* dir, void* hit, const MethodInfo* methodInfo) {
     V3 localDir{};
     V3* useDir = dir;
-    if (C.bt && !g_menuOpen && g_btLockReady && origin && dir && C.btChancePct > 0.1f &&
-        IsTriggerHeld(C.btTriggerMode, C.btKey)) {
-        static uint32_t s_btRng = 0x6D2B79F5u;
-        s_btRng ^= s_btRng << 13; s_btRng ^= s_btRng >> 17; s_btRng ^= s_btRng << 5;
-        uint32_t roll = s_btRng % 10000u;
-        uint32_t thresh = (uint32_t)(std::max(0.f, std::min(100.f, C.btChancePct)) * 100.f + 0.5f);
-        if (roll < thresh) {
-            V3 delta = V3Sub(g_btWorldTarget, *origin);
-            float len = V3Len(delta);
-            if (len > 0.1f && len < 400.f) {
-                localDir = V3Mul(delta, 1.f / len); // full lock on roll hit
-                useDir = &localDir;
-                static int btLogs = 0;
-                if (btLogs++ < 5) {
-                    L("bt [MT]: redirected shot -> target (%.1f,%.1f,%.1f) prob=%.0f%%",
-                      g_btWorldTarget.x, g_btWorldTarget.y, g_btWorldTarget.z, C.btChancePct);
+    bool trigOk = false;
+    if (C.bt && !g_menuOpen && g_btLockReady && origin && dir && C.btChancePct > 0.1f) {
+        if (C.btTriggerMode == 0 || C.btTriggerMode == 3) trigOk = true;
+        else if (C.btTriggerMode == 1 || C.btTriggerMode == 2) trigOk = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+        else if (C.btTriggerMode == 4) trigOk = (GetAsyncKeyState(C.btKey) & 0x8000) != 0;
+    }
+    if (trigOk) {
+        bool hitRoll = (C.btChancePct >= 99.9f);
+        if (!hitRoll) {
+            static uint32_t s_btRng = 0x6D2B79F5u;
+            s_btRng ^= s_btRng << 13; s_btRng ^= s_btRng >> 17; s_btRng ^= s_btRng << 5;
+            uint32_t roll = s_btRng % 10000u;
+            uint32_t thresh = (uint32_t)(std::max(0.f, std::min(100.f, C.btChancePct)) * 100.f + 0.5f);
+            hitRoll = (roll < thresh);
+        }
+        if (hitRoll && g_btCsInit && TryEnterCriticalSection(&g_btCs)) {
+            BtCand localCands[4]{};
+            int n = std::min(4, std::max(0, g_btCandCount));
+            for (int i = 0; i < n; ++i) localCands[i] = g_btCands[i];
+            LeaveCriticalSection(&g_btCs);
+
+            DWORD nowMs = GetTickCount();
+            for (int i = 0; i < n; ++i) {
+                const BtCand& c = localCands[i];
+                if (!c.obj || !UnityAlive(c.obj) || IsBadReadPtr(c.obj, 0x90)) continue;
+                if (Rd<unsigned char>(c.obj, OFF_ZOMBIE_DEAD) != 0) continue;
+                float dt = std::min(0.05f, (float)(nowMs - c.stampMs) * 0.001f);
+                V3 aimPos = V3Add(c.worldPos, V3Mul(c.vel, dt));
+                V3 delta = V3Sub(aimPos, *origin);
+                float len = V3Len(delta);
+                if (len > 0.05f && len < 500.f) {
+                    localDir = V3Mul(delta, 1.f / len);
+                    useDir = &localDir;
+                    static int btLogs = 0;
+                    if (btLogs++ < 5) {
+                        L("bt [MT]: redirected shot -> cand[%d] (%.1f,%.1f,%.1f) prob=%.0f%%",
+                          i, aimPos.x, aimPos.y, aimPos.z, C.btChancePct);
+                    }
+                    break;
                 }
             }
         }
@@ -3272,14 +3390,16 @@ static void DoBulletTrack() {
     std::vector<Target> snap; { TargGuard g; snap = g_targets; }
     if (!C.bt || snap.empty()) {
         g_btHasLock = false;
+        if (g_btCsInit) { EnterCriticalSection(&g_btCs); g_btCandCount = 0; LeaveCriticalSection(&g_btCs); }
         InterlockedExchange(&g_btLockReady, 0);
         return;
     }
     V3 center{ (float)G.pixW * 0.5f, (float)G.pixH * 0.5f, 0.f };
     float maxR2 = C.btFov * C.btFov;
-    float bestMetric = 1e18f;
-    V3 bestWorld{}, bestScreen{};
-    bool have = false;
+    struct RankedCand { float metric; BtCand cand; V3 screen; };
+    std::vector<RankedCand> ranked;
+    ranked.reserve(snap.size());
+    DWORD nowMs = GetTickCount();
     for (auto& t : snap) {
         if (!t.onOk) continue;
         if (C.btVisOnly && !t.visible) continue;
@@ -3290,18 +3410,29 @@ static void DoBulletTrack() {
         float d2 = dx * dx + dy * dy;
         if (d2 > maxR2) continue;
         float metric = (C.btPriority == 1) ? t.dist : d2;
-        if (metric < bestMetric) {
-            bestMetric = metric;
-            bestWorld = aimPt;
-            bestScreen = s;
-            have = true;
-        }
+        BtCand c{};
+        c.obj = t.obj;
+        c.worldPos = aimPt;
+        auto vit = g_velocity.find(t.obj);
+        if (vit != g_velocity.end()) c.vel = vit->second;
+        c.stampMs = nowMs;
+        ranked.push_back({ metric, c, s });
     }
-    g_btHasLock = have;
-    if (have) {
-        g_btLockX = bestScreen.x;
-        g_btLockY = bestScreen.y;
-        g_btWorldTarget = bestWorld;
+    int cnt = std::min(4, (int)ranked.size());
+    if (cnt > 1) {
+        std::partial_sort(ranked.begin(), ranked.begin() + cnt, ranked.end(),
+                          [](const RankedCand& a, const RankedCand& b) { return a.metric < b.metric; });
+    }
+    if (g_btCsInit) {
+        EnterCriticalSection(&g_btCs);
+        g_btCandCount = cnt;
+        for (int i = 0; i < cnt; ++i) g_btCands[i] = ranked[i].cand;
+        LeaveCriticalSection(&g_btCs);
+    }
+    g_btHasLock = (cnt > 0);
+    if (cnt > 0) {
+        g_btLockX = ranked[0].screen.x;
+        g_btLockY = ranked[0].screen.y;
         InterlockedExchange(&g_btLockReady, 1);
     } else {
         InterlockedExchange(&g_btLockReady, 0);
@@ -4005,7 +4136,21 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Btn(L"执行跳关", &g_jumpRoundFire);
         if (g_jumpRoundFire) {
             g_jumpRoundFire = false;
-            if (G.mSetRound) { int r = (int)roundf(C.jumpRound); void* argv[1] = { &r }; InvokeVoid(G.mSetRound, nullptr, argv); L("action: SetRound(%d)", r); }
+            int r = std::max(1, std::min(100, (int)roundf(C.jumpRound)));
+            if (G.waves && UnityAlive(G.waves)) {
+                if (g_mtTicks > 0) {
+                    QueueMtJob(MT_JUMP_ROUND, "", G.waves, r);
+                } else {
+                    int cycles = (r > 25) ? (r - 1) / 25 : 0;
+                    int realR = (r > 25) ? ((r - 1) % 25 + 1) : r;
+                    if (r > 25 && !C.loopMode) C.loopMode = true;
+                    if (G.mWaveKillAll) InvokeVoid(G.mWaveKillAll, G.waves, nullptr);
+                    InterlockedExchange(&g_loopCycles, cycles);
+                    g_loopLastAppliedRound = -1;
+                    if (G.mWaveBeginRound) { void* argv[1] = { &realR }; InvokeVoid(G.mWaveBeginRound, G.waves, argv); }
+                    L("jump [direct]: BeginRound(%d) want=%d cycles=%d", realR, r, cycles);
+                }
+            }
         }
         Sec(L"回血");
         Tog(L"回血开启", &C.regenOn);
@@ -4305,6 +4450,10 @@ static void SaveAndRestore() {
         if (UnityAlive(kv.first) && !IsBadReadPtr(kv.first, 0x44)) Wr<float>(kv.first, OFF_STATS_MOVESPEED, kv.second);
     }
     RestoreRecoilState(GunStateInst());
+    if (g_activeGun && UnityAlive(g_activeGun) && !IsBadReadPtr(g_activeGun, 0x170)) {
+        Wr<unsigned char>(g_activeGun, OFF_GUN_INFMAG, 0);
+    }
+    g_activeGun = nullptr;
     if (S.haveBmt && G.cBmt) {
         SetStB(G.cBmt, "brfv", S.bmtV);
         SetStB(G.cBmt, "brfw", S.bmtW);
@@ -4605,9 +4754,14 @@ static DWORD WINAPI Worker(LPVOID) {
         }
         if (C.aim || C.bt) {
             static ULONGLONG lastLockMs = 0;
+            static ULONGLONG lastBtFastMs = 0;
             if (now - lastLockMs >= 8) {
                 lastLockMs = now;
                 g_camPos = CameraPos();
+                if (C.bt && now - lastBtFastMs >= 16) {
+                    lastBtFastMs = now;
+                    UpdateTargetsFast();
+                }
                 if (C.aim) DoAimbot(cr); else { g_aimHave = false; g_aimHasLock = false; }
                 if (C.bt) DoBulletTrack(); else { g_btHasLock = false; InterlockedExchange(&g_btLockReady, 0); }
             }
@@ -4696,6 +4850,7 @@ BOOL APIENTRY DllMain(HMODULE h, DWORD reason, LPVOID) {
         InitializeCriticalSection(&g_targLock); g_targLockInit = true;
         InitializeCriticalSection(&g_visLock); g_visLockInit = true;
         InitializeCriticalSection(&g_mtCs); g_mtCsInit = true;
+        InitializeCriticalSection(&g_btCs); g_btCsInit = true;
         CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
     }
     return TRUE;
