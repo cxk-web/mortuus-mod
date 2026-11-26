@@ -142,8 +142,13 @@ struct Game {
     const MethodInfo* mW2S = nullptr;
     const MethodInfo* mPixelW = nullptr;
     const MethodInfo* mPixelH = nullptr;
+    const MethodInfo* mCamTargetTex = nullptr;   // Camera.get_targetTexture()
     const MethodInfo* mSetLockState = nullptr;   // Cursor.set_lockState(int)
     const MethodInfo* mSetCursorVis = nullptr;   // Cursor.set_visible(bool)
+    const MethodInfo* mScoreSet = nullptr;       // bfi.nqb(int pts, int earned)
+    const MethodInfo* mScoreEie = nullptr;       // bfi.eie(a) local points award
+    const MethodInfo* mScoreNqf = nullptr;       // bfi.nqf(a) local points award
+    const MethodInfo* mCardPtsMul = nullptr;     // bnb.rlk() -> float
     const MethodInfo* mZombieEye = nullptr;   // vnq() -> Vector3
     const MethodInfo* mZombieMaxHp = nullptr; // vne() -> float
     const MethodInfo* mZombieDie = nullptr;   // bvz.vnu() -> void
@@ -272,7 +277,7 @@ struct Config {
     float jumpRound = 1.f;
     // Player
     bool god = false;
-    float dmgMul = 1.f, pointsMul = 1.f;
+    float dmgMul = 1.f, pointsMul = 1.f, selfPointsMul = 1.f;
     bool freeBuy = false;
     bool wantPerks = false, wantRefill = false, wantRevive = false, wantPower = false;
     bool autoPickCards = false;  // take every draft offer as soon as it appears
@@ -349,7 +354,7 @@ static const CfgField kCfgFields[] = {
     { "fireRate",         CF_FLOAT, &C.fireRate,         0.1f, 10.f },
     { "elemOverride",     CF_BOOL,  &C.elemOverride,     0.f, 1.f },
     { "elemChancePct",    CF_FLOAT, &C.elemChancePct,    0.f, 100.f },
-    { "zombieHpMul",      CF_FLOAT, &C.zombieHpMul,      0.1f, 20.f },
+    { "zombieHpMul",      CF_FLOAT, &C.zombieHpMul,      0.1f, 9999999.f },
     { "zombieSpeedMul",   CF_FLOAT, &C.zombieSpeedMul,   0.1f, 5.f },
     { "oneHitKill",       CF_BOOL,  &C.oneHitKill,       0.f, 1.f },
     { "autoClear",        CF_BOOL,  &C.autoClear,        0.f, 1.f },
@@ -371,6 +376,7 @@ static const CfgField kCfgFields[] = {
     { "god",              CF_BOOL,  &C.god,              0.f, 1.f },
     { "dmgMul",           CF_FLOAT, &C.dmgMul,           0.1f, 50.f },
     { "pointsMul",        CF_FLOAT, &C.pointsMul,        0.1f, 100.f },
+    { "selfPointsMul",    CF_FLOAT, &C.selfPointsMul,    0.1f, 100.f },
     { "freeBuy",          CF_BOOL,  &C.freeBuy,          0.f, 1.f },
     { "autoPickCards",    CF_BOOL,  &C.autoPickCards,    0.f, 1.f },
 };
@@ -620,13 +626,19 @@ static bool ResolveAll(bool firstTime) {
     G.cDev = FindClass("Brutalist.Dungeon", "DevCheats");
     G.cGun = FindClass("Brutalist.Guns", "GunDebug");
     G.cScore = FindClass("", "bfi");
+    if (G.cScore) {
+        G.mScoreSet = FindMethod(G.cScore, "nqb", 2);
+        G.mScoreEie = FindMethod(G.cScore, "eie", 1);
+        G.mScoreNqf = FindMethod(G.cScore, "nqf", 1);
+    }
     G.cPool = FindClass("", "bnb");
     if (G.cPool) {
         G.mCardApply = FindMethod(G.cPool, "czq", 1);
         G.mCardRandom = FindMethod(G.cPool, "riu", 0);
         G.mCardAdd = FindMethod(G.cPool, "riw", 1);
         G.mCardGive = FindMethod(G.cPool, "crz", 1);   // THE real "grant card by id"
-        L("resolve card pool bnb=%p apply=%p random=%p", (void*)G.cPool, (void*)G.mCardApply, (void*)G.mCardRandom);
+        G.mCardPtsMul = FindMethod(G.cPool, "rlk", 0); // local points multiplier getter
+        L("resolve card pool bnb=%p apply=%p random=%p rlk=%p", (void*)G.cPool, (void*)G.mCardApply, (void*)G.mCardRandom, (void*)G.mCardPtsMul);
     }
     G.cBmt = FindClass("", "bmt");
     G.cBjw = FindClass("", "bjw");
@@ -718,6 +730,7 @@ static bool ResolveAll(bool firstTime) {
         G.mW2S = FindMethod(G.cCamera, "WorldToScreenPoint", 1);
         G.mPixelW = FindMethod(G.cCamera, "get_pixelWidth", 0);
         G.mPixelH = FindMethod(G.cCamera, "get_pixelHeight", 0);
+        G.mCamTargetTex = FindMethod(G.cCamera, "get_targetTexture", 0);
     }
     if (G.cComp) {
         G.mGetTransform = FindMethod(G.cComp, "get_transform", 0);
@@ -773,14 +786,21 @@ static bool ResolveAll(bool firstTime) {
 // camera / projection
 static void RefreshPlayerBvv() {
     if (!G.cBvv) return;
-    if (G.bvv && UnityAlive(G.bvv) && !IsBadReadPtr(G.bvv, 0x88)) return;
-    G.bvv = nullptr;
+    static DWORD lastChk = 0;
+    DWORD now = GetTickCount();
+    if (G.bvv && UnityAlive(G.bvv) && !IsBadReadPtr(G.bvv, 0x88) && now - lastChk < 1000) return;
+    lastChk = now;
     FieldInfo* f = FindField(G.cBvv, "<bvca>k__BackingField");
     if (f) {
         void* v = nullptr;
         g_api.field_static_get_value(f, &v);
-        if (v && UnityAlive(v)) { G.bvv = (Il2CppObject*)v; L("player bvv via static -> %p", v); return; }
+        if (v && UnityAlive(v)) {
+            if (v != G.bvv) { G.bvv = (Il2CppObject*)v; L("player bvv via static -> %p", v); }
+            return;
+        }
     }
+    if (G.bvv && UnityAlive(G.bvv) && !IsBadReadPtr(G.bvv, 0x88)) return;
+    G.bvv = nullptr;
     auto objs = FindAll(G.cBvv);
     if (!objs.empty() && UnityAlive(objs[0])) {
         G.bvv = (Il2CppObject*)objs[0];
@@ -800,6 +820,8 @@ enum PatchId {
     PATCH_BUFF_DROP,
     PATCH_BUFF_CAP,
     PATCH_BT_XVN,
+    PATCH_SELF_PTS_EIE,
+    PATCH_SELF_PTS_NQF,
     PATCH_COUNT
 };
 struct PatchSlot {
@@ -916,24 +938,66 @@ static void ApplyGod() {
     }
 }
 
+static bool IsCameraValidMain(Il2CppObject* cam) {
+    if (!cam || !UnityAlive(cam)) return false;
+    if (G.mGetEnabled) {
+        Il2CppObject* r = InvokeObj(G.mGetEnabled, cam, nullptr, nullptr);
+        if (!r || *(unsigned char*)((char*)r + 0x10) == 0) return false;
+    }
+    if (G.mGetGameObject && G.mActiveInHierarchy) {
+        Il2CppObject* go = InvokeObj(G.mGetGameObject, cam, nullptr, nullptr);
+        if (!UnityAlive(go)) return false;
+        Il2CppObject* r = InvokeObj(G.mActiveInHierarchy, go, nullptr, nullptr);
+        if (!r || *(unsigned char*)((char*)r + 0x10) == 0) return false;
+    }
+    if (G.mCamTargetTex) {
+        Il2CppObject* rt = InvokeObj(G.mCamTargetTex, cam, nullptr, nullptr);
+        if (rt && UnityAlive(rt)) return false; // render-texture cameras are NOT the main viewport camera
+    }
+    return true;
+}
+
 static void RefreshCamera() {
     bool camChanged = false;
+    static DWORD lastMainPoll = 0;
+    DWORD now = GetTickCount();
     if (G.cam && !UnityAlive(G.cam)) { G.cam = nullptr; G.camTr = nullptr; }
-    if (!G.cam && G.mCamMain) {
-        G.cam = InvokeObj(G.mCamMain, nullptr, nullptr, nullptr);
-        if (!UnityAlive(G.cam)) G.cam = nullptr;
-        if (!G.cam) {
-            auto cams = FindAll(G.cCamera);
-            if (!cams.empty() && UnityAlive(cams[0])) {
-                G.cam = (Il2CppObject*)cams[0];
-                camChanged = true; G.camTr = nullptr;
-                L("camera via FindObjectsOfTypeAll -> %p (count=%zu)", (void*)G.cam, cams.size());
-            } else {
-                L("camera: get_main null and FindObjectsOfTypeAll empty");
+
+    // Always keep checking Camera.main every 350ms so MP lobby <-> match transitions never stay stuck on a dead/lobby camera
+    if (G.mCamMain && (!G.cam || now - lastMainPoll >= 350)) {
+        lastMainPoll = now;
+        Il2CppObject* mainCam = InvokeObj(G.mCamMain, nullptr, nullptr, nullptr);
+        if (mainCam && UnityAlive(mainCam)) {
+            if (mainCam != G.cam) {
+                G.cam = mainCam;
+                G.camTr = nullptr;
+                camChanged = true;
+                L("camera via get_main -> %p", (void*)G.cam);
             }
-        } else {
+        } else if (G.cam && !IsCameraValidMain(G.cam)) {
+            L("camera invalid/disabled/RT (%p) -> clearing", (void*)G.cam);
+            G.cam = nullptr; G.camTr = nullptr;
+        }
+    }
+
+    if (!G.cam) {
+        auto cams = FindAll(G.cCamera);
+        Il2CppObject* fallback = nullptr;
+        for (void* cp : cams) {
+            Il2CppObject* c = (Il2CppObject*)cp;
+            if (!UnityAlive(c)) continue;
+            if (!fallback) fallback = c;
+            if (IsCameraValidMain(c)) {
+                G.cam = c;
+                camChanged = true; G.camTr = nullptr;
+                L("camera via FindAll(active/no-RT) -> %p (count=%zu)", (void*)G.cam, cams.size());
+                break;
+            }
+        }
+        if (!G.cam && fallback) {
+            G.cam = fallback;
             camChanged = true; G.camTr = nullptr;
-            L("camera via get_main -> %p", (void*)G.cam);
+            L("camera via FindObjectsOfTypeAll -> %p (count=%zu)", (void*)G.cam, cams.size());
         }
     }
     // NOTE: camera.pixelWidth/Height lie here (reports 1920x1080 while the camera renders 2560x1600).
@@ -945,7 +1009,6 @@ static void RefreshCamera() {
         }
         static bool loggedRect = false;
         static DWORD lastRectMs = 0;
-        DWORD now = GetTickCount();
         if (camChanged || !loggedRect || now - lastRectMs >= 1000) {
             lastRectMs = now;
             static const MethodInfo* s_mpr = nullptr;
@@ -956,7 +1019,7 @@ static void RefreshCamera() {
                     float* f = (float*)((char*)r + 0x10);
                     if (f[2] > 1.f && (int)f[2] != G.pixW) { G.pixW = (int)f[2]; }
                     if (f[3] > 1.f && (int)f[3] != G.pixH) { G.pixH = (int)f[3]; }
-                    if (!loggedRect) { loggedRect = true; L("cam pixelRect w=%.0f h=%.0f -> projection space %dx%d", f[2], f[3], G.pixW, G.pixH); }
+                    if (!loggedRect || camChanged) { loggedRect = true; L("cam pixelRect w=%.0f h=%.0f -> projection space %dx%d", f[2], f[3], G.pixW, G.pixH); }
                 }
             }
         }
@@ -1393,12 +1456,13 @@ static bool g_waveSaved = false;
 static bool g_freezeWasOn = false;
 
 // ---- Main-thread action queue (executed inside hooked Update, zero FindAll/type calls!) ----
-enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED };
+enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE };
 struct MtJob {
     MtJobKind kind = MT_NONE;
     std::string str;
     void* ptr = nullptr;
     int ival = 0;
+    int ival2 = 0;
 };
 static std::vector<MtJob> g_mtQueue;
 static CRITICAL_SECTION g_mtCs;
@@ -1410,10 +1474,10 @@ static volatile LONG g_mtSpeedSync = 0;
 static float g_blzBaseSpeed[640] = {};
 static void* g_lastBlz = nullptr;
 
-static void QueueMtJob(MtJobKind kind, const std::string& str = "", void* ptr = nullptr, int ival = 0) {
+static void QueueMtJob(MtJobKind kind, const std::string& str = "", void* ptr = nullptr, int ival = 0, int ival2 = 0) {
     if (!g_mtCsInit) return;
     EnterCriticalSection(&g_mtCs);
-    g_mtQueue.push_back({ kind, str, ptr, ival });
+    g_mtQueue.push_back({ kind, str, ptr, ival, ival2 });
     LeaveCriticalSection(&g_mtCs);
 }
 
@@ -1529,6 +1593,14 @@ static void RunMtQueueOneTick() {
                 Il2CppObject* exc = nullptr;
                 InvokeObj(G.mRogueRoll, job.ptr, argv, &exc);
                 L("draft reroll [MT]: riq(%d) exc=%p offers=%d", cnt, (void*)exc, RogueOffers(job.ptr));
+            }
+        } else if (job.kind == MT_REFRESH_SCORE) {
+            if (job.ptr && UnityAlive(job.ptr) && !IsBadReadPtr(job.ptr, 0x68) && G.mScoreSet) {
+                int pts = job.ival, earned = job.ival2;
+                void* argv[2] = { &pts, &earned };
+                Il2CppObject* exc = nullptr;
+                InvokeObj(G.mScoreSet, job.ptr, argv, &exc);
+                L("score refresh [MT]: nqb(%d, %d) exc=%p", pts, earned, (void*)exc);
             }
         }
         break;
@@ -1865,9 +1937,11 @@ static void ApplyDevCheats() {
     SetStB(G.cDev, "GodMode", C.god ? 1 : S.devGod);
     SetStB(G.cDev, "OneHitKill", C.oneHitKill ? 1 : S.devOneHit);
     SetStB(G.cDev, "FreePurchases", C.freeBuy ? 1 : S.devFree);
-    SetStF(G.cDev, "DamageMultiplier", C.dmgMul);
-    SetStF(G.cDev, "PointsMultiplier", C.pointsMul);
-    SetStF(G.cDev, "SpeedMultiplier", S.devSpd);
+    float baseDmg = (S.devDmg > 0.05f ? S.devDmg : 1.0f);
+    float basePts = (S.devPts > 0.05f ? S.devPts : 1.0f);
+    SetStF(G.cDev, "DamageMultiplier", (fabsf(C.dmgMul - 1.f) > 0.005f) ? C.dmgMul : baseDmg);
+    SetStF(G.cDev, "PointsMultiplier", (fabsf(C.pointsMul - 1.f) > 0.005f) ? C.pointsMul : basePts);
+    SetStF(G.cDev, "SpeedMultiplier", (S.devSpd > 0.05f ? S.devSpd : 1.0f));
     static int once = 0;
     if (once++ < 3) {
         FieldInfo* fg = g_api.class_get_field_from_name(G.cDev, "GodMode");
@@ -1889,7 +1963,7 @@ static void ApplyZombieHealth() {
     }
     std::vector<Target> snap; { TargGuard g; snap = g_targets; }
     if (snap.empty()) return;
-    float wantScale = std::max(0.1f, std::min(20.f, C.zombieHpMul));
+    float wantScale = std::max(0.1f, std::min(9999999.f, C.zombieHpMul));
     static float lastLoggedMul = 1.f;
     int updated = 0;
     float sampHp = 0.f, sampMul = 0.f;
@@ -1898,7 +1972,7 @@ static void ApplyZombieHealth() {
         if (Rd<unsigned char>(t.obj, OFF_ZOMBIE_DEAD)) continue;
         if (!g_baseZHpMul.count(t.obj)) {
             float curMul = Rd<float>(t.obj, OFF_ZOMBIE_HP2);
-            if (curMul > 0.01f && curMul < 10000.f) {
+            if (curMul > 0.01f && curMul < 1e9f) {
                 g_baseZHpMul[t.obj] = curMul;
                 g_lastZHpScale[t.obj] = 1.0f;
             }
@@ -1910,7 +1984,7 @@ static void ApplyZombieHealth() {
             Wr<float>(t.obj, OFF_ZOMBIE_HP2, newMul);
             if (!C.oneHitKill) {
                 float hp = Rd<float>(t.obj, OFF_ZOMBIE_HP);
-                if (hp > 0.f && hp < 1e7f) Wr<float>(t.obj, OFF_ZOMBIE_HP, hp * ratio);
+                if (hp > 0.f && hp < 1e13f) Wr<float>(t.obj, OFF_ZOMBIE_HP, std::min(1e13f, hp * ratio));
             }
             itScale->second = wantScale;
             sampHp = Rd<float>(t.obj, OFF_ZOMBIE_HP);
@@ -1930,7 +2004,7 @@ static void ApplyZombieHealth() {
             if (!UnityAlive(t.obj) || IsBadReadPtr(t.obj, 0x90)) continue;
             if (Rd<unsigned char>(t.obj, OFF_ZOMBIE_DEAD)) continue;
             float hp = Rd<float>(t.obj, OFF_ZOMBIE_HP);
-            if (hp > 0.05f && hp < 1e7f) {
+            if (hp > 0.05f && hp < 1e13f) {
                 if (!g_savedOneHitHp.count(t.obj)) g_savedOneHitHp[t.obj] = hp;
                 Wr<float>(t.obj, OFF_ZOMBIE_HP, 0.01f);
                 ++ohCnt;
@@ -1949,7 +2023,7 @@ static void ApplyZombieHealth() {
             if (it != g_savedOneHitHp.end()) {
                 if (!Rd<unsigned char>(t.obj, OFF_ZOMBIE_DEAD)) {
                     float scale = g_lastZHpScale.count(t.obj) ? g_lastZHpScale[t.obj] : 1.0f;
-                    Wr<float>(t.obj, OFF_ZOMBIE_HP, it->second * scale);
+                    Wr<float>(t.obj, OFF_ZOMBIE_HP, std::min(1e13f, it->second * scale));
                     ++rest;
                 }
             }
@@ -2140,24 +2214,150 @@ static void ApplyGunDebug() {
 #define OFF_SCORE_HIT   0x30
 #define OFF_SCORE_KILL  0x34
 #define OFF_SCORE_HEAD  0x38
+#define OFF_SCORE_PTS   0x40
+#define OFF_SCORE_EARN  0x44
+static void* g_scoreObj = nullptr;
+static bool g_scoreSaved = false;
+static unsigned char g_origScoreInf = 0;
+static int g_origScoreHit = 10, g_origScoreKill = 100, g_origScoreHead = 150;
+
+static void RestoreScoreState(bool refreshHud) {
+    if (!g_scoreObj || !UnityAlive(g_scoreObj) || IsBadReadPtr(g_scoreObj, 0x68)) return;
+    if (!g_scoreSaved) return;
+    Wr<unsigned char>(g_scoreObj, OFF_SCORE_INF, g_origScoreInf);
+    Wr<int>(g_scoreObj, OFF_SCORE_HIT, g_origScoreHit);
+    Wr<int>(g_scoreObj, OFF_SCORE_KILL, g_origScoreKill);
+    Wr<int>(g_scoreObj, OFF_SCORE_HEAD, g_origScoreHead);
+    int pts = Rd<int>(g_scoreObj, OFF_SCORE_PTS);
+    int earn = Rd<int>(g_scoreObj, OFF_SCORE_EARN);
+    if (refreshHud) QueueMtJob(MT_REFRESH_SCORE, "", g_scoreObj, pts, earn);
+    L("score: restored inf=%d pts=%d earned=%d", (int)g_origScoreInf, pts, earn);
+}
+
 static void ApplyScoreBoost() {
     if (!G.cScore) return;
-    static void* obj = nullptr;
     static ULONGLONG lastFind = 0;
-    if (!obj) {
-        if (GetTickCount() - lastFind < 2000) return;
+    static bool s_wasOn = false;
+    if (!g_scoreObj || !UnityAlive(g_scoreObj)) {
+        g_scoreObj = nullptr;
+        if (GetTickCount() - lastFind < 500) return;
         lastFind = GetTickCount();
-        auto v = FindAll(G.cScore);
-        if (!v.empty()) { obj = v[0]; L("score config instance %p", obj); }
+        FieldInfo* fs = FindField(G.cScore, "<blhf>k__BackingField");
+        if (fs) {
+            void* p = nullptr;
+            g_api.field_static_get_value(fs, &p);
+            if (p && UnityAlive(p)) g_scoreObj = p;
+        }
+        if (!g_scoreObj) {
+            auto v = FindAll(G.cScore);
+            if (!v.empty() && UnityAlive(v[0])) g_scoreObj = v[0];
+        }
+        if (g_scoreObj) {
+            g_origScoreInf = Rd<unsigned char>(g_scoreObj, OFF_SCORE_INF);
+            g_origScoreHit = Rd<int>(g_scoreObj, OFF_SCORE_HIT);
+            g_origScoreKill = Rd<int>(g_scoreObj, OFF_SCORE_KILL);
+            g_origScoreHead = Rd<int>(g_scoreObj, OFF_SCORE_HEAD);
+            g_scoreSaved = true;
+            L("score config instance %p (origInf=%d hit=%d kill=%d head=%d)", g_scoreObj, (int)g_origScoreInf, g_origScoreHit, g_origScoreKill, g_origScoreHead);
+        }
         return;
     }
-    if (!C.scoreBoost) return;
-    *(unsigned char*)((char*)obj + OFF_SCORE_INF) = 1;
-    *(int*)((char*)obj + OFF_SCORE_HIT)  = (int)C.scoreHit;
-    *(int*)((char*)obj + OFF_SCORE_KILL) = (int)C.scoreKill;
-    *(int*)((char*)obj + OFF_SCORE_HEAD) = (int)C.scoreHead;
+    if (C.scoreBoost) {
+        if (!g_scoreSaved) {
+            g_origScoreInf = Rd<unsigned char>(g_scoreObj, OFF_SCORE_INF);
+            g_origScoreHit = Rd<int>(g_scoreObj, OFF_SCORE_HIT);
+            g_origScoreKill = Rd<int>(g_scoreObj, OFF_SCORE_KILL);
+            g_origScoreHead = Rd<int>(g_scoreObj, OFF_SCORE_HEAD);
+            g_scoreSaved = true;
+        }
+        Wr<unsigned char>(g_scoreObj, OFF_SCORE_INF, 1);
+        Wr<int>(g_scoreObj, OFF_SCORE_HIT,  (int)C.scoreHit);
+        Wr<int>(g_scoreObj, OFF_SCORE_KILL, (int)C.scoreKill);
+        Wr<int>(g_scoreObj, OFF_SCORE_HEAD, (int)C.scoreHead);
+        if (!s_wasOn) {
+            s_wasOn = true;
+            QueueMtJob(MT_REFRESH_SCORE, "", g_scoreObj, Rd<int>(g_scoreObj, OFF_SCORE_PTS), Rd<int>(g_scoreObj, OFF_SCORE_EARN));
+            L("score: infinite ON");
+        }
+    } else if (s_wasOn) {
+        s_wasOn = false;
+        RestoreScoreState(true);
+    }
 }
-// ProceduralGuns.ccb is the live weapon state (1 instance, found via FindAll).
+
+static unsigned char* FindCallBeforeMovd(unsigned char* fn, uintptr_t targetAddr) {
+    if (!fn || IsBadReadPtr(fn, 0x100)) return nullptr;
+    for (int i = 0x28; i < 0x90; ++i) {
+        if (fn[i] == 0xE8 && fn[i + 5] == 0x66 && fn[i + 6] == 0x0F && fn[i + 7] == 0x6E && fn[i + 8] == 0xCF) {
+            int32_t rel = 0; memcpy(&rel, fn + i + 1, 4);
+            uintptr_t dst = (uintptr_t)(fn + i + 5) + (intptr_t)rel;
+            if (!targetAddr || dst == targetAddr) return fn + i;
+        }
+    }
+    return nullptr;
+}
+
+static void ApplySelfPointsMul() {
+    static bool wasOn = false;
+    static float lastMul = 1.f;
+    if (!G.mScoreEie || !G.mScoreNqf || !G.mCardPtsMul) return;
+    float mul = std::max(0.1f, std::min(100.f, C.selfPointsMul));
+    bool wantOn = (fabsf(mul - 1.0f) > 0.005f);
+    if (wantOn) {
+        unsigned char* cave = EnsureCave();
+        if (!cave) return;
+        float* pMul = (float*)(cave + 0x08);
+        *pMul = mul;
+        if (!wasOn) {
+            void* fnRlk = *(void**)G.mCardPtsMul;
+            unsigned char* fnEie = *(unsigned char**)G.mScoreEie;
+            unsigned char* fnNqf = *(unsigned char**)G.mScoreNqf;
+            unsigned char* siteE = FindCallBeforeMovd(fnEie, (uintptr_t)fnRlk);
+            unsigned char* siteN = FindCallBeforeMovd(fnNqf, (uintptr_t)fnRlk);
+            if (siteE || siteN) {
+                unsigned char* code = cave + 0xB0;
+                int k = 0;
+                code[k++] = 0x48; code[k++] = 0x83; code[k++] = 0xEC; code[k++] = 0x28; // sub rsp, 0x28
+                uint64_t tgt = (uint64_t)fnRlk;
+                code[k++] = 0x48; code[k++] = 0xB8; memcpy(code + k, &tgt, 8); k += 8; // mov rax, fnRlk
+                code[k++] = 0xFF; code[k++] = 0xD0;                                     // call rax
+                int32_t disp = (int32_t)((uintptr_t)pMul - (uintptr_t)(code + k + 8));
+                code[k++] = 0xF3; code[k++] = 0x0F; code[k++] = 0x59; code[k++] = 0x05; // mulss xmm0, [rip+disp]
+                memcpy(code + k, &disp, 4); k += 4;
+                code[k++] = 0x48; code[k++] = 0x83; code[k++] = 0xC4; code[k++] = 0x28; // add rsp, 0x28
+                code[k++] = 0xC3;                                                       // ret
+                FlushInstructionCache(GetCurrentProcess(), code, (size_t)k);
+
+                bool okE = false, okN = false;
+                if (siteE) {
+                    int32_t rel = (int32_t)((uintptr_t)code - (uintptr_t)(siteE + 5));
+                    unsigned char pb[5] = { 0xE8, 0, 0, 0, 0 }; memcpy(pb + 1, &rel, 4);
+                    okE = ApplyPatchBytes(PATCH_SELF_PTS_EIE, siteE, pb, 5);
+                }
+                if (siteN) {
+                    int32_t rel = (int32_t)((uintptr_t)code - (uintptr_t)(siteN + 5));
+                    unsigned char pb[5] = { 0xE8, 0, 0, 0, 0 }; memcpy(pb + 1, &rel, 4);
+                    okN = ApplyPatchBytes(PATCH_SELF_PTS_NQF, siteN, pb, 5);
+                }
+                wasOn = (okE || okN);
+                lastMul = mul;
+                L("selfPtsMul: patched mul=x%.1f eie=%p(%d) nqf=%p(%d)", mul, (void*)siteE, okE ? 1 : 0, (void*)siteN, okN ? 1 : 0);
+            } else {
+                L("selfPtsMul: call sites not found in bfi.eie/nqf");
+            }
+        } else if (fabsf(mul - lastMul) > 0.05f) {
+            lastMul = mul;
+            L("selfPtsMul: mul=x%.1f", mul);
+        }
+    } else if (wasOn) {
+        wasOn = false;
+        lastMul = 1.0f;
+        RestorePatch(PATCH_SELF_PTS_EIE);
+        RestorePatch(PATCH_SELF_PTS_NQF);
+        L("selfPtsMul: restored x1.0");
+    }
+}
+// ProceduralGuns.ccb is the live weapon state (in MP multiple instances may exist, pick active closest to camera).
 // +0x15C <bwfj>k__BackingField int = rounds in magazine, +0x160 <bwfk>k__BackingField int = reserve,
 // +0xB0 infiniteMagazine bool. Verified against the HUD reading 5 / 72.
 #define OFF_GUN_MAG      0x15C
@@ -2173,7 +2373,36 @@ static void* GunStateInst() {
     cached = nullptr;
     if (!G.cGunState) return nullptr;
     std::vector<void*> v = FindAll(G.cGunState);
-    if (!v.empty() && UnityAlive(v[0])) cached = v[0];
+    if (v.empty()) return nullptr;
+    if (v.size() == 1 && UnityAlive(v[0])) { cached = v[0]; return cached; }
+
+    float bestD = 1e9f;
+    void* fallback = nullptr;
+    for (void* w : v) {
+        if (!UnityAlive(w)) continue;
+        if (!fallback) fallback = w;
+        if (G.mGetEnabled) {
+            Il2CppObject* er = InvokeObj(G.mGetEnabled, w, nullptr, nullptr);
+            if (!er || *(unsigned char*)((char*)er + 0x10) == 0) continue;
+        }
+        if (G.mGetGameObject && G.mActiveInHierarchy) {
+            Il2CppObject* go = InvokeObj(G.mGetGameObject, w, nullptr, nullptr);
+            if (!UnityAlive(go)) continue;
+            Il2CppObject* ar = InvokeObj(G.mActiveInHierarchy, go, nullptr, nullptr);
+            if (!ar || *(unsigned char*)((char*)ar + 0x10) == 0) continue;
+        }
+        if (G.mGetTransform && G.mGetPosition) {
+            Il2CppObject* tr = InvokeObj(G.mGetTransform, w, nullptr, nullptr);
+            V3 wp{};
+            if (tr && UnityAlive(tr) && GetV3(G.mGetPosition, tr, &wp)) {
+                float d = V3Len(V3Sub(wp, g_camPos));
+                if (d < bestD) { bestD = d; cached = w; }
+                continue;
+            }
+        }
+        if (!cached) cached = w;
+    }
+    if (!cached) cached = fallback;
     return cached;
 }
 
@@ -3076,9 +3305,31 @@ static int RegisterRow(int kind, bool* b, float* f, float lo, float hi) {
     return idx;
 }
 
+static float* g_editFloatPtr = nullptr;
+static float g_editLo = 0.1f, g_editHi = 9999999.f;
+static std::string g_editBuf;
+
+static void CommitNumericEdit() {
+    if (!g_editFloatPtr) return;
+    if (!g_editBuf.empty()) {
+        float nv = (float)atof(g_editBuf.c_str());
+        if (nv < g_editLo) nv = g_editLo;
+        if (nv > g_editHi) nv = g_editHi;
+        *g_editFloatPtr = nv;
+    }
+    g_editFloatPtr = nullptr;
+    g_editBuf.clear();
+}
+
+static void CancelNumericEdit() {
+    g_editFloatPtr = nullptr;
+    g_editBuf.clear();
+}
+
 static void ApplyKeyboard() {
+    if (g_editFloatPtr) return; // typing numeric value consumes navigation keys
     if (KeyOnce(VK_F8)) TryStartDraft();   // debug: probe DungeonRoguelike draft triggers
-    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % (int)(sizeof(kTabs) / sizeof(kTabs[0])); g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; L("tab -> %d", g_tab); }
+    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % (int)(sizeof(kTabs) / sizeof(kTabs[0])); g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; CancelNumericEdit(); L("tab -> %d", g_tab); }
     int n = (int)g_rows.size();
     if (n <= 0) { g_sel = 0; return; }
     if (g_sel >= n) g_sel = n - 1;
@@ -3163,7 +3414,58 @@ static void SliderReset(Graphics& g, float x, float y, float w, const wchar_t* l
     FillRound(g, RectF(rx, y, bw, 48.f), 8, hov ? Accent(255) : Color(255, 40, 44, 64));
     StrokeRound(g, RectF(rx + 0.5f, y + 0.5f, bw - 1.f, 47.f), 8, hov ? Color(255, 236, 232, 255) : Color(120, 155, 136, 255), hov ? 1.5f : 1.f);
     Text(g, L"重置", RectF(rx, y, bw, 48.f), TextC(), g_fontSB, true);
-    if (Clicked(rx, y, bw, 48.f) && v) { *v = resetVal; }
+    if (Clicked(rx, y, bw, 48.f) && v) {
+        if (g_editFloatPtr == v) CancelNumericEdit();
+        *v = resetVal;
+    }
+}
+static void SliderResetEdit(Graphics& g, float x, float y, float w, const wchar_t* label, float* v, float sldLo, float sldHi, float editLo, float editHi, float resetVal = 1.f) {
+    const float bw = 64.f, iw = 104.f;
+    float sw = w - bw - iw - 14.f;
+    wchar_t fmtBuf[32];
+    if (*v >= 1000.f) swprintf(fmtBuf, 32, L"x%.0f");
+    else swprintf(fmtBuf, 32, L"x%.2f");
+    Slider(g, x, y, sw, label, v, sldLo, sldHi, fmtBuf);
+
+    float ix = x + sw + 7.f;
+    bool editing = (g_editFloatPtr == v);
+    bool ihov = MouseIn(ix, y, iw, 48.f);
+    FillRound(g, RectF(ix, y, iw, 48.f), 8.f, editing ? Color(255, 48, 40, 86) : (ihov ? Color(255, 40, 44, 64) : Color(255, 26, 29, 42)));
+    StrokeRound(g, RectF(ix + 0.5f, y + 0.5f, iw - 1.f, 47.f), 8.f, editing ? Accent(255) : (ihov ? ValueC() : Color(110, 145, 165, 220)), editing ? 1.8f : 1.1f);
+    wchar_t disp[64];
+    if (editing) {
+        std::wstring wb = Widen(g_editBuf);
+        swprintf(disp, 64, L"%ls_", wb.c_str());
+    } else if (*v >= 100.f) {
+        swprintf(disp, 64, L"%.0f", *v);
+    } else {
+        swprintf(disp, 64, L"%.2f", *v);
+    }
+    Text(g, disp, RectF(ix + 4.f, y, iw - 8.f, 48.f), editing ? TextC() : ValueC(), g_fontS, true);
+    if (Clicked(ix, y, iw, 48.f)) {
+        if (editing) {
+            CommitNumericEdit();
+        } else {
+            CommitNumericEdit();
+            g_editFloatPtr = v;
+            g_editLo = editLo;
+            g_editHi = editHi;
+            char tmp[32];
+            if (*v >= 100.f) snprintf(tmp, sizeof(tmp), "%.0f", *v);
+            else snprintf(tmp, sizeof(tmp), "%.2f", *v);
+            g_editBuf = tmp;
+        }
+    }
+
+    float bx = ix + iw + 7.f;
+    bool bhov = MouseIn(bx, y, bw, 48.f);
+    FillRound(g, RectF(bx, y, bw, 48.f), 8, bhov ? Accent(255) : Color(255, 40, 44, 64));
+    StrokeRound(g, RectF(bx + 0.5f, y + 0.5f, bw - 1.f, 47.f), 8, bhov ? Color(255, 236, 232, 255) : Color(120, 155, 136, 255), bhov ? 1.5f : 1.f);
+    Text(g, L"重置", RectF(bx, y, bw, 48.f), TextC(), g_fontSB, true);
+    if (Clicked(bx, y, bw, 48.f) && v) {
+        if (g_editFloatPtr == v) CancelNumericEdit();
+        *v = resetVal;
+    }
 }
 static void SliderHelp(Graphics& g, float x, float y, float w, const wchar_t* label, float* v, float lo, float hi, const wchar_t* fmt, const wchar_t* tip) {
     Slider(g, x, y, w - 34.f, label, v, lo, hi, fmt);
@@ -3432,6 +3734,9 @@ static void DrawMenu(Graphics& g, int w, int h) {
     auto SldR = [&](const wchar_t* t, float* v, float lo, float hi, const wchar_t* f) {
         SliderReset(g, cx, cy, colW, t, v, lo, hi, f, 1.f); cy += rowS;
     };
+    auto SldRE = [&](const wchar_t* t, float* v, float sldLo, float sldHi, float editLo, float editHi) {
+        SliderResetEdit(g, cx, cy, colW, t, v, sldLo, sldHi, editLo, editHi, 1.f); cy += rowS;
+    };
     auto SldH = [&](const wchar_t* t, float* v, float lo, float hi, const wchar_t* f, const wchar_t* tip) {
         SliderHelp(g, cx, cy, colW, t, v, lo, hi, f, tip); cy += rowS;
     };
@@ -3540,7 +3845,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sld(L"元素触发概率", &C.elemChancePct, 0.f, 100.f, L"%.0f%%");
     } else if (g_tab == 4) {
         Sec(L"敌人属性");
-        SldR(L"僵尸血量倍率", &C.zombieHpMul, 0.1f, 20.f, L"x%.2f");
+        SldRE(L"僵尸血量 (点框输入上限9999999)", &C.zombieHpMul, 0.1f, 20.f, 0.1f, 9999999.f);
         SldR(L"僵尸移速倍率", &C.zombieSpeedMul, 0.1f, 5.f, L"x%.2f");
         Sec(L"行为");
         Tog(L"一击必杀", &C.oneHitKill);
@@ -3574,7 +3879,8 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sec(L"状态");
         Tog(L"无敌", &C.god);
         SldR(L"伤害倍率", &C.dmgMul, 0.1f, 50.f, L"x%.2f");
-        SldR(L"点数倍率", &C.pointsMul, 0.1f, 100.f, L"x%.1f");
+        SldR(L"本人点数倍率 (仅自己)", &C.selfPointsMul, 0.1f, 100.f, L"x%.1f");
+        SldR(L"全体点数倍率 (联机全员)", &C.pointsMul, 0.1f, 100.f, L"x%.1f");
         Tog(L"免费购买", &C.freeBuy);
         Sec(L"点数");
         Tog(L"无限点数 (HUD 显示无限)", &C.scoreBoost);
@@ -3869,6 +4175,7 @@ static void SaveAndRestore() {
         if (itOh != g_savedOneHitHp.end()) Wr<float>(kv.first, OFF_ZOMBIE_HP, itOh->second);
     }
     if (G.bvv && UnityAlive(G.bvv)) Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, 0);
+    RestoreScoreState(false);
     L("restore: all saved values written back");
 }
 
@@ -3959,19 +4266,6 @@ static DWORD WINAPI Worker(LPVOID) {
     }
     L("resolve ok");
     if (ConfigFileExists()) LoadConfigFile(true);
-    // InstallSetPosHook();  -- off: pinHits stays 0 and writing into Unity's hot method slots is a
-    // needless crash surface while we are chasing native crashes. Re-enable only with evidence.
-    {   // diagnostic: prove raw field writes work by bumping the player's point counter
-        Il2CppClass* npc = FindClass("Brutalist.Net", "NetPlayer");
-        if (npc) {
-            auto all = FindAll(npc);
-            if (!all.empty()) {
-                int before = Rd<int>(all[0], 0xAC);
-                Wr<int>(all[0], 0xAC, 999999);
-                L("diag: NetPlayer points %d -> %d (obj=%p)", before, Rd<int>(all[0], 0xAC), all[0]);
-            } else L("diag: no NetPlayer instance");
-        } else L("diag: NetPlayer class not found");
-    }
     InstallMainTickHook();
 
     // GDI+
@@ -4082,15 +4376,38 @@ static DWORD WINAPI Worker(LPVOID) {
                 g_clickY = g_my;
                 forceRender = true;
             }
-            const int mkeys[] = { VK_TAB, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SPACE, VK_RETURN, VK_F8 };
-            for (int vk : mkeys) {
-                SHORT ks = GetAsyncKeyState(vk);
-                bool nowK = (ks & 0x8000) != 0;
-                if ((nowK && !g_keyPrev[vk]) || ((ks & 1) && !nowK && !g_keyPrev[vk])) {
-                    g_keyLatch[vk] = true;
-                    forceRender = true;
+            if (g_editFloatPtr) {
+                auto edgeDown = [&](int vk) -> bool {
+                    SHORT ks = GetAsyncKeyState(vk);
+                    bool nowK = (ks & 0x8000) != 0;
+                    bool fire = (nowK && !g_keyPrev[vk]) || ((ks & 1) && !nowK && !g_keyPrev[vk]);
+                    g_keyPrev[vk] = nowK;
+                    return fire;
+                };
+                for (int d = 0; d <= 9; ++d) {
+                    if (edgeDown('0' + d) || edgeDown(VK_NUMPAD0 + d)) {
+                        if (g_editBuf.size() < 12) { g_editBuf.push_back((char)('0' + d)); forceRender = true; }
+                    }
                 }
-                g_keyPrev[vk] = nowK;
+                if (edgeDown(VK_OEM_PERIOD) || edgeDown(VK_DECIMAL)) {
+                    if (g_editBuf.find('.') == std::string::npos && g_editBuf.size() < 12) { g_editBuf.push_back('.'); forceRender = true; }
+                }
+                if (edgeDown(VK_BACK)) {
+                    if (!g_editBuf.empty()) { g_editBuf.pop_back(); forceRender = true; }
+                }
+                if (edgeDown(VK_RETURN)) { CommitNumericEdit(); forceRender = true; }
+                if (edgeDown(VK_ESCAPE)) { CancelNumericEdit(); forceRender = true; }
+            } else {
+                const int mkeys[] = { VK_TAB, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SPACE, VK_RETURN, VK_F8 };
+                for (int vk : mkeys) {
+                    SHORT ks = GetAsyncKeyState(vk);
+                    bool nowK = (ks & 0x8000) != 0;
+                    if ((nowK && !g_keyPrev[vk]) || ((ks & 1) && !nowK && !g_keyPrev[vk])) {
+                        g_keyLatch[vk] = true;
+                        forceRender = true;
+                    }
+                    g_keyPrev[vk] = nowK;
+                }
             }
         }
 
@@ -4110,7 +4427,7 @@ static DWORD WINAPI Worker(LPVOID) {
             lastApply = now;
             if (!G.waves || !UnityAlive(G.waves)) { G.waves = nullptr; auto v = FindAll(G.cWaves); if (!v.empty() && UnityAlive(v[0])) { G.waves = (Il2CppObject*)v[0]; L("waves instance %p", G.waves); } }
             ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyWeaponTune();
-            ApplyElementChance(); ApplyBuffDrop(); ApplyBulletTrackHook();
+            ApplyElementChance(); ApplyBuffDrop(); ApplySelfPointsMul(); ApplyBulletTrackHook();
             ApplyScoreBoost(); ApplyWaves(); FireActions();
         }
         RECT cr{}; GetClientRect(g_game, &cr);
