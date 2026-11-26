@@ -115,7 +115,9 @@ struct Game {
     Il2CppClass* cGunState = nullptr;   // ProceduralGuns.ccb: live magazine / reserve
     Il2CppClass* cObj = nullptr;      // UnityEngine.Object
     Il2CppClass* cComp = nullptr;     // UnityEngine.Component
+    Il2CppClass* cGameObject = nullptr; // UnityEngine.GameObject
     Il2CppClass* cTr = nullptr;       // UnityEngine.Transform
+    Il2CppClass* cBlb = nullptr;      // pooled normal zombie subclass of bvz
     Il2CppClass* cPlayer = nullptr;   // blq
     Il2CppClass* cBvv = nullptr;      // player damageable (Game.Logic)
     Il2CppClass* cScreen = nullptr;   // UnityEngine.Screen
@@ -138,10 +140,13 @@ struct Game {
     const MethodInfo* mCamRecoil = nullptr;   // cbf.xol(a,b,c) -> void
     const MethodInfo* mCamPunch = nullptr;    // cbf.xop(a,b,c) -> void
     const MethodInfo* mGetTransform = nullptr;
+    const MethodInfo* mGetGameObject = nullptr;
+    const MethodInfo* mActiveInHierarchy = nullptr;
     const MethodInfo* mGetPosition = nullptr;
     const MethodInfo* mSetPosition = nullptr;
     const MethodInfo* mSetEnabled = nullptr;   // UnityEngine.Behaviour.set_enabled
     const MethodInfo* mGetEnabled = nullptr;
+    FieldInfo* fZombieAll = nullptr;           // bvz.All static List<bvz>
     const MethodInfo* mSetPoints = nullptr;
     const MethodInfo* mAddPoints = nullptr;
     const MethodInfo* mSetRound = nullptr;
@@ -155,6 +160,7 @@ struct Game {
     const MethodInfo* mGiveGun = nullptr;
 
     Il2CppObject* cam = nullptr;
+    Il2CppObject* camTr = nullptr;    // cached camera Transform
     Il2CppObject* bvv = nullptr;      // live player damageable instance
     Il2CppObject* waves = nullptr;
     Il2CppObject* rogue = nullptr;
@@ -196,11 +202,10 @@ enum : size_t {
 // ------------------------------------------------------------------ feature state
 struct Config {
     // ESP
-    bool esp = true, espBox = true, espName = true, espDist = true, espHp = true, espHead = true;
-bool espRays = false;     // 灵动岛 -> 僵尸 的射线（已按用户要求回退关闭）
-bool espIsland = false;
+    bool esp = true, espBox = true, espName = true, espDist = true, espHpText = true, espHp = true, espHead = true;
+    bool espRays = false;        // 灵动岛底部 -> 僵尸 的射线
+    bool espIsland = true;       // 顶部小灵动岛（显示剩余僵尸数）
     bool pauseOverlay = false;   // 诊断用：完全停止叠层渲染，判断卡顿来源
-    // 顶部小灵动岛（显示剩余僵尸数）
     // Aimbot
     bool aim = false, aimVisibleOnly = true;
     int aimPart = 0;        // 0 head, 1 body, 2 feet
@@ -208,7 +213,7 @@ bool espIsland = false;
     bool aimLead = true;
     // Weapon
     bool infMag = true, infReserve = true, noRecoil = false, noSpread = false;
-bool scoreBoost = true; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 5000.f;
+    bool scoreBoost = true; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 5000.f;
     float weaponDamage = 1.f;    // ccb+0x68 damageMultiplier
     float weaponFireRate = 1.f;  // ccb+0x80 fireRateMultiplier
     float weaponReload = 1.f;    // ccb+0x64 reloadSpeedMultiplier
@@ -217,12 +222,12 @@ bool scoreBoost = true; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 
     float elemChancePct = 100.f; // 0..100 -> bjw.pki return value 0.0..1.0
     // Enemy
     float zombieHpMul = 1.f;      // per-zombie bvz+0x7C / +0x78
-    float zombieSpeedMul = 1.f;   // DungeonWaves speeds + EnemyStats.MoveSpeed
+    float zombieSpeedMul = 1.f;   // DungeonWaves speeds + EnemyStats.MoveSpeed + blz ZombieState.Speed
     bool oneHitKill = false, killAll = false;
     bool autoClear = false;
-    bool freezeZombies = true;      // zombie walk/run/sprint forced to 0
+    bool freezeZombies = false;     // freeze blz swarm + non-blb elites (reversible)
     bool freezeLockHard = false;   // OFF: writing Transform from a non-main thread crashes this game
-    bool freezeHard = true;        // disable the AI component
+    bool freezeHard = true;        // disable non-blb elite AI components on main thread
     // Waves
     bool waveCapOn = false;
     float waveHardCap = 520.f, waveConcurrent = 0.85f, waveSpawnRate = 0.3f;
@@ -267,10 +272,17 @@ static DWORD g_allNext = 0;
 static bool g_cardPrev = false, g_cardNext = false, g_cardRand = false;
 static bool g_cardDraftTry = false;
 
-// mouse state
+// mouse & input state (latched per 4ms loop so fast taps never get lost between frames)
 static int g_mx = 0, g_my = 0;
 static bool g_mdown = false, g_mprev = false;
+static bool g_clickLatch = false;
+static int g_clickX = 0, g_clickY = 0;
+static int g_dragRow = -1;
+static bool g_keyLatch[256] = {};
+static bool g_keyPrev[256] = {};
+static bool g_jumpRoundFire = false;
 static int g_hotkeyPrev[256] = { 0 };
+static int g_waveRemain = 0;
 
 // saved originals for restore
 struct Saved {
@@ -380,8 +392,10 @@ static bool ResolveAll(bool firstTime) {
         G.mSetCursorVis = FindMethod(G.cCursor, "set_visible", 1);
     }
     G.cComp = FindClass("UnityEngine", "Component");
+    G.cGameObject = FindClass("UnityEngine", "GameObject");
     G.cTr = FindClass("UnityEngine", "Transform");
     G.cZombie = FindClass("", "bvz");
+    G.cBlb = FindClass("", "blb");
     G.cStats = FindClass("Game.Shared", "EnemyStats");
     G.cWaves = FindClass("Brutalist.Dungeon", "DungeonWaves");
     G.cRogue = FindClass("Brutalist.Dungeon", "DungeonRoguelike");
@@ -451,16 +465,21 @@ static bool ResolveAll(bool firstTime) {
         G.mPixelW = FindMethod(G.cCamera, "get_pixelWidth", 0);
         G.mPixelH = FindMethod(G.cCamera, "get_pixelHeight", 0);
     }
-    if (G.cComp) G.mGetTransform = FindMethod(G.cComp, "get_transform", 0);
+    if (G.cComp) {
+        G.mGetTransform = FindMethod(G.cComp, "get_transform", 0);
+        G.mGetGameObject = FindMethod(G.cComp, "get_gameObject", 0);
+    }
+    if (G.cGameObject) G.mActiveInHierarchy = FindMethod(G.cGameObject, "get_activeInHierarchy", 0);
     if (G.cTr) G.mGetPosition = FindMethod(G.cTr, "get_position", 0);
     if (G.cTr) G.mSetPosition = FindMethod(G.cTr, "set_position", 1);
     if (Il2CppClass* cb = FindClass("UnityEngine", "Behaviour")) { G.mSetEnabled = FindMethod(cb, "set_enabled", 1); G.mGetEnabled = FindMethod(cb, "get_enabled", 0); }
-    if (firstTime) L("resolve setters: set_position=%p set_enabled=%p", (void*)G.mSetPosition, (void*)G.mSetEnabled);
+    if (firstTime) L("resolve setters: set_position=%p set_enabled=%p go=%p act=%p blb=%p", (void*)G.mSetPosition, (void*)G.mSetEnabled, (void*)G.mGetGameObject, (void*)G.mActiveInHierarchy, (void*)G.cBlb);
     if (G.cZombie) {
+        G.fZombieAll = FindField(G.cZombie, "All");
         G.mZombieEye = FindMethod(G.cZombie, "vnq", 0);
         G.mZombieMaxHp = FindMethod(G.cZombie, "vne", 0);
         G.mZombieDie = FindMethod(G.cZombie, "vnu", 0);
-        if (firstTime) L("resolve zombie: vnq=%p vne=%p vnu=%p", (void*)G.mZombieEye, (void*)G.mZombieMaxHp, (void*)G.mZombieDie);
+        if (firstTime) L("resolve zombie: all=%p vnq=%p vne=%p vnu=%p", (void*)G.fZombieAll, (void*)G.mZombieEye, (void*)G.mZombieMaxHp, (void*)G.mZombieDie);
     }
     if (G.cDev && firstTime) {
         G.mSetPoints = FindMethod(G.cDev, "SetPoints", 1);
@@ -617,7 +636,8 @@ static void ApplyGod() {
 }
 
 static void RefreshCamera() {
-    if (G.cam && !UnityAlive(G.cam)) G.cam = nullptr;
+    bool camChanged = false;
+    if (G.cam && !UnityAlive(G.cam)) { G.cam = nullptr; G.camTr = nullptr; }
     if (!G.cam && G.mCamMain) {
         G.cam = InvokeObj(G.mCamMain, nullptr, nullptr, nullptr);
         if (!UnityAlive(G.cam)) G.cam = nullptr;
@@ -625,28 +645,38 @@ static void RefreshCamera() {
             auto cams = FindAll(G.cCamera);
             if (!cams.empty() && UnityAlive(cams[0])) {
                 G.cam = (Il2CppObject*)cams[0];
+                camChanged = true; G.camTr = nullptr;
                 L("camera via FindObjectsOfTypeAll -> %p (count=%zu)", (void*)G.cam, cams.size());
             } else {
                 L("camera: get_main null and FindObjectsOfTypeAll empty");
             }
         } else {
+            camChanged = true; G.camTr = nullptr;
             L("camera via get_main -> %p", (void*)G.cam);
         }
     }
     // NOTE: camera.pixelWidth/Height lie here (reports 1920x1080 while the camera renders 2560x1600).
-    // The only trustworthy projection space is Camera.pixelRect.
+    // The only trustworthy projection space is Camera.pixelRect. Throttle readback to 1 Hz.
     if (G.cam && UnityAlive(G.cam)) {
+        if ((!G.camTr || !UnityAlive(G.camTr)) && G.mGetTransform) {
+            G.camTr = InvokeObj(G.mGetTransform, G.cam, nullptr, nullptr);
+            if (!UnityAlive(G.camTr)) G.camTr = nullptr;
+        }
         static bool loggedRect = false;
-        static const MethodInfo* s_mpr = nullptr;
-        if (!s_mpr) s_mpr = FindMethod(G.cCamera, "get_pixelRect", 0);
-        const MethodInfo* mpr = s_mpr;
-        if (mpr) {
-            Il2CppObject* r = g_api.runtime_invoke(mpr, G.cam, nullptr, nullptr);
-            if (r) {
-                float* f = (float*)((char*)r + 0x10);
-                if (f[2] > 1.f && (int)f[2] != G.pixW) { G.pixW = (int)f[2]; }
-                if (f[3] > 1.f && (int)f[3] != G.pixH) { G.pixH = (int)f[3]; }
-                if (!loggedRect) { loggedRect = true; L("cam pixelRect w=%.0f h=%.0f -> projection space %dx%d", f[2], f[3], G.pixW, G.pixH); }
+        static DWORD lastRectMs = 0;
+        DWORD now = GetTickCount();
+        if (camChanged || !loggedRect || now - lastRectMs >= 1000) {
+            lastRectMs = now;
+            static const MethodInfo* s_mpr = nullptr;
+            if (!s_mpr) s_mpr = FindMethod(G.cCamera, "get_pixelRect", 0);
+            if (s_mpr) {
+                Il2CppObject* r = g_api.runtime_invoke(s_mpr, G.cam, nullptr, nullptr);
+                if (r) {
+                    float* f = (float*)((char*)r + 0x10);
+                    if (f[2] > 1.f && (int)f[2] != G.pixW) { G.pixW = (int)f[2]; }
+                    if (f[3] > 1.f && (int)f[3] != G.pixH) { G.pixH = (int)f[3]; }
+                    if (!loggedRect) { loggedRect = true; L("cam pixelRect w=%.0f h=%.0f -> projection space %dx%d", f[2], f[3], G.pixW, G.pixH); }
+                }
             }
         }
     }
@@ -663,9 +693,12 @@ static bool WorldToScreen(V3 w, V3* out) {
 }
 static V3 CameraPos() {
     V3 p{};
-    if (!G.cam || !UnityAlive(G.cam) || !G.mGetTransform || !G.mGetPosition) return p;
-    Il2CppObject* tr = InvokeObj(G.mGetTransform, G.cam, nullptr, nullptr);
-    if (tr && UnityAlive(tr)) GetV3(G.mGetPosition, tr, &p);
+    if (!G.cam || !UnityAlive(G.cam) || !G.mGetPosition) return p;
+    if ((!G.camTr || !UnityAlive(G.camTr)) && G.mGetTransform) {
+        G.camTr = InvokeObj(G.mGetTransform, G.cam, nullptr, nullptr);
+        if (!UnityAlive(G.camTr)) G.camTr = nullptr;
+    }
+    if (G.camTr && UnityAlive(G.camTr)) GetV3(G.mGetPosition, G.camTr, &p);
     return p;
 }
 
@@ -747,14 +780,77 @@ static bool InstallSetPosHook() {
     return true;
 }
 
+static bool IsZombieActive(void* o) {
+    if (!UnityAlive(o) || IsBadReadPtr(o, 0x90)) return false;
+    if (Rd<unsigned char>(o, OFF_ZOMBIE_DEAD) != 0) return false;
+    if (Rd<float>(o, OFF_ZOMBIE_HP) <= 0.001f) return false;
+    if (G.cBlb && g_api.object_get_class((Il2CppObject*)o) == G.cBlb) {
+        if (IsBadReadPtr(o, 0xFC)) return false;
+        void* mgr = Rd<void*>(o, 0xF0);
+        int idx = Rd<int>(o, 0xF8);
+        if (!mgr || IsBadReadPtr(mgr, 0x6E8) || idx < 0 || idx >= 640) return false;
+        void* activeArr = Rd<void*>(mgr, 0x6D8);
+        if (!activeArr || IsBadReadPtr(activeArr, 0x20)) return false;
+        if (idx >= (int)g_api.array_length((Il2CppObject*)activeArr)) return false;
+        if (((unsigned char*)activeArr)[0x20 + idx] == 0) return false;
+        void* zsBuf = Rd<void*>(mgr, 0x648);
+        int zsLen = Rd<int>(mgr, 0x650);
+        if (zsBuf && !IsBadReadPtr(zsBuf, 0xA4) && idx < zsLen) {
+            unsigned char st = *(unsigned char*)((char*)zsBuf + (size_t)idx * 0xA4 + 0x58);
+            if (st == 7) return false;  // ZombieStateId.Dead
+        }
+    }
+    if (G.mGetGameObject && G.mActiveInHierarchy) {
+        Il2CppObject* go = InvokeObj(G.mGetGameObject, o, nullptr, nullptr);
+        if (!UnityAlive(go)) return false;
+        Il2CppObject* r = InvokeObj(G.mActiveInHierarchy, go, nullptr, nullptr);
+        if (!r || *(unsigned char*)((char*)r + 0x10) == 0) return false;
+    }
+    return true;
+}
+
+static std::vector<void*> CollectActiveZombies() {
+    std::vector<void*> out;
+    bool gotAll = false;
+    if (G.fZombieAll && G.cZombie) {
+        void* listObj = nullptr;
+        g_api.field_static_get_value(G.fZombieAll, &listObj);
+        if (listObj && !IsBadReadPtr(listObj, 0x20)) {
+            void* items = Rd<void*>(listObj, 0x10);
+            int sz = Rd<int>(listObj, 0x18);
+            if (items && !IsBadReadPtr(items, 0x20) && sz >= 0) {
+                int cap = (int)g_api.array_length((Il2CppObject*)items);
+                if (sz > cap) sz = cap;
+                out.reserve((size_t)sz + g_disabledZombies.size());
+                for (int i = 0; i < sz; ++i) {
+                    void* p = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                    if (p) out.push_back(p);
+                }
+                gotAll = true;
+            }
+        }
+    }
+    if (!gotAll) {
+        out = FindAll(G.cZombie);
+    } else if (!g_disabledZombies.empty()) {
+        for (void* dz : g_disabledZombies) {
+            if (UnityAlive(dz) && std::find(out.begin(), out.end(), dz) == out.end()) out.push_back(dz);
+        }
+    }
+    static bool s_loggedAll = false;
+    if (!s_loggedAll && !out.empty()) {
+        s_loggedAll = true;
+        L("scan: source=%s raw=%zu", gotAll ? "bvz.All" : "FindAll", out.size());
+    }
+    return out;
+}
+
 static void ScanTargets() {
-    auto list = FindAll(G.cZombie);
+    auto list = CollectActiveZombies();
     std::vector<Target> nw;
     nw.reserve(list.size());
     for (void* o : list) {
-        if (!UnityAlive(o) || IsBadReadPtr(o, 0x90)) continue;
-        unsigned char dead = Rd<unsigned char>(o, OFF_ZOMBIE_DEAD);
-        if (dead) continue;
+        if (!IsZombieActive(o)) continue;
         Target t{}; t.obj = o;
         if (!GetV3(G.mZombieEye, o, &t.world)) continue;
         if (fabsf(t.world.x) < 0.01f && fabsf(t.world.z) < 0.01f) continue;  // uninitialised spawn slots
@@ -763,15 +859,30 @@ static void ScanTargets() {
         if (GetF(G.mZombieMaxHp, o, &mx) && mx > 1.f) t.maxHp = mx; else t.maxHp = (t.hp > 1.f ? t.hp : 1.f);
         auto fz = g_frozenPos.find(o);
         if (fz != g_frozenPos.end()) { t.frozen = fz->second; t.hasFrozen = true; }
-        // screen-space cache (WorldToScreen)
+        // screen-space cache (WorldToScreen), cull offscreen foot transform
         V3 hd = t.world; hd.y += 0.28f;
-        V3 ft = t.world; ft.y -= 1.88f;
         V3 shh{}, sff{};
-        t.onOk = WorldToScreen(hd, &shh);
-        t.sh = shh;
-        t.sf = WorldToScreen(ft, &sff) ? sff : shh;
+        bool headOk = WorldToScreen(hd, &shh);
+        if (headOk && shh.x > -120.f && shh.x < (float)G.pixW + 120.f && shh.y > -250.f && shh.y < (float)G.pixH + 250.f) {
+            V3 ft = t.world; ft.y -= 1.88f;
+            t.onOk = true;
+            t.sh = shh;
+            t.sf = WorldToScreen(ft, &sff) ? sff : shh;
+        } else {
+            t.onOk = false;
+            t.sh = shh;
+            t.sf = shh;
+        }
         t.dist = V3Len(V3Sub(t.world, g_camPos));
         nw.push_back(t);
+    }
+    if (G.waves && UnityAlive(G.waves)) {
+        int tot = std::max(0, Rd<int>(G.waves, OFF_W_TOTAL_Z));
+        int boj = std::max(0, Rd<int>(G.waves, OFF_W_BOJ_LEFT));
+        int bni = std::max(0, Rd<int>(G.waves, OFF_W_BNI_LEFT));
+        g_waveRemain = tot + boj + bni;
+    } else {
+        g_waveRemain = 0;
     }
     // velocity estimation for lead prediction
     std::map<void*, V3> vel;
@@ -800,17 +911,24 @@ static void UpdateTargetsFast() {
     std::vector<Target> alive;
     alive.reserve(snap.size());
     for (auto& t : snap) {
-        if (!UnityAlive(t.obj) || IsBadReadPtr(t.obj, 0x90)) continue;
-        if (Rd<unsigned char>(t.obj, OFF_ZOMBIE_DEAD)) continue;
+        if (!IsZombieActive(t.obj)) continue;
         V3 eye{};
         if (GetV3(G.mZombieEye, t.obj, &eye)) t.world = eye;
+        if (fabsf(t.world.x) < 0.01f && fabsf(t.world.z) < 0.01f) continue;
         t.hp = Rd<float>(t.obj, OFF_ZOMBIE_HP);
         V3 hd = t.world; hd.y += 0.28f;
-        V3 ft = t.world; ft.y -= 1.88f;
         V3 shh{}, sff{};
-        t.onOk = WorldToScreen(hd, &shh);
-        t.sh = shh;
-        t.sf = WorldToScreen(ft, &sff) ? sff : shh;
+        bool headOk = WorldToScreen(hd, &shh);
+        if (headOk && shh.x > -120.f && shh.x < (float)G.pixW + 120.f && shh.y > -250.f && shh.y < (float)G.pixH + 250.f) {
+            V3 ft = t.world; ft.y -= 1.88f;
+            t.onOk = true;
+            t.sh = shh;
+            t.sf = WorldToScreen(ft, &sff) ? sff : shh;
+        } else {
+            t.onOk = false;
+            t.sh = shh;
+            t.sf = shh;
+        }
         t.dist = V3Len(V3Sub(t.world, g_camPos));
         alive.push_back(t);
     }
@@ -825,7 +943,7 @@ static bool g_waveSaved = false;
 static bool g_freezeWasOn = false;
 
 // ---- Main-thread action queue (executed inside hooked Update, zero FindAll/type calls!) ----
-enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT };
+enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED };
 struct MtJob {
     MtJobKind kind = MT_NONE;
     std::string str;
@@ -838,6 +956,9 @@ static bool g_mtCsInit = false;
 static void** g_tickSlot = nullptr;
 static void* g_mtOrigTick = nullptr;
 static volatile long g_mtTicks = 0;
+static volatile LONG g_mtSpeedSync = 0;
+static float g_blzBaseSpeed[640] = {};
+static void* g_lastBlz = nullptr;
 
 static void QueueMtJob(MtJobKind kind, const std::string& str = "", void* ptr = nullptr, int ival = 0) {
     if (!g_mtCsInit) return;
@@ -848,12 +969,83 @@ static void QueueMtJob(MtJobKind kind, const std::string& str = "", void* ptr = 
 
 static int RogueOffers(void* inst); // forward decl
 
+static void SyncBlzFreezeOnMainThread() {
+    if (!g_running || !G.waves || !UnityAlive(G.waves)) return;
+    bool freezeNow = C.freezeZombies || C.freezeLockHard;
+    bool sync = (InterlockedExchange(&g_mtSpeedSync, 0) != 0);
+    if (!freezeNow && !sync) return;
+
+    void* blz = Rd<void*>(G.waves, 0x1D0);
+    if (!blz || IsBadReadPtr(blz, 0x800)) return;
+    if (blz != g_lastBlz) {
+        g_lastBlz = blz;
+        memset(g_blzBaseSpeed, 0, sizeof(g_blzBaseSpeed));
+    }
+    unsigned char busy = Rd<unsigned char>(blz, 0x7C8);
+    if (busy != 0) {
+        if (sync) InterlockedExchange(&g_mtSpeedSync, 1);
+        static int busyCnt = 0;
+        if (busyCnt++ < 3) L("blz sync deferred: bqse=%d", (int)busy);
+        return;
+    }
+    void* zsBuf = Rd<void*>(blz, 0x648);
+    int zsLen = Rd<int>(blz, 0x650);
+    void* activeArr = Rd<void*>(blz, 0x6D8);
+    if (!zsBuf || IsBadReadPtr(zsBuf, 0xA4) || !activeArr || IsBadReadPtr(activeArr, 0x20)) return;
+    int arrLen = (int)g_api.array_length((Il2CppObject*)activeArr);
+    if (zsLen > 640) zsLen = 640;
+    if (zsLen > arrLen) zsLen = arrLen;
+    if (zsLen <= 0) return;
+
+    float mul = std::max(0.01f, C.zombieSpeedMul);
+    float fallback = (S.wWalk > 0.05f ? S.wWalk : 1.70f);
+    int touched = 0;
+    for (int i = 0; i < zsLen; ++i) {
+        if (((unsigned char*)activeArr)[0x20 + i] == 0) {
+            g_blzBaseSpeed[i] = 0.f;
+            continue;
+        }
+        char* zs = (char*)zsBuf + (size_t)i * 0xA4;
+        float curSpd = 0.f; memcpy(&curSpd, zs + 0x30, 4);
+        if (g_blzBaseSpeed[i] <= 0.05f && curSpd > 0.05f && curSpd < 100.f) g_blzBaseSpeed[i] = curSpd;
+        if (freezeNow) {
+            unsigned char fz = 1; float zf = 0.f;
+            memcpy(zs + 0x99, &fz, 1);
+            memcpy(zs + 0x30, &zf, 4);
+            memcpy(zs + 0x10, &zf, 4);
+            memcpy(zs + 0x14, &zf, 4);
+            ++touched;
+        } else {
+            unsigned char fz = 0;
+            float base = (g_blzBaseSpeed[i] > 0.05f) ? g_blzBaseSpeed[i] : fallback;
+            float want = base * mul;
+            memcpy(zs + 0x99, &fz, 1);
+            memcpy(zs + 0x30, &want, 4);
+            ++touched;
+        }
+    }
+    if (sync) {
+        L("blz sync [MT]: freeze=%d slots=%d mul=%.2f (bqse=0)", freezeNow ? 1 : 0, touched, mul);
+    }
+}
+
 static void RunMtQueueOneTick() {
     if (!g_running || !g_mtCsInit) return;
     if (!TryEnterCriticalSection(&g_mtCs)) return;
-    int killed = 0;
+    int killed = 0, toggled = 0;
     while (!g_mtQueue.empty()) {
         MtJob job = g_mtQueue.front();
+        if (job.kind == MT_SET_ENABLED) {
+            if (toggled >= 32) break;
+            g_mtQueue.erase(g_mtQueue.begin());
+            ++toggled;
+            if (job.ptr && UnityAlive(job.ptr) && G.mSetEnabled) {
+                unsigned char on = (job.ival != 0) ? 1 : 0;
+                void* a[1] = { &on };
+                InvokeVoid(G.mSetEnabled, job.ptr, a);
+            }
+            continue;
+        }
         if (job.kind == MT_KILL_ZOMBIE) {
             if (killed >= 8) break;
             g_mtQueue.erase(g_mtQueue.begin());
@@ -865,7 +1057,7 @@ static void RunMtQueueOneTick() {
             continue;
         }
         // Only run 1 card/reroll job per main-thread frame
-        if (killed > 0) break;
+        if (killed > 0 || toggled > 0) break;
         g_mtQueue.erase(g_mtQueue.begin());
         if (job.kind == MT_GIVE_CARD) {
             if (G.cPool) SetStB(G.cPool, "brtb", 0); // allow multi-element perks
@@ -896,6 +1088,7 @@ static void RunMtQueueOneTick() {
 
 static void HookMainTick(void* self, const MethodInfo* m) {
     ++g_mtTicks;
+    SyncBlzFreezeOnMainThread();
     RunMtQueueOneTick();
     if (g_mtOrigTick) ((void(*)(void*, const MethodInfo*))g_mtOrigTick)(self, m);
 }
@@ -935,96 +1128,121 @@ static void UninstallMainTickHook() {
     g_tickSlot = nullptr;
 }
 
-static float ZombieBaseSpeed(void* obj) {
-    if (!UnityAlive(obj) || IsBadReadPtr(obj, 0x90)) return -1.f;
-    auto it = g_baseZSpeed.find(obj);
+static float ZombieBaseSpeed(void* st) {
+    if (!UnityAlive(st) || IsBadReadPtr(st, 0x44)) return -1.f;
+    auto it = g_baseZSpeed.find(st);
     if (it != g_baseZSpeed.end()) return it->second;
-    void* st = Rd<void*>(obj, OFF_ZOMBIE_STATS);
-    if (!UnityAlive(st)) return -1.f;
     float v = Rd<float>(st, OFF_STATS_MOVESPEED);
-    if (v > 0.f && v < 200.f) { g_baseZSpeed[obj] = v; return v; }
+    if (v > 0.05f && v < 200.f) { g_baseZSpeed[st] = v; return v; }
     return -1.f;
 }
 
 static void RestoreFreeze() {
+    InterlockedExchange(&g_mtSpeedSync, 1);
     int nSpeed = 0;
-    for (auto& kv : g_baseZSpeed) {
-        if (!UnityAlive(kv.first) || IsBadReadPtr(kv.first, 0x90)) continue;
-        void* st = Rd<void*>(kv.first, OFF_ZOMBIE_STATS);
-        if (!UnityAlive(st)) continue;
-        Wr<float>(st, OFF_STATS_MOVESPEED, kv.second);
-        ++nSpeed;
+    float mul = std::max(0.01f, C.zombieSpeedMul);
+    if (G.waves && UnityAlive(G.waves) && g_waveSaved) {
+        Wr<float>(G.waves, OFF_W_WALK,   S.wWalk * mul);
+        Wr<float>(G.waves, OFF_W_RUN,    S.wRun * mul);
+        Wr<float>(G.waves, OFF_W_SPRINT, S.wSprint * mul);
     }
-    if (nSpeed) L("freeze: restored %d zombie move speeds", nSpeed);
+    for (auto it = g_baseZSpeed.begin(); it != g_baseZSpeed.end(); ) {
+        if (!UnityAlive(it->first) || IsBadReadPtr(it->first, 0x44)) {
+            it = g_baseZSpeed.erase(it);
+            continue;
+        }
+        Wr<float>(it->first, OFF_STATS_MOVESPEED, it->second * mul);
+        ++nSpeed;
+        ++it;
+    }
     int nEn = 0;
     for (void* o : g_disabledZombies) {
         if (!UnityAlive(o) || !G.mSetEnabled) continue;
-        unsigned char on = 1;
-        void* a[1] = { &on };
-        InvokeVoid(G.mSetEnabled, o, a);
+        if (g_mtTicks > 0) QueueMtJob(MT_SET_ENABLED, "", o, 1);
+        else { unsigned char on = 1; void* a[1] = { &on }; InvokeVoid(G.mSetEnabled, o, a); }
         ++nEn;
     }
-    if (nEn) L("freeze: re-enabled %d zombies", nEn);
     g_disabledZombies.clear();
     g_frozenPos.clear();
+    L("freeze: OFF restored (blz sync=1, waves walk=%.2f, stats=%d, elites=%d)", S.wWalk * mul, nSpeed, nEn);
 }
 
 static void ApplyFreeze() {
     bool wantFreeze = C.freezeZombies || C.freezeLockHard;
     if (!wantFreeze) {
-        if (g_freezeWasOn) { g_freezeWasOn = false; RestoreFreeze(); }
-        for (auto& t : g_targets) t.hasFrozen = false;
+        if (g_freezeWasOn) {
+            g_freezeWasOn = false;
+            RestoreFreeze();
+            TargGuard g; for (auto& t : g_targets) t.hasFrozen = false;
+        }
         return;
     }
+    bool entering = !g_freezeWasOn;
     g_freezeWasOn = true;
+    if (entering) InterlockedExchange(&g_mtSpeedSync, 1);
     // Prune destroyed zombies so set doesn't accumulate stale pointers across waves
     for (auto it = g_disabledZombies.begin(); it != g_disabledZombies.end(); ) {
         if (!UnityAlive(*it)) it = g_disabledZombies.erase(it);
         else ++it;
     }
-    // component disable is the only thing that actually stops the movement code:
-    // writing EnemyStats.MoveSpeed / DungeonWaves speeds does not reach a live zombie
-    // (the per-instance speed is baked when the zombie is created).
+    // Pool zombies (blb) are frozen on the main thread inside blz.bqqs via SyncBlzFreezeOnMainThread().
+    // Non-blb elite/special subclasses run standalone MonoBehaviour logic -> toggle enabled on MT.
+    int elitesNew = 0;
     if (C.freezeHard && G.mSetEnabled) {
         std::vector<Target> snapD; { TargGuard g; snapD = g_targets; }
         for (auto& t : snapD) {
             if (!UnityAlive(t.obj) || g_disabledZombies.count(t.obj)) continue;
-            unsigned char off = 0;
-            void* a[1] = { &off };
-            InvokeVoid(G.mSetEnabled, t.obj, a);
+            if (G.cBlb && g_api.object_get_class((Il2CppObject*)t.obj) == G.cBlb) continue;
+            if (g_mtTicks > 0) QueueMtJob(MT_SET_ENABLED, "", t.obj, 0);
+            else { unsigned char off = 0; void* a[1] = { &off }; InvokeVoid(G.mSetEnabled, t.obj, a); }
             g_disabledZombies.insert(t.obj);
+            ++elitesNew;
         }
-        static int once = 0;
-        if (once++ < 1) L("freeze: disabled %d zombie components", (int)g_disabledZombies.size());
+    }
+    if (entering || elitesNew > 0) {
+        L("freeze: ON (blz slots freezing on MT, elites disabled=%d total=%zu)", elitesNew, g_disabledZombies.size());
     }
 }
 
 static void ApplyZombieSpeed() {
     if (!G.waves || !UnityAlive(G.waves)) { G.waves = nullptr; return; }
     if (!g_waveSaved) {
-        S.wWalk = Rd<float>(G.waves, OFF_W_WALK);
-        S.wRun = Rd<float>(G.waves, OFF_W_RUN);
-        S.wSprint = Rd<float>(G.waves, OFF_W_SPRINT);
+        float w = Rd<float>(G.waves, OFF_W_WALK);
+        float r = Rd<float>(G.waves, OFF_W_RUN);
+        float sp = Rd<float>(G.waves, OFF_W_SPRINT);
+        if (w > 0.05f && w < 100.f) {
+            S.wWalk = w; S.wRun = r; S.wSprint = sp;
+            L("speed: saved waves walk=%.2f run=%.2f sprint=%.2f", S.wWalk, S.wRun, S.wSprint);
+        } else {
+            S.wWalk = 1.70f; S.wRun = 3.90f; S.wSprint = 5.40f;
+            L("speed: waves walk=%.2f invalid, fallback defaults (1.70/3.90/5.40)", w);
+        }
         g_waveSaved = true;
-        L("speed: saved waves walk=%.2f run=%.2f sprint=%.2f", S.wWalk, S.wRun, S.wSprint);
     }
-    float mul = (C.freezeZombies || C.freezeLockHard) ? 0.f : C.zombieSpeedMul;
-    if (mul < 0.f) mul = 0.f;
+    float mul = std::max(0.05f, C.zombieSpeedMul);
+    // Keep DungeonWaves spawn speeds non-zero even when freezing so mid-wave spawns
+    // bake real speeds and unfreeze cleanly; live zombies are halted in blz/MT.
     Wr<float>(G.waves, OFF_W_WALK,   S.wWalk * mul);
     Wr<float>(G.waves, OFF_W_RUN,    S.wRun * mul);
     Wr<float>(G.waves, OFF_W_SPRINT, S.wSprint * mul);
-    std::vector<Target> snap; { TargGuard g; snap = g_targets; }
-    for (auto& t : snap) {                   // and the shared per-species asset
-        if (!UnityAlive(t.obj) || IsBadReadPtr(t.obj, 0x90)) continue;
-        void* st = Rd<void*>(t.obj, OFF_ZOMBIE_STATS);
-        if (!UnityAlive(st)) continue;
-        float base = ZombieBaseSpeed(t.obj);
-        if (base < 0.f) continue;
-        float want = base * mul;
-        if (fabsf(Rd<float>(st, OFF_STATS_MOVESPEED) - want) > 0.001f) Wr<float>(st, OFF_STATS_MOVESPEED, want);
+    if (!(C.freezeZombies || C.freezeLockHard)) {
+        std::vector<Target> snap; { TargGuard g; snap = g_targets; }
+        for (auto& t : snap) {
+            if (!UnityAlive(t.obj) || IsBadReadPtr(t.obj, 0x90)) continue;
+            void* st = Rd<void*>(t.obj, OFF_ZOMBIE_STATS);
+            if (!UnityAlive(st)) continue;
+            float base = ZombieBaseSpeed(st);
+            if (base < 0.f) continue;
+            float want = base * mul;
+            if (fabsf(Rd<float>(st, OFF_STATS_MOVESPEED) - want) > 0.001f) Wr<float>(st, OFF_STATS_MOVESPEED, want);
+        }
     }
     static float lastMul = -1.f;
-    if (fabsf(mul - lastMul) > 0.001f) { lastMul = mul; L("speed: wave multiplier -> %.2f (walk=%.2f run=%.2f sprint=%.2f)", mul, S.wWalk * mul, S.wRun * mul, S.wSprint * mul); }
+    if (fabsf(mul - lastMul) > 0.001f) {
+        lastMul = mul;
+        InterlockedExchange(&g_mtSpeedSync, 1);
+        L("speed: wave multiplier -> %.2f (walk=%.2f run=%.2f sprint=%.2f)", mul, S.wWalk * mul, S.wRun * mul, S.wSprint * mul);
+    }
 }
 
 // ------------------------------------------------------------------ feature apply
@@ -1910,26 +2128,28 @@ static bool MouseIn(float x, float y, float w, float h) {
     return g_mx >= x && g_mx <= x + w && g_my >= y && g_my <= y + h;
 }
 static bool Clicked(float x, float y, float w, float h) {
-    return g_mdown && !g_mprev && MouseIn(x, y, w, h);
+    if (g_clickLatch && g_clickX >= x && g_clickX <= x + w && g_clickY >= y && g_clickY <= y + h) {
+        g_clickLatch = false;
+        return true;
+    }
+    return false;
 }
 
 // ---- keyboard navigation -------------------------------------------------
 // The overlay is click-through (it must never be hit-testable, see OverlayProc),
-// and a fullscreen FPS keeps the cursor captured, so GetCursorPos cannot drive
-// the menu. Keyboard control is therefore the primary interaction:
-//   UP/DOWN  select row      SPACE/ENTER  toggle / press
-//   LEFT/RIGHT  adjust slider value
+// and a fullscreen FPS keeps the cursor captured, so keyboard navigation + latched
+// 4ms Win32 GetAsyncKeyState polling keep every click and keypress responsive.
 struct RowRef { int kind; bool* b; float* f; float lo, hi; };
 static std::vector<RowRef> g_rows;
 static int g_sel = 0;
 
 static bool KeyOnce(int vk) {
-    static bool prev[256]{};
     if (vk < 0 || vk > 255) return false;
-    bool now = (GetAsyncKeyState(vk) & 0x8000) != 0;
-    bool once = now && !prev[vk];
-    prev[vk] = now;
-    return once;
+    if (g_keyLatch[vk]) {
+        g_keyLatch[vk] = false;
+        return true;
+    }
+    return false;
 }
 
 static int RegisterRow(int kind, bool* b, float* f, float lo, float hi) {
@@ -1975,7 +2195,7 @@ static void Toggle(Graphics& g, float x, float y, float w, const wchar_t* label,
     float knob = *v ? sx + 52 - 18 - 3 : sx + 3;
     SolidBrush kb(Color(255, 255, 255, 255));
     g.FillEllipse(&kb, (REAL)knob, (REAL)(sy + 3), (REAL)18, (REAL)18);
-    if (Clicked(x, y, w, h)) *v = !*v;
+    if (Clicked(x, y, w, h)) { g_sel = row; *v = !*v; }
 }
 static void Slider(Graphics& g, float x, float y, float w, const wchar_t* label, float* v, float lo, float hi, const wchar_t* fmt) {
     float h = 48.f;
@@ -1994,7 +2214,8 @@ static void Slider(Graphics& g, float x, float y, float w, const wchar_t* label,
     SolidBrush kb(Color(255, 255, 255, 255));
     float kx = x + 14 + (w - 28) * t - 6.5f;
     g.FillEllipse(&kb, (REAL)kx, (REAL)(y + 29.f), (REAL)13, (REAL)13);
-    if (MouseIn(x, y + 20, w, 28) && g_mdown) {
+    if (Clicked(x, y, w, h) || (MouseIn(x, y, w, h) && g_mdown)) { g_dragRow = row; g_sel = row; }
+    if (g_dragRow == row && g_mdown) {
         float nt = (g_mx - (x + 14)) / (w - 28);
         if (nt < 0) nt = 0;
         if (nt > 1) nt = 1;
@@ -2008,46 +2229,89 @@ static void Button(Graphics& g, float x, float y, float w, const wchar_t* label,
     FillRound(g, RectF(x, y, w, h), 8, hover ? Accent(255) : Color(255, 42, 46, 66));
     StrokeRound(g, RectF(x + 0.5f, y + 0.5f, w - 1, h - 1), 8, hover ? Color(255, 236, 232, 255) : Color(120, 155, 136, 255), hover ? 1.5f : 1.f);
     Text(g, label, RectF(x + 8, y, w - 16, h), TextC(), g_fontSB, true);
-    if (Clicked(x, y, w, h) && fire) *fire = true;
+    if (Clicked(x, y, w, h) && fire) { g_sel = row; *fire = true; }
 }
 
 static void DrawIsland(Graphics& g, int w, int h) {
+    (void)h;
     if (!C.espIsland) return;
+    int liveCnt = 0; { TargGuard tg; liveCnt = (int)g_targets.size(); }
+    int remTotal = liveCnt + g_waveRemain;
     wchar_t txt[64];
-    swprintf(txt, 64, L"剩余僵尸 %d", (int)g_targets.size());
-    float iw = 176.f, ih = 42.f;
+    if (g_waveRemain > 0) swprintf(txt, 64, L"剩余僵尸 %d (场上 %d)", remTotal, liveCnt);
+    else swprintf(txt, 64, L"剩余僵尸 %d", liveCnt);
+    RectF mb{}; g.MeasureString(txt, -1, g_fontB, PointF(0, 0), &mb);
+    float iw = std::max(210.f, mb.Width + 62.f), ih = 44.f;
     float ix = (w - iw) * 0.5f, iy = 14.f;
-    FillRound(g, RectF(ix - 3, iy - 3, iw + 6, ih + 6), 22, Color(120, 0, 0, 0));
-    FillRound(g, RectF(ix, iy, iw, ih), 19, Color(250, 15, 15, 21));
-    StrokeRound(g, RectF(ix + 0.5f, iy + 0.5f, iw - 1, ih - 1), 19, Accent(150), 1.f);
-    SolidBrush dot(Accent(255));
-    g.FillEllipse(&dot, (REAL)(ix + 15), (REAL)(iy + ih * 0.5f - 4), (REAL)8, (REAL)8);
-    TextOutlined(g, txt, RectF(ix, iy, iw, ih), Color(255, 255, 255, 255), g_fontB, true);
+    FillRound(g, RectF(ix - 3, iy - 3, iw + 6, ih + 6), 23, Color(140, 0, 0, 0));
+    FillRound(g, RectF(ix, iy, iw, ih), 21, Color(248, 14, 15, 22));
+    StrokeRound(g, RectF(ix + 0.5f, iy + 0.5f, iw - 1, ih - 1), 21, Accent(210), 1.4f);
+    SolidBrush dot(Color(255, 118, 235, 255));
+    g.FillEllipse(&dot, (REAL)(ix + 16), (REAL)(iy + ih * 0.5f - 4.5f), (REAL)9, (REAL)9);
+    TextOutlined(g, txt, RectF(ix + 16.f, iy, iw - 24.f, ih), Color(255, 255, 255, 255), g_fontB, true);
 }
 
-// rays start right under the island and fan out to every visible target
+// rays start right from the bottom center of the Dynamic Island and fan out to targets
 static void DrawRays(Graphics& g, int w, int h, float scale, float vscale) {
+    (void)h;
     if (!C.espRays) return;
-    float iw = 176.f, ih = 42.f;
-    float ox = w * 0.5f, oy = 14.f + ih + 4.f;
-    if (!C.espIsland) { iw = 0; ih = 0; ox = w * 0.5f; oy = 6.f; }
-    Pen pen(Color(200, 255, 255, 255), 1.7f);
+    float ox = w * 0.5f;
+    float oy = C.espIsland ? (14.f + 44.f) : 10.f;
+    std::vector<Target> snap; { TargGuard tg; snap = g_targets; }
+    if (snap.empty()) return;
+    Pen pen(Color(210, 140, 235, 255), 1.6f);
     SolidBrush tip(Color(255, 255, 255, 255));
-    for (auto& t : g_targets) {
-        if (!t.onOk) continue;
+    for (auto& t : snap) {
+        if (!t.onOk || t.dist > 300.f) continue;
         float tx = t.sh.x * scale, ty = t.sh.y * vscale;
         if (tx < -40.f || tx > (float)w + 40.f) continue;
-        if (t.dist > 300.f) continue;
         g.DrawLine(&pen, (REAL)ox, (REAL)oy, (REAL)tx, (REAL)ty);
-        g.FillEllipse(&tip, (REAL)(tx - 2), (REAL)(ty - 2), (REAL)4, (REAL)4);
+        g.FillEllipse(&tip, (REAL)(tx - 2.5f), (REAL)(ty - 2.5f), (REAL)5, (REAL)5);
     }
 }
 
 static void DrawESP(Graphics& g, const RECT& client) {
-    if (!C.esp || g_targets.empty()) return;
+    if (!C.esp) return;
+    std::vector<Target> snap; { TargGuard tg; snap = g_targets; }
+    if (snap.empty()) return;
+
+    g.SetSmoothingMode(SmoothingModeHighSpeed);
     float scale = (float)(client.right - client.left) / (float)G.pixW;
     float vscale = (float)(client.bottom - client.top) / (float)G.pixH;
-    for (auto& t : g_targets) {
+
+    static float s_zombieW = 0.f;
+    if (s_zombieW <= 1.f) {
+        RectF mb{}; g.MeasureString(L"ZOMBIE", -1, g_fontSB, PointF(0, 0), &mb);
+        s_zombieW = mb.Width + 12.f;
+    }
+
+    Pen penBack(Color(150, 0, 0, 0), 3.2f);
+    Pen penNorm(Color(240, 255, 78, 104), 1.7f);
+    Pen penLow(Color(240, 255, 176, 48), 1.7f);
+    SolidBrush brNorm(Color(240, 255, 78, 104));
+    SolidBrush brLow(Color(240, 255, 176, 48));
+    SolidBrush brBg(Color(200, 8, 10, 14));
+    SolidBrush brHpBar(Color(255, 96, 255, 146));
+    SolidBrush brWhite(Color(255, 255, 255, 255));
+    SolidBrush brShadow(Color(210, 0, 0, 0));
+    StringFormat sf;
+    sf.SetLineAlignment(StringAlignmentCenter);
+    sf.SetAlignment(StringAlignmentCenter);
+    sf.SetTrimming(StringTrimmingNone);
+    sf.SetFormatFlags(StringFormatFlagsNoWrap);
+
+    auto DrawLabel = [&](const wchar_t* s, float cx, float topY, float minW, Color textCol) {
+        RectF mb{}; g.MeasureString(s, -1, g_fontSB, PointF(0, 0), &mb);
+        float pw = std::max(minW, mb.Width + 14.f);
+        RectF r(cx - pw * 0.5f, topY, pw, 20.f);
+        g.FillRectangle(&brBg, r.X, topY, pw, 19.f);
+        RectF rs(r.X + 1.f, r.Y + 1.f, r.Width, r.Height);
+        g.DrawString(s, -1, g_fontSB, rs, &sf, &brShadow);
+        SolidBrush tb(textCol);
+        g.DrawString(s, -1, g_fontSB, r, &sf, &tb);
+    };
+
+    for (auto& t : snap) {
         if (!t.onOk) continue;
         float hx = t.sh.x * scale, hy = t.sh.y * vscale;
         float fx = t.sf.x * scale, fy = t.sf.y * vscale;
@@ -2057,43 +2321,38 @@ static void DrawESP(Graphics& g, const RECT& client) {
         if (t.dist > 300.f) continue;
         float wid = hgt * 0.36f;
         RectF box(hx - wid * 0.5f, hy, wid, hgt);
-        Color col(240, 255, 78, 104);
-        if (t.hp / (t.maxHp > 0.01f ? t.maxHp : 1.f) < 0.4f) col = Color(240, 255, 176, 48);
+        float ratio = t.hp / (t.maxHp > 0.01f ? t.maxHp : 1.f);
+        bool lowHp = (ratio < 0.4f);
         if (C.espBox) {
-            Pen back(Color(150, 0, 0, 0), 3.2f);
-            g.DrawRectangle(&back, box.X, box.Y, box.Width, box.Height);
-            Pen pen(col, 1.7f);
-            g.DrawRectangle(&pen, box.X, box.Y, box.Width, box.Height);
+            g.DrawRectangle(&penBack, box.X, box.Y, box.Width, box.Height);
+            g.DrawRectangle(lowHp ? &penLow : &penNorm, box.X, box.Y, box.Width, box.Height);
         }
         if (C.espHp) {
-            float ratio = t.hp / (t.maxHp > 0.01f ? t.maxHp : 1.f);
-            if (ratio > 1) ratio = 1;
-            if (ratio < 0) ratio = 0;
-            FillRound(g, RectF(box.X - 7, box.Y, 4, box.Height), 2.f, Color(200, 8, 8, 10));
-            FillRound(g, RectF(box.X - 7, box.Y + box.Height * (1 - ratio), 4, box.Height * ratio), 2.f, Color(255, 96, 255, 146));
+            float cl = ratio > 1.f ? 1.f : (ratio < 0.f ? 0.f : ratio);
+            g.FillRectangle(&brBg, box.X - 7.f, box.Y, 4.f, box.Height);
+            g.FillRectangle(&brHpBar, box.X - 7.f, box.Y + box.Height * (1.f - cl), 4.f, box.Height * cl);
         }
         if (C.espHead) {
-            SolidBrush b(col);
-            g.FillEllipse(&b, (REAL)(hx - 2.5f), (REAL)(hy - 5.5f), (REAL)5, (REAL)5);
+            g.FillEllipse(lowHp ? &brLow : &brNorm, (REAL)(hx - 2.5f), (REAL)(hy - 5.5f), (REAL)5, (REAL)5);
         }
+        float mid = box.X + box.Width * 0.5f;
         if (C.espName) {
-            RectF mb{}; g.MeasureString(L"ZOMBIE", -1, g_fontSB, PointF(0, 0), &mb);
-            float pw = std::max(box.Width + 12.f, mb.Width + 12.f);
-            float mid = box.X + box.Width * 0.5f;
-            RectF nr(mid - pw * 0.5f, box.Y - 23, pw, 20);
-            SolidBrush bg(Color(200, 8, 10, 14));
-            g.FillRectangle(&bg, nr.X, box.Y - 22, pw, 19.f);
-            TextOutlined(g, L"ZOMBIE", nr, Color(255, 255, 255, 255), g_fontSB, true);
+            float pw = std::max(box.Width + 12.f, s_zombieW);
+            RectF nr(mid - pw * 0.5f, box.Y - 23.f, pw, 20.f);
+            g.FillRectangle(&brBg, nr.X, box.Y - 22.f, pw, 19.f);
+            RectF nrs(nr.X + 1.f, nr.Y + 1.f, nr.Width, nr.Height);
+            g.DrawString(L"ZOMBIE", -1, g_fontSB, nrs, &sf, &brShadow);
+            g.DrawString(L"ZOMBIE", -1, g_fontSB, nr, &sf, &brWhite);
         }
+        float underY = box.Y + box.Height + 2.f;
         if (C.espDist) {
-            wchar_t buf[48]; swprintf(buf, 48, L"%.0fm HP %.0f", t.dist, t.hp);
-            RectF mb{}; g.MeasureString(buf, -1, g_fontSB, PointF(0, 0), &mb);
-            float pw = std::max(box.Width + 16.f, mb.Width + 14.f);
-            float mid = box.X + box.Width * 0.5f;
-            RectF dr(mid - pw * 0.5f, box.Y + box.Height + 2, pw, 20);
-            SolidBrush bg(Color(200, 8, 10, 14));
-            g.FillRectangle(&bg, dr.X, box.Y + box.Height + 2, pw, 19.f);
-            TextOutlined(g, buf, dr, Color(255, 255, 255, 255), g_fontSB, true);
+            wchar_t dbuf[32]; swprintf(dbuf, 32, L"%.0fm", t.dist);
+            DrawLabel(dbuf, mid, underY, box.Width + 14.f, ValueC());
+            underY += 20.f;
+        }
+        if (C.espHpText) {
+            wchar_t hbuf[32]; swprintf(hbuf, 32, L"HP %.0f", t.hp);
+            DrawLabel(hbuf, mid, underY, box.Width + 14.f, Color(255, 130, 255, 165));
         }
     }
 }
@@ -2172,9 +2431,13 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Tog(L"开启 ESP", &C.esp);
         Tog(L"方框", &C.espBox);
         Tog(L"名称", &C.espName);
-        Tog(L"距离 / 血量文本", &C.espDist);
+        Tog(L"距离", &C.espDist);
+        Tog(L"血量文本", &C.espHpText);
         Tog(L"血条", &C.espHp);
         Tog(L"头部标记", &C.espHead);
+        Sec(L"灵动岛与射线");
+        Tog(L"灵动岛 (剩余僵尸)", &C.espIsland);
+        Tog(L"射线 (灵动岛底部出发)", &C.espRays);
     } else if (g_tab == 1) {
         Sec(L"自瞄");
         Tog(L"开启自瞄", &C.aim);
@@ -2212,7 +2475,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sld(L"僵尸移速倍率", &C.zombieSpeedMul, 0.1f, 5.f, L"x%.2f");
         Sec(L"行为");
         Tog(L"一击必杀", &C.oneHitKill);
-        Tog(L"定住僵尸 (速度归零)", &C.freezeZombies);
+        Tog(L"定住僵尸 (冻结AI/可解除)", &C.freezeZombies);
         Tog(L"自动清场 (每 3 秒)", &C.autoClear);
         Btn(L"立即清光本回合僵尸", &C.killAll);
     } else if (g_tab == 4) {
@@ -2226,8 +2489,11 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Tog(L"覆盖精英怪数量", &C.eliteCountOn);
         Sld(L"精英怪数量 (boj)", &C.eliteCount, 0.f, 50.f, L"%.0f");
         Sld(L"跳到回合", &C.jumpRound, 1.f, 100.f, L"%.0f");
-        { bool go = false; Btn(L"执行跳关", &go);
-          if (go && G.mSetRound) { int r = (int)roundf(C.jumpRound); void* argv[1] = { &r }; InvokeVoid(G.mSetRound, nullptr, argv); L("action: SetRound(%d)", r); } }
+        Btn(L"执行跳关", &g_jumpRoundFire);
+        if (g_jumpRoundFire) {
+            g_jumpRoundFire = false;
+            if (G.mSetRound) { int r = (int)roundf(C.jumpRound); void* argv[1] = { &r }; InvokeVoid(G.mSetRound, nullptr, argv); L("action: SetRound(%d)", r); }
+        }
         Sec(L"回血");
         Tog(L"回血开启", &C.regenOn);
         Sld(L"回血延迟 (秒)", &C.regenDelay, 0.f, 20.f, L"%.1f");
@@ -2323,6 +2589,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
             }
         }
     }
+    g_clickLatch = false;
 }
 
 static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -2389,7 +2656,12 @@ static void RenderFrame() {
         Text(g, cb, RectF(30, 30, 900, 40), Color(255, 255, 0, 255), g_fontB);
     }
 #endif
+    float rScale = (float)(client.right - client.left) / (float)G.pixW;
+    float rVScale = (float)(client.bottom - client.top) / (float)G.pixH;
+    DrawRays(g, w, h, rScale, rVScale);
     DrawESP(g, client);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    DrawIsland(g, w, h);
     if (g_menuOpen) { DrawMenu(g, w, h); ApplyKeyboard(); }
 
     POINT dst{ tl.x, tl.y };
@@ -2399,11 +2671,19 @@ static void RenderFrame() {
     // GDI+ leaves alpha at 0 for shape/text pixels on a 32bpp DIB -> force opaque
     // where anything was drawn so UpdateLayeredWindow(ULW_ALPHA) actually shows it.
     if (g_bits) {
-        unsigned int* p = (unsigned int*)g_bits;
-        int n = w * h;
-        for (int i = 0; i < n; ++i) {
-            unsigned int v = p[i];
-            if (v & 0x00FFFFFFu) p[i] = v | 0xFF000000u;
+        uint64_t* p64 = (uint64_t*)g_bits;
+        int totalPx = w * h;
+        int n64 = totalPx / 2;
+        for (int i = 0; i < n64; ++i) {
+            uint64_t v = p64[i];
+            if (v == 0) continue;
+            if (v & 0x00FFFFFFULL) v |= 0xFF000000ULL;
+            if (v & 0x00FFFFFF00000000ULL) v |= 0xFF00000000000000ULL;
+            p64[i] = v;
+        }
+        if (totalPx & 1) {
+            unsigned int* p32 = (unsigned int*)g_bits;
+            if (p32[totalPx - 1] & 0x00FFFFFFu) p32[totalPx - 1] |= 0xFF000000u;
         }
     }
     ULONGLONG u0 = GetTickCount();
@@ -2440,6 +2720,14 @@ static void SaveAndRestore() {
         Wr<unsigned char>(G.waves, OFF_W_REGEN_ON, S.wRegen);
         Wr<float>(G.waves, OFF_W_REGEN_DELAY, S.wRegenDelay);
         Wr<float>(G.waves, OFF_W_REGEN_PER_SEC, S.wRegenPerSec);
+    }
+    if (g_waveSaved && G.waves && UnityAlive(G.waves)) {
+        Wr<float>(G.waves, OFF_W_WALK, S.wWalk);
+        Wr<float>(G.waves, OFF_W_RUN, S.wRun);
+        Wr<float>(G.waves, OFF_W_SPRINT, S.wSprint);
+    }
+    for (auto& kv : g_baseZSpeed) {
+        if (UnityAlive(kv.first) && !IsBadReadPtr(kv.first, 0x44)) Wr<float>(kv.first, OFF_STATS_MOVESPEED, kv.second);
     }
     RestoreRecoilState(GunStateInst());
     if (S.haveBmt && G.cBmt) {
@@ -2613,17 +2901,29 @@ static DWORD WINAPI Worker(LPVOID) {
         }
         if (!g_game) { Sleep(200); continue; }
 
-        // input
+        // input (latched on every 4ms tick so quick clicks and key taps are never dropped)
         POINT pt{}; GetCursorPos(&pt);
         RECT wr{}; GetWindowRect(g_ov, &wr);
         g_mx = pt.x - wr.left; g_my = pt.y - wr.top;
         g_mprev = g_mdown;
-        g_mdown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        SHORT lbtn = GetAsyncKeyState(VK_LBUTTON);
+        g_mdown = (lbtn & 0x8000) != 0;
+        if (!g_mdown) g_dragRow = -1;
 
-        int kIns = (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0;
-        int kEnd = (GetAsyncKeyState(VK_END) & 0x8000) != 0;
-        if (kIns && !g_hotkeyPrev[VK_INSERT]) {
+        SHORT sIns = GetAsyncKeyState(VK_INSERT);
+        SHORT sEnd = GetAsyncKeyState(VK_END);
+        int kIns = (sIns & 0x8000) != 0;
+        int kEnd = (sEnd & 0x8000) != 0;
+        if ((kIns && !g_hotkeyPrev[VK_INSERT]) || ((sIns & 1) && !kIns && !g_hotkeyPrev[VK_INSERT])) {
             g_menuOpen = !g_menuOpen;
+            g_clickLatch = false;
+            g_dragRow = -1;
+            memset(g_keyLatch, 0, sizeof(g_keyLatch));
+            const int flushKeys[] = { VK_LBUTTON, VK_TAB, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SPACE, VK_RETURN, VK_F8 };
+            for (int vk : flushKeys) {
+                SHORT ks = GetAsyncKeyState(vk);
+                g_keyPrev[vk] = (ks & 0x8000) != 0;
+            }
             // NOTE: never drop WS_EX_TRANSPARENT. Making this huge layered window
             // hit-testable makes the fullscreen Unity window lose focus/device
             // (white screen, then crash). Menu clicks are read via GetAsyncKeyState.
@@ -2632,24 +2932,44 @@ static DWORD WINAPI Worker(LPVOID) {
             // deltas; any forced Locked (or a clip change) freezes the camera.
             L("menu=%s (click-through)", g_menuOpen ? "open" : "closed");
         }
-        if (kEnd && !g_hotkeyPrev[VK_END]) {
+        if ((kEnd && !g_hotkeyPrev[VK_END]) || ((sEnd & 1) && !kEnd && !g_hotkeyPrev[VK_END])) {
             L("END pressed — unloading");
             g_running = false;
         }
         g_hotkeyPrev[VK_INSERT] = kIns;
         g_hotkeyPrev[VK_END] = kEnd;
 
+        bool forceRender = false;
+        if (g_menuOpen) {
+            if ((g_mdown && !g_mprev) || ((lbtn & 1) && !g_mdown && !g_mprev)) {
+                g_clickLatch = true;
+                g_clickX = g_mx;
+                g_clickY = g_my;
+                forceRender = true;
+            }
+            const int mkeys[] = { VK_TAB, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SPACE, VK_RETURN, VK_F8 };
+            for (int vk : mkeys) {
+                SHORT ks = GetAsyncKeyState(vk);
+                bool nowK = (ks & 0x8000) != 0;
+                if ((nowK && !g_keyPrev[vk]) || ((ks & 1) && !nowK && !g_keyPrev[vk])) {
+                    g_keyLatch[vk] = true;
+                    forceRender = true;
+                }
+                g_keyPrev[vk] = nowK;
+            }
+        }
+
         // Cursor state is left entirely to the game (see menu-close comment above).
 
-        RefreshCamera();
-        if (now - lastScan > 800) {
+        static ULONGLONG lastCamMs = 0;
+        if (now - lastCamMs >= 100) { lastCamMs = now; RefreshCamera(); }
+        if (now - lastScan > 400) {
             lastScan = now;
+            g_camPos = CameraPos();
             ULONGLONG s0 = GetTickCount();
             ScanTargets();
             long scanMs = (long)(GetTickCount() - s0);
             if (scanMs > 8) L("scan: slow %ldms n=%zu", scanMs, g_targets.size());
-        } else {
-            UpdateTargetsFast();
         }
         if (now - lastApply > 250) {
             lastApply = now;
@@ -2657,9 +2977,10 @@ static DWORD WINAPI Worker(LPVOID) {
             ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyWeaponTune(); ApplyElementChance(); ApplyScoreBoost(); ApplyWaves(); FireActions();
         }
         RECT cr{}; GetClientRect(g_game, &cr);
-        // game-side IL2CPP calls (set_position / field writes) are expensive and force
-        // managed GC pressure; keep them at ~4 Hz instead of every loop iteration.
-        if (now - lastCombat > 250) {
+        // game-side IL2CPP calls (field writes) + freeze state transitions at ~4 Hz
+        static bool lastFreezeCfg = false;
+        if (C.freezeZombies != lastFreezeCfg || now - lastCombat > 250) {
+            lastFreezeCfg = C.freezeZombies;
             lastCombat = now;
             ApplyZombieSpeed();
             ApplyZombieHealth();
@@ -2668,12 +2989,25 @@ static DWORD WINAPI Worker(LPVOID) {
         }
         SendAim();
 
-        {   // frame pacing: 16 MB surface + UpdateLayeredWindow is expensive, cap at ~60 fps
+        {   // frame pacing: 16 MB surface + UpdateLayeredWindow is expensive, cap at ~60 fps,
+            // but wake early (>=6ms) on UI click/keypress so clicks feel instant.
             static ULONGLONG lastRender = 0;
             static bool wasRendering = false;
-            bool any = g_menuOpen;
-            if (!any) { TargGuard g; for (auto& t : g_targets) { if (t.onOk) { any = true; break; } } }
-            if (any && !C.pauseOverlay && now - lastRender >= 16) { lastRender = now; ULONGLONG t0 = GetTickCount(); RenderFrame(); renderMsSum += (long)(GetTickCount() - t0); ++renderFrames; wasRendering = true; }
+            bool any = g_menuOpen || C.espIsland;
+            if (!any && (C.esp || C.espRays)) { TargGuard g; for (auto& t : g_targets) { if (t.onOk) { any = true; break; } } }
+            bool due = forceRender ? (now - lastRender >= 6) : (now - lastRender >= 16);
+            if (any && !C.pauseOverlay && due) {
+                lastRender = now;
+                if (C.esp || C.aim || C.espRays) {
+                    g_camPos = CameraPos();
+                    UpdateTargetsFast();
+                }
+                ULONGLONG t0 = GetTickCount();
+                RenderFrame();
+                renderMsSum += (long)(GetTickCount() - t0);
+                ++renderFrames;
+                wasRendering = true;
+            }
             else if ((!any || C.pauseOverlay) && wasRendering) { lastRender = now; RenderFrame(); wasRendering = false; }
         }
         ++frames;
@@ -2684,17 +3018,25 @@ static DWORD WINAPI Worker(LPVOID) {
             std::vector<Target> snapD; { TargGuard g; snapD = g_targets; }
             for (auto& t : snapD) {
                 if (t.onOk) {
-                    if (onscreen == 0) sprintf(first, "w=(%.1f,%.1f,%.1f) s=(%.0f,%.0f)", t.world.x, t.world.y, t.world.z, t.sh.x, t.sh.y);
+                    if (onscreen == 0) sprintf(first, "w=(%.1f,%.1f,%.1f) d=%.1fm s=(%.0f,%.0f)", t.world.x, t.world.y, t.world.z, t.dist, t.sh.x, t.sh.y);
                     ++onscreen;
                 }
             }
             float pHp = (G.bvv && UnityAlive(G.bvv)) ? Rd<float>(G.bvv, OFF_BVV_HP) : -1.f;
             if (renderFrames > 0) { L("render: n=%d avg=%ldms", renderFrames, renderMsSum / renderFrames); renderMsSum = 0; renderFrames = 0; }
-            L("heartbeat frames=%d ticks=%ld targets=%zu onscreen=%d hp=%.0f first=%s cam=%p pix=%dx%d menu=%d esp=%d aim=%d",
-              frames, g_mtTicks, snapD.size(), onscreen, pHp, first, (void*)G.cam, G.pixW, G.pixH, (int)g_menuOpen, (int)C.esp, (int)C.aim);
+            L("heartbeat frames=%d ticks=%ld targets=%zu onscreen=%d hp=%.0f camPos=(%.1f,%.1f,%.1f) first=%s cam=%p pix=%dx%d menu=%d esp=%d aim=%d",
+              frames, g_mtTicks, snapD.size(), onscreen, pHp, g_camPos.x, g_camPos.y, g_camPos.z, first, (void*)G.cam, G.pixW, G.pixH, (int)g_menuOpen, (int)C.esp, (int)C.aim);
         }
         Sleep(4);
     }
+
+    // Unfreeze on main thread BEFORE uninstalling HookMainTick so blz & elite AI restore cleanly
+    C.freezeZombies = false;
+    C.freezeLockHard = false;
+    C.zombieSpeedMul = 1.f;
+    RestoreFreeze();
+    InterlockedExchange(&g_mtSpeedSync, 1);
+    Sleep(60);
 
     UninstallMainTickHook();
     Sleep(120);
