@@ -54,7 +54,7 @@ bool Il2CppBind() {
     BIND(class_is_valuetype); BIND(class_is_enum); BIND(class_from_name);
     BIND(object_get_class); BIND(field_get_offset); BIND(field_get_name);
     BIND(field_get_type); BIND(field_get_flags); BIND(method_get_name);
-    BIND(method_get_param_count); BIND(method_get_return_type);
+    BIND(method_get_param_count); BIND(method_get_param); BIND(method_get_return_type);
     BIND(method_get_flags); BIND(method_is_instance);
     BIND(type_get_name); BIND(type_get_type); BIND(class_from_il2cpp_type);
     BIND(thread_attach); BIND(object_new); BIND(runtime_class_init);
@@ -107,7 +107,9 @@ struct Game {
     Il2CppClass* cBjw = nullptr;        // bjw: element proc chance (pki)
     Il2CppClass* cBoj = nullptr;        // boj: elite enemy (sfj)
     Il2CppClass* cBni = nullptr;        // bni: heavy enemy
+    Il2CppClass* cBnh = nullptr;        // bnh: buff/power-up drop manager
     Il2CppClass* cCamRig = nullptr;     // ProceduralGuns cbf: camera recoil rig
+    Il2CppClass* cPhysics = nullptr;    // UnityEngine.Physics
     const MethodInfo* mCardApply = nullptr;   // bnb.czq(bmy) -> bool
     const MethodInfo* mCardRandom = nullptr;  // bnb.riu() -> bmy
     const MethodInfo* mCardAdd = nullptr;     // bnb.riw(bmy) -> void
@@ -123,6 +125,7 @@ struct Game {
     Il2CppClass* cScreen = nullptr;   // UnityEngine.Screen
     Il2CppClass* cCursor = nullptr;   // UnityEngine.Cursor
     int scrW = 0, scrH = 0;
+    int shotThroughMask = 0;
     const MethodInfo* mFindAllByType = nullptr;
     const MethodInfo* mCamMain = nullptr;
     const MethodInfo* mW2S = nullptr;
@@ -133,6 +136,11 @@ struct Game {
     const MethodInfo* mZombieEye = nullptr;   // vnq() -> Vector3
     const MethodInfo* mZombieMaxHp = nullptr; // vne() -> float
     const MethodInfo* mZombieDie = nullptr;   // bvz.vnu() -> void
+    const MethodInfo* mBnhDrop = nullptr;     // bnh.rph(a) -> void
+    const MethodInfo* mGunXvm = nullptr;      // ccb.xvm() -> void (Fire)
+    const MethodInfo* mGunXvn = nullptr;      // ccb.xvn(origin, dir, out hit) -> bool
+    const MethodInfo* mLinecast4 = nullptr;   // Physics.Linecast(start, end, mask, QueryTriggerInteraction)
+    const MethodInfo* mLinecast2 = nullptr;   // Physics.Linecast(start, end)
     const MethodInfo* mElemPki = nullptr;     // bjw.pki(a,b,c) -> float
     const MethodInfo* mEliteSfj = nullptr;    // boj.sfj(a,b,c,d) -> int
     const MethodInfo* mWaveLcy = nullptr;     // DungeonWaves.lcy(a,b) -> int
@@ -203,14 +211,26 @@ enum : size_t {
 struct Config {
     // ESP
     bool esp = true, espBox = true, espName = true, espDist = true, espHpText = true, espHp = true, espHead = true;
+    bool espVisColor = true;     // 掩体变色（可见绿 / 掩体后红）
     bool espRays = false;        // 灵动岛底部 -> 僵尸 的射线
     bool espIsland = true;       // 顶部小灵动岛（显示剩余僵尸数）
     bool pauseOverlay = false;   // 诊断用：完全停止叠层渲染，判断卡顿来源
-    // Aimbot
-    bool aim = false, aimVisibleOnly = true;
-    int aimPart = 0;        // 0 head, 1 body, 2 feet
-    float aimFov = 220.f, aimSmooth = 0.35f;
-    bool aimLead = true;
+    // Aimbot (Tab 1 - completely independent from Bullet Track)
+    bool aim = false, aimVisOnly = true, aimTrigger = false, aimDrawFov = true, aimDrawLine = true;
+    int aimPriority = 0;         // 0 = 准星最近 (屏幕中心), 1 = 距离最近 (米数)
+    int aimPart = 0;             // 0 = 头部, 1 = 胸部, 2 = 腿部
+    float aimFov = 220.f;        // 20..800 px
+    float aimStrength = 6.0f;    // 0.0..10.0 (10.0 = instant lock)
+    int aimTriggerMode = 0;      // 0 = 开火, 1 = 开镜, 2 = 开火/开镜同时, 3 = 任何, 4 = 指定按键
+    int aimKey = VK_LMENU;       // default Left Alt
+    // Bullet Track (Tab 2 - independent silent-aim hook on ccb.xvn)
+    bool bt = false, btVisOnly = true, btDrawFov = true, btDrawLine = true;
+    int btPriority = 0;          // 0 = 准星最近 (屏幕中心), 1 = 距离最近 (米数)
+    int btPart = 0;              // 0 = 头部, 1 = 胸部, 2 = 腿部
+    float btFov = 260.f;         // 20..800 px
+    float btStrength = 10.0f;    // 0.0..10.0 (10.0 = 100% redirect)
+    int btTriggerMode = 0;       // 0 = 开火, 1 = 开镜, 2 = 开火/开镜同时, 3 = 任何, 4 = 指定按键
+    int btKey = VK_LSHIFT;       // default Left Shift
     // Weapon
     bool infMag = true, infReserve = true, noRecoil = false, noSpread = false;
     bool scoreBoost = true; float scoreHit = 500.f, scoreKill = 5000.f, scoreHead = 5000.f;
@@ -228,6 +248,8 @@ struct Config {
     bool freezeZombies = false;     // freeze blz swarm + non-blb elites (reversible)
     bool freezeLockHard = false;   // OFF: writing Transform from a non-main thread crashes this game
     bool freezeHard = true;        // disable non-blb elite AI components on main thread
+    bool buffDropOverride = false; // override bnh.rph PowerUp drop probability
+    float buffDropPct = 100.f;     // 0..100%
     // Waves
     bool waveCapOn = false;
     float waveHardCap = 520.f, waveConcurrent = 0.85f, waveSpawnRate = 0.3f;
@@ -253,7 +275,7 @@ static bool g_running = true;
 static HWND g_ov = nullptr, g_game = nullptr;
 static HMODULE g_self = nullptr;
 static int g_tab = 0;
-static const char* kTabs[7] = { "视觉", "自瞄", "武器", "敌人", "波次", "玩家", "卡牌" };
+static const char* kTabs[8] = { "视觉", "自瞄", "子弹追踪", "武器", "敌人", "波次", "玩家", "卡牌" };
 static int g_cardPage = 0;
 // persistent fire flags: ApplyKeyboard writes these AFTER Button() ran this frame,
 // so a local bool would be thrown away and keyboard activation would never fire.
@@ -281,6 +303,10 @@ static int g_dragRow = -1;
 static bool g_keyLatch[256] = {};
 static bool g_keyPrev[256] = {};
 static bool g_jumpRoundFire = false;
+static bool g_bindAimKey = false;
+static bool g_bindBtKey = false;
+static std::wstring g_tooltipText;
+static float g_tooltipX = 0.f, g_tooltipY = 0.f;
 static int g_hotkeyPrev[256] = { 0 };
 static int g_waveRemain = 0;
 
@@ -419,6 +445,8 @@ static bool ResolveAll(bool firstTime) {
     G.cBjw = FindClass("", "bjw");
     G.cBoj = FindClass("", "boj");
     G.cBni = FindClass("", "bni");
+    G.cBnh = FindClass("", "bnh");
+    G.cPhysics = FindClass("UnityEngine", "Physics");
     G.cGunState = FindClass("ProceduralGuns", "ccb");
     if (!G.cGunState) G.cGunState = FindClass("", "ccb");
     G.cCamRig = FindClass("ProceduralGuns", "cbf");
@@ -427,13 +455,36 @@ static bool ResolveAll(bool firstTime) {
     if (G.cWaves) G.mWaveLcy = FindMethod(G.cWaves, "lcy", 2);
     if (G.cBjw) G.mElemPki = FindMethod(G.cBjw, "pki", 3);
     if (G.cBoj) G.mEliteSfj = FindMethod(G.cBoj, "sfj", 4);
+    if (G.cBnh) G.mBnhDrop = FindMethod(G.cBnh, "rph", 1);
+    if (G.cGunState) {
+        G.mGunXvm = FindMethod(G.cGunState, "xvm", 0);
+        G.mGunXvn = FindMethod(G.cGunState, "xvn", 3);
+        FieldInfo* fm = FindField(G.cGunState, "ShotThroughLayers");
+        if (fm) { int msk = 0; g_api.field_static_get_value(fm, &msk); G.shotThroughMask = msk; }
+    }
+    if (G.cPhysics && g_api.class_get_methods && g_api.method_get_param) {
+        void* iter = nullptr;
+        while (const MethodInfo* m = g_api.class_get_methods(G.cPhysics, &iter)) {
+            const char* mn = g_api.method_get_name(m);
+            if (!mn || strcmp(mn, "Linecast") != 0) continue;
+            int pc = g_api.method_get_param_count(m);
+            if (pc == 2 && !G.mLinecast2) {
+                G.mLinecast2 = m;
+            } else if (pc == 4 && !G.mLinecast4) {
+                const Il2CppType* t2 = g_api.method_get_param(m, 2);
+                const char* tn = (t2 && g_api.type_get_name) ? g_api.type_get_name(t2) : nullptr;
+                if (tn && strstr(tn, "Int32")) G.mLinecast4 = m;
+            }
+        }
+    }
     if (G.cCamRig) {
         G.mCamRecoil = FindMethod(G.cCamRig, "xol", 3);
         G.mCamPunch = FindMethod(G.cCamRig, "xop", 3);
     }
     if (firstTime) {
-        L("resolve p2: bmt=%p bjw=%p boj=%p bni=%p riq=%p lcy=%p pki=%p sfj=%p xol=%p xop=%p",
-          (void*)G.cBmt, (void*)G.cBjw, (void*)G.cBoj, (void*)G.cBni,
+        L("resolve p2: bmt=%p bjw=%p boj=%p bni=%p bnh=%p rph=%p xvm=%p xvn=%p phys=%p lc4=%p lc2=%p mask=0x%X riq=%p lcy=%p pki=%p sfj=%p xol=%p xop=%p",
+          (void*)G.cBmt, (void*)G.cBjw, (void*)G.cBoj, (void*)G.cBni, (void*)G.cBnh, (void*)G.mBnhDrop,
+          (void*)G.mGunXvm, (void*)G.mGunXvn, (void*)G.cPhysics, (void*)G.mLinecast4, (void*)G.mLinecast2, G.shotThroughMask,
           (void*)G.mRogueRoll, (void*)G.mWaveLcy, (void*)G.mElemPki, (void*)G.mEliteSfj,
           (void*)G.mCamRecoil, (void*)G.mCamPunch);
     }
@@ -543,6 +594,8 @@ enum PatchId {
     PATCH_WAVE_LCY,
     PATCH_RECOIL_XOL,
     PATCH_RECOIL_XOP,
+    PATCH_BUFF_DROP,
+    PATCH_BT_XVN,
     PATCH_COUNT
 };
 struct PatchSlot {
@@ -552,6 +605,30 @@ struct PatchSlot {
     bool active = false;
 };
 static PatchSlot g_patches[PATCH_COUNT];
+static unsigned char* g_cavePage = nullptr;
+
+static unsigned char* EnsureCave() {
+    if (g_cavePage) return g_cavePage;
+    HMODULE ga = GetModuleHandleA("GameAssembly.dll");
+    if (!ga) return nullptr;
+    uintptr_t base = (uintptr_t)ga;
+    for (uintptr_t off = 0x10000; off < 0x60000000ULL; off += 0x10000) {
+        for (int dir = 0; dir < 2; ++dir) {
+            uintptr_t cand = (dir == 0) ? (base + off) : (base > off ? base - off : 0);
+            if (cand < 0x10000000ULL) continue;
+            void* p = VirtualAlloc((void*)cand, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+            if (p) {
+                memset(p, 0xCC, 0x1000);
+                memset(p, 0, 0x20);
+                g_cavePage = (unsigned char*)p;
+                L("cave alloc ok @ %p (ga=%p delta=%lld)", p, (void*)base, (long long)((intptr_t)p - (intptr_t)base));
+                return g_cavePage;
+            }
+        }
+    }
+    L("cave alloc failed near GameAssembly");
+    return nullptr;
+}
 
 static bool ApplyPatchBytes(PatchId id, void* dest, const unsigned char* bytes, int len) {
     if (id < 0 || id >= PATCH_COUNT || !dest || !bytes || len <= 0 || len > 16) return false;
@@ -708,6 +785,7 @@ struct Target {
     V3 world; V3 frozen{}; bool hasFrozen = false; void* tr = nullptr;
     float hp = 0, maxHp = 1; float dist = 0;
     V3 sh{}; V3 sf{}; bool onOk = false;   // screen-space cache, filled on the main thread
+    bool visible = true;                  // Physics.Linecast cover check result
     int typeIdx = 0;
 };
 static std::vector<Target> g_targets;
@@ -717,6 +795,18 @@ struct TargGuard { TargGuard() { if (g_targLockInit) EnterCriticalSection(&g_tar
 static V3 g_camPos{};                                // camera world position cache (main thread)
 static bool g_aimHave = false;
 static int  g_aimDx = 0, g_aimDy = 0;
+static bool g_aimHasLock = false;
+static float g_aimLockX = 0.f, g_aimLockY = 0.f;
+static bool g_aimLockVis = false;
+static bool g_btHasLock = false;
+static float g_btLockX = 0.f, g_btLockY = 0.f;
+static V3 g_btWorldTarget{};
+static volatile LONG g_btLockReady = 0;
+static std::map<void*, bool> g_visCache;
+static CRITICAL_SECTION g_visLock;
+static bool g_visLockInit = false;
+struct VisGuard { VisGuard() { if (g_visLockInit) EnterCriticalSection(&g_visLock); } ~VisGuard() { if (g_visLockInit) LeaveCriticalSection(&g_visLock); } };
+static size_t g_visCursor = 0;
 static void* g_origTick = nullptr;
 static volatile long g_ticks = 0;
 static std::vector<std::pair<void*, V3>> g_prevPos;   // for lead prediction
@@ -874,7 +964,19 @@ static void ScanTargets() {
             t.sf = shh;
         }
         t.dist = V3Len(V3Sub(t.world, g_camPos));
+        {
+            VisGuard vg;
+            auto vit = g_visCache.find(o);
+            t.visible = (vit != g_visCache.end()) ? vit->second : true;
+        }
         nw.push_back(t);
+    }
+    {
+        VisGuard vg;
+        for (auto it = g_visCache.begin(); it != g_visCache.end(); ) {
+            if (!UnityAlive(it->first)) it = g_visCache.erase(it);
+            else ++it;
+        }
     }
     if (G.waves && UnityAlive(G.waves)) {
         int tot = std::max(0, Rd<int>(G.waves, OFF_W_TOTAL_Z));
@@ -930,6 +1032,11 @@ static void UpdateTargetsFast() {
             t.sf = shh;
         }
         t.dist = V3Len(V3Sub(t.world, g_camPos));
+        {
+            VisGuard vg;
+            auto vit = g_visCache.find(t.obj);
+            t.visible = (vit != g_visCache.end()) ? vit->second : true;
+        }
         alive.push_back(t);
     }
     { TargGuard g; g_targets.swap(alive); }
@@ -1086,9 +1193,61 @@ static void RunMtQueueOneTick() {
     LeaveCriticalSection(&g_mtCs);
 }
 
+static void UpdateVisibilityOnMainThread() {
+    if (!g_running || !g_targLockInit) return;
+    if (!C.espVisColor && !(C.aim && C.aimVisOnly) && !(C.bt && C.btVisOnly)) return;
+    if (!G.mLinecast4 && !G.mLinecast2) return;
+    std::vector<Target> snap;
+    if (!TryEnterCriticalSection(&g_targLock)) return;
+    snap = g_targets;
+    LeaveCriticalSection(&g_targLock);
+    if (snap.empty()) return;
+
+    int layerMask = ~((1 << 2) | G.shotThroughMask);
+    int qti = 1; // QueryTriggerInteraction.Ignore
+    size_t n = snap.size();
+    int checked = 0;
+    std::vector<std::pair<void*, bool>> updates;
+    updates.reserve(8);
+    for (size_t k = 0; k < n && checked < 8; ++k) {
+        size_t idx = (g_visCursor + k) % n;
+        const Target& t = snap[idx];
+        if (!t.onOk || !UnityAlive(t.obj)) continue;
+        ++checked;
+        V3 delta = V3Sub(t.world, g_camPos);
+        float d = V3Len(delta);
+        bool vis = true;
+        if (d > 1.25f) {
+            V3 inv = V3Mul(delta, 1.f / d);
+            V3 s = V3Add(g_camPos, V3Mul(inv, 0.40f));
+            V3 e = V3Sub(t.world, V3Mul(inv, 0.65f));
+            Il2CppObject* r = nullptr;
+            Il2CppObject* exc = nullptr;
+            if (G.mLinecast4) {
+                void* argv[4] = { &s, &e, &layerMask, &qti };
+                r = g_api.runtime_invoke(G.mLinecast4, nullptr, argv, &exc);
+            } else if (G.mLinecast2) {
+                void* argv[2] = { &s, &e };
+                r = g_api.runtime_invoke(G.mLinecast2, nullptr, argv, &exc);
+            }
+            if (!exc && r) {
+                unsigned char hit = *(unsigned char*)((char*)r + 0x10);
+                vis = (hit == 0);
+            }
+        }
+        updates.push_back({ t.obj, vis });
+    }
+    if (!updates.empty() && g_visLockInit && TryEnterCriticalSection(&g_visLock)) {
+        for (auto& u : updates) g_visCache[u.first] = u.second;
+        LeaveCriticalSection(&g_visLock);
+    }
+    if (n > 0) g_visCursor = (g_visCursor + (size_t)std::max(1, checked)) % n;
+}
+
 static void HookMainTick(void* self, const MethodInfo* m) {
     ++g_mtTicks;
     SyncBlzFreezeOnMainThread();
+    UpdateVisibilityOnMainThread();
     RunMtQueueOneTick();
     if (g_mtOrigTick) ((void(*)(void*, const MethodInfo*))g_mtOrigTick)(self, m);
 }
@@ -1403,6 +1562,89 @@ static void ApplyElementChance() {
             }
         }
         L("elem: restored");
+    }
+}
+
+static void ApplyBuffDrop() {
+    static bool wasOn = false;
+    static float lastPct = -1.f;
+    static unsigned char* callSite = nullptr;
+    if (!G.mBnhDrop) return;
+    if (C.buffDropOverride) {
+        unsigned char* cave = EnsureCave();
+        if (!cave) return;
+        float pct = std::max(0.f, std::min(100.f, C.buffDropPct));
+        float* pChance = (float*)(cave + 0x00);
+        *pChance = (pct >= 99.9f) ? 1.01f : (pct / 100.f);
+        if (!wasOn) {
+            unsigned char* fn = *(unsigned char**)G.mBnhDrop;
+            if (fn && !IsBadReadPtr(fn, 0x160)) {
+                // Locate `call Random.get_value` before `movss xmm9, [rip+disp]` (0.1f check in bnh.rph)
+                callSite = nullptr;
+                if (fn[0x11B] == 0xE8) {
+                    callSite = fn + 0x11B;
+                } else {
+                    for (int i = 0x100; i < 0x150; ++i) {
+                        if (fn[i] == 0xE8 && fn[i + 5] == 0xF3 && fn[i + 6] == 0x44 && fn[i + 7] == 0x0F && fn[i + 8] == 0x10) {
+                            callSite = fn + i;
+                            break;
+                        }
+                    }
+                }
+                if (callSite) {
+                    int32_t origRel = 0;
+                    memcpy(&origRel, callSite + 1, 4);
+                    uintptr_t origTarget = (uintptr_t)(callSite + 5) + (intptr_t)origRel;
+                    unsigned char* code = cave + 0x20;
+                    int k = 0;
+                    // sub rsp, 0x28
+                    code[k++] = 0x48; code[k++] = 0x83; code[k++] = 0xEC; code[k++] = 0x28;
+                    // mov rax, origTarget
+                    code[k++] = 0x48; code[k++] = 0xB8;
+                    memcpy(code + k, &origTarget, 8); k += 8;
+                    // call rax
+                    code[k++] = 0xFF; code[k++] = 0xD0;
+                    // movss xmm1, dword ptr [rip + disp32 to pChance]
+                    int32_t disp = (int32_t)((uintptr_t)pChance - (uintptr_t)(code + k + 8));
+                    code[k++] = 0xF3; code[k++] = 0x0F; code[k++] = 0x10; code[k++] = 0x0D;
+                    memcpy(code + k, &disp, 4); k += 4;
+                    // comiss xmm0, xmm1
+                    code[k++] = 0x0F; code[k++] = 0x2F; code[k++] = 0xC1;
+                    // jb .drop (+11 bytes)
+                    code[k++] = 0x72; code[k++] = 0x0B;
+                    // mov eax, 0x3F800000 (1.0f -> skip drop)
+                    code[k++] = 0xB8; code[k++] = 0x00; code[k++] = 0x00; code[k++] = 0x80; code[k++] = 0x3F;
+                    // movd xmm0, eax
+                    code[k++] = 0x66; code[k++] = 0x0F; code[k++] = 0x6E; code[k++] = 0xC0;
+                    // jmp .done (+3 bytes)
+                    code[k++] = 0xEB; code[k++] = 0x03;
+                    // .drop: xorps xmm0, xmm0 (0.0f < 0.1f -> guaranteed drop)
+                    code[k++] = 0x0F; code[k++] = 0x57; code[k++] = 0xC0;
+                    // .done: add rsp, 0x28; ret
+                    code[k++] = 0x48; code[k++] = 0x83; code[k++] = 0xC4; code[k++] = 0x28;
+                    code[k++] = 0xC3;
+                    FlushInstructionCache(GetCurrentProcess(), code, (size_t)k);
+
+                    int32_t patchRel = (int32_t)((uintptr_t)code - (uintptr_t)(callSite + 5));
+                    unsigned char pb[5] = { 0xE8, 0, 0, 0, 0 };
+                    memcpy(pb + 1, &patchRel, 4);
+                    bool ok = ApplyPatchBytes(PATCH_BUFF_DROP, callSite, pb, 5);
+                    wasOn = ok;
+                    lastPct = pct;
+                    L("buffdrop: override=1 chance=%.0f%% site=%p(%d) orig=%p", pct, (void*)callSite, ok ? 1 : 0, (void*)origTarget);
+                } else {
+                    L("buffdrop: call site not found in bnh.rph=%p", (void*)fn);
+                }
+            }
+        } else if (fabsf(pct - lastPct) > 0.1f) {
+            lastPct = pct;
+            L("buffdrop: chance=%.0f%%", pct);
+        }
+    } else if (wasOn) {
+        wasOn = false;
+        lastPct = -1.f;
+        RestorePatch(PATCH_BUFF_DROP);
+        L("buffdrop: restored");
     }
 }
 static void ApplyGunDebug() {
@@ -1985,39 +2227,115 @@ static void FireActions() {
     }
 }
 
-// ------------------------------------------------------------------ aimbot
+// ------------------------------------------------------------------ aimbot & bullet track
+static V3 TargetPartPos(const Target& t, int part) {
+    V3 p = t.world;
+    if (part == 1) p.y -= 0.45f;      // 胸部
+    else if (part == 2) p.y -= 1.10f; // 腿部
+    return p;
+}
+
+static bool IsTriggerHeld(int mode, int customVk) {
+    if (mode == 0) return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    if (mode == 1) return (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+    if (mode == 2) return ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) && ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0);
+    if (mode == 3) return true;
+    if (mode == 4) return customVk > 0 && ((GetAsyncKeyState(customVk) & 0x8000) != 0);
+    return false;
+}
+
+static const wchar_t* VkDisplayName(int vk) {
+    static wchar_t s_buf[24];
+    switch (vk) {
+        case VK_LBUTTON:  return L"LMB";
+        case VK_RBUTTON:  return L"RMB";
+        case VK_MBUTTON:  return L"MMB";
+        case VK_XBUTTON1: return L"MB4";
+        case VK_XBUTTON2: return L"MB5";
+        case VK_LMENU: case VK_RMENU: case VK_MENU: return L"ALT";
+        case VK_LSHIFT: case VK_RSHIFT: case VK_SHIFT: return L"SHIFT";
+        case VK_LCONTROL: case VK_RCONTROL: case VK_CONTROL: return L"CTRL";
+        case VK_SPACE:    return L"SPACE";
+        case VK_CAPITAL:  return L"CAPS";
+        case VK_TAB:      return L"TAB";
+        default: break;
+    }
+    if ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) {
+        swprintf(s_buf, 24, L"%c", (wchar_t)vk);
+        return s_buf;
+    }
+    if (vk >= VK_F1 && vk <= VK_F12) {
+        swprintf(s_buf, 24, L"F%d", vk - VK_F1 + 1);
+        return s_buf;
+    }
+    swprintf(s_buf, 24, L"0x%02X", vk & 0xFF);
+    return s_buf;
+}
+
 static void DoAimbot(const RECT& /*client*/) {
-    if (!C.aim || g_menuOpen || g_targets.empty()) { g_aimHave = false; return; }
-    V3 camPos = g_camPos;
+    std::vector<Target> snap; { TargGuard g; snap = g_targets; }
+    if (!C.aim || snap.empty()) {
+        g_aimHave = false;
+        g_aimHasLock = false;
+        return;
+    }
     V3 center{ (float)G.pixW * 0.5f, (float)G.pixH * 0.5f, 0.f };
-    float best = C.aimFov * C.aimFov; float bestD = 1e9f;
-    V3 bestScreen{}; bool have = false;
-    for (auto& t : g_targets) {
-        V3 aimPt = t.world;
-        if (C.aimPart == 1) aimPt.y -= 0.45f;
-        else if (C.aimPart == 2) aimPt.y -= 1.2f;
-        if (C.aimLead) {
-            auto it = g_velocity.find(t.obj);
-            if (it != g_velocity.end()) {
-                float d = V3Len(V3Sub(aimPt, camPos));
-                float flight = d / 120.f;   // ~120 m/s projectile
-                aimPt = V3Add(aimPt, V3Mul(it->second, flight * 0.5f));
-            }
-        }
+    float maxR2 = C.aimFov * C.aimFov;
+    float bestMetric = 1e18f;
+    V3 bestScreen{};
+    bool bestVis = false;
+    bool have = false;
+    for (auto& t : snap) {
+        if (!t.onOk) continue;
+        if (C.aimVisOnly && !t.visible) continue;
+        V3 aimPt = TargetPartPos(t, C.aimPart);
         V3 s{};
         if (!WorldToScreen(aimPt, &s)) continue;
         float dx = s.x - center.x, dy = s.y - center.y;
         float d2 = dx * dx + dy * dy;
-        if (d2 < best && d2 < bestD) { best = d2; bestD = d2; bestScreen = s; have = true; }
+        if (d2 > maxR2) continue;
+        float metric = (C.aimPriority == 1) ? t.dist : d2;
+        if (metric < bestMetric) {
+            bestMetric = metric;
+            bestScreen = s;
+            bestVis = t.visible;
+            have = true;
+        }
     }
+    g_aimHasLock = have;
     if (!have) { g_aimHave = false; return; }
+    g_aimLockX = bestScreen.x;
+    g_aimLockY = bestScreen.y;
+    g_aimLockVis = bestVis;
+
+    if (g_menuOpen) { g_aimHave = false; return; }
+
+    // Auto-triggerbot: visible + inside FOV circle -> fire click pulse
+    if (C.aimTrigger && bestVis && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
+        static DWORD s_lastTrig = 0;
+        DWORD now = GetTickCount();
+        if (now - s_lastTrig >= 75) {
+            s_lastTrig = now;
+            INPUT trig[2]{};
+            trig[0].type = INPUT_MOUSE; trig[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+            trig[1].type = INPUT_MOUSE; trig[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+            SendInput(2, trig, sizeof(INPUT));
+        }
+    }
+
+    if (C.aimStrength <= 0.01f || !IsTriggerHeld(C.aimTriggerMode, C.aimKey)) {
+        g_aimHave = false;
+        return;
+    }
+
     float dx = bestScreen.x - center.x, dy = bestScreen.y - center.y;
     RECT cr{}; if (g_game) GetClientRect(g_game, &cr);
     float scale = (cr.right - cr.left) > 0 ? (float)(cr.right - cr.left) / (float)G.pixW : 1.f;
     dx *= scale; dy *= scale;
-    float f = std::min(1.f, std::max(0.05f, C.aimSmooth));
-    g_aimDx = (int)(dx * f);
-    g_aimDy = (int)(dy * f);
+    float s = std::max(0.f, std::min(1.f, C.aimStrength / 10.f));
+    float factor = (s >= 0.995f) ? 1.f : powf(s, 1.35f);
+    g_aimDx = (int)roundf(dx * factor);
+    g_aimDy = (int)roundf(dy * factor);
     g_aimHave = (g_aimDx != 0 || g_aimDy != 0);
 }
 
@@ -2030,6 +2348,127 @@ static void SendAim() {
     in.mi.dy = g_aimDy;
     in.mi.dwFlags = MOUSEEVENTF_MOVE;
     SendInput(1, &in, sizeof(INPUT));
+    g_aimHave = false;
+}
+
+typedef unsigned char (*FnCcbXvn)(void* self, V3* origin, V3* dir, void* hit, const MethodInfo* methodInfo);
+static FnCcbXvn g_origCcbXvn = nullptr;
+
+static unsigned char HookBulletTrackXvn(void* self, V3* origin, V3* dir, void* hit, const MethodInfo* methodInfo) {
+    V3 localDir{};
+    V3* useDir = dir;
+    if (C.bt && !g_menuOpen && g_btLockReady && origin && dir && C.btStrength > 0.01f &&
+        IsTriggerHeld(C.btTriggerMode, C.btKey)) {
+        V3 delta = V3Sub(g_btWorldTarget, *origin);
+        float len = V3Len(delta);
+        if (len > 0.1f && len < 400.f) {
+            V3 aimDir = V3Mul(delta, 1.f / len);
+            float s = std::max(0.f, std::min(1.f, C.btStrength / 10.f));
+            if (s >= 0.995f) {
+                localDir = aimDir;
+            } else {
+                V3 bl = V3Add(V3Mul(*dir, 1.f - s), V3Mul(aimDir, s));
+                float bLen = V3Len(bl);
+                localDir = (bLen > 1e-4f) ? V3Mul(bl, 1.f / bLen) : aimDir;
+            }
+            useDir = &localDir;
+            static int btLogs = 0;
+            if (btLogs++ < 5) {
+                L("bt [MT]: redirected shot -> target (%.1f,%.1f,%.1f) str=%.1f",
+                  g_btWorldTarget.x, g_btWorldTarget.y, g_btWorldTarget.z, C.btStrength);
+            }
+        }
+    }
+    return g_origCcbXvn ? g_origCcbXvn(self, origin, useDir, hit, methodInfo) : 0;
+}
+
+static void ApplyBulletTrackHook() {
+    static bool wasHooked = false;
+    if (!G.mGunXvm || !G.mGunXvn) return;
+    if (C.bt) {
+        if (!wasHooked) {
+            unsigned char* cave = EnsureCave();
+            unsigned char* xvmFn = *(unsigned char**)G.mGunXvm;
+            void* xvnFn = *(void**)G.mGunXvn;
+            if (cave && xvmFn && xvnFn && !IsBadReadPtr(xvmFn, 0x1500)) {
+                unsigned char* callSite = nullptr;
+                for (int i = 0; i < 0x1480; ++i) {
+                    if (xvmFn[i] == 0xE8) {
+                        int32_t rel = 0;
+                        memcpy(&rel, xvmFn + i + 1, 4);
+                        uintptr_t dst = (uintptr_t)(xvmFn + i + 5) + (intptr_t)rel;
+                        if (dst == (uintptr_t)xvnFn) {
+                            callSite = xvmFn + i;
+                            break;
+                        }
+                    }
+                }
+                if (callSite) {
+                    g_origCcbXvn = (FnCcbXvn)xvnFn;
+                    unsigned char* stub = cave + 0x80;
+                    uint64_t hk = (uint64_t)&HookBulletTrackXvn;
+                    // mov rax, hk; jmp rax
+                    stub[0] = 0x48; stub[1] = 0xB8;
+                    memcpy(stub + 2, &hk, 8);
+                    stub[10] = 0xFF; stub[11] = 0xE0;
+                    FlushInstructionCache(GetCurrentProcess(), stub, 12);
+
+                    int32_t rel = (int32_t)((uintptr_t)stub - (uintptr_t)(callSite + 5));
+                    unsigned char pb[5] = { 0xE8, 0, 0, 0, 0 };
+                    memcpy(pb + 1, &rel, 4);
+                    bool ok = ApplyPatchBytes(PATCH_BT_XVN, callSite, pb, 5);
+                    wasHooked = ok;
+                    L("bt: hooked ccb.xvm->xvn callSite=%p orig=%p(%d)", (void*)callSite, xvnFn, ok ? 1 : 0);
+                } else {
+                    L("bt: call ccb.xvn not found inside ccb.xvm=%p (xvn=%p)", (void*)xvmFn, xvnFn);
+                }
+            }
+        }
+    } else if (wasHooked) {
+        wasHooked = false;
+        RestorePatch(PATCH_BT_XVN);
+        L("bt: unhooked");
+    }
+}
+
+static void DoBulletTrack() {
+    std::vector<Target> snap; { TargGuard g; snap = g_targets; }
+    if (!C.bt || snap.empty()) {
+        g_btHasLock = false;
+        InterlockedExchange(&g_btLockReady, 0);
+        return;
+    }
+    V3 center{ (float)G.pixW * 0.5f, (float)G.pixH * 0.5f, 0.f };
+    float maxR2 = C.btFov * C.btFov;
+    float bestMetric = 1e18f;
+    V3 bestWorld{}, bestScreen{};
+    bool have = false;
+    for (auto& t : snap) {
+        if (!t.onOk) continue;
+        if (C.btVisOnly && !t.visible) continue;
+        V3 aimPt = TargetPartPos(t, C.btPart);
+        V3 s{};
+        if (!WorldToScreen(aimPt, &s)) continue;
+        float dx = s.x - center.x, dy = s.y - center.y;
+        float d2 = dx * dx + dy * dy;
+        if (d2 > maxR2) continue;
+        float metric = (C.btPriority == 1) ? t.dist : d2;
+        if (metric < bestMetric) {
+            bestMetric = metric;
+            bestWorld = aimPt;
+            bestScreen = s;
+            have = true;
+        }
+    }
+    g_btHasLock = have;
+    if (have) {
+        g_btLockX = bestScreen.x;
+        g_btLockY = bestScreen.y;
+        g_btWorldTarget = bestWorld;
+        InterlockedExchange(&g_btLockReady, 1);
+    } else {
+        InterlockedExchange(&g_btLockReady, 0);
+    }
 }
 
 // ------------------------------------------------------------------ overlay: GDI+ drawing
@@ -2161,7 +2600,7 @@ static int RegisterRow(int kind, bool* b, float* f, float lo, float hi) {
 
 static void ApplyKeyboard() {
     if (KeyOnce(VK_F8)) TryStartDraft();   // debug: probe DungeonRoguelike draft triggers
-    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % 7; g_sel = 0; L("tab -> %d", g_tab); }
+    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % 8; g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; L("tab -> %d", g_tab); }
     int n = (int)g_rows.size();
     if (n <= 0) { g_sel = 0; return; }
     if (g_sel >= n) g_sel = n - 1;
@@ -2231,6 +2670,72 @@ static void Button(Graphics& g, float x, float y, float w, const wchar_t* label,
     Text(g, label, RectF(x + 8, y, w - 16, h), TextC(), g_fontSB, true);
     if (Clicked(x, y, w, h) && fire) { g_sel = row; *fire = true; }
 }
+static void DrawHelpBadge(Graphics& g, float bx, float by, const wchar_t* tip) {
+    bool hov = MouseIn(bx, by, 26.f, 26.f);
+    FillRound(g, RectF(bx, by, 26.f, 26.f), 13.f, hov ? Accent(255) : Color(255, 46, 50, 74));
+    StrokeRound(g, RectF(bx + 0.5f, by + 0.5f, 25.f, 25.f), 13.f, hov ? TextC(240) : Color(160, 178, 160, 255), 1.2f);
+    Text(g, L"?", RectF(bx, by, 26.f, 26.f), TextC(), g_fontSB, true);
+    if (hov && tip) { g_tooltipText = tip; g_tooltipX = bx + 34.f; g_tooltipY = by - 4.f; }
+}
+static void SliderReset(Graphics& g, float x, float y, float w, const wchar_t* label, float* v, float lo, float hi, const wchar_t* fmt, float resetVal = 1.f) {
+    const float bw = 64.f;
+    Slider(g, x, y, w - bw - 8.f, label, v, lo, hi, fmt);
+    float rx = x + w - bw;
+    bool hov = MouseIn(rx, y, bw, 48.f);
+    FillRound(g, RectF(rx, y, bw, 48.f), 8, hov ? Accent(255) : Color(255, 40, 44, 64));
+    StrokeRound(g, RectF(rx + 0.5f, y + 0.5f, bw - 1.f, 47.f), 8, hov ? Color(255, 236, 232, 255) : Color(120, 155, 136, 255), hov ? 1.5f : 1.f);
+    Text(g, L"重置", RectF(rx, y, bw, 48.f), TextC(), g_fontSB, true);
+    if (Clicked(rx, y, bw, 48.f) && v) { *v = resetVal; }
+}
+static void SliderHelp(Graphics& g, float x, float y, float w, const wchar_t* label, float* v, float lo, float hi, const wchar_t* fmt, const wchar_t* tip) {
+    Slider(g, x, y, w - 34.f, label, v, lo, hi, fmt);
+    DrawHelpBadge(g, x + w - 26.f, y + 11.f, tip);
+}
+static void SegmentedRow(Graphics& g, float x, float y, float w, const wchar_t* const* items, int count, int* sel, float h = 36.f) {
+    float gap = 8.f;
+    float bw = (w - gap * (float)(count - 1)) / (float)count;
+    for (int i = 0; i < count; ++i) {
+        float bx = x + i * (bw + gap);
+        bool act = (*sel == i);
+        bool hov = MouseIn(bx, y, bw, h);
+        FillRound(g, RectF(bx, y, bw, h), 8, act ? Accent(255) : (hov ? Color(255, 52, 56, 80) : Color(255, 36, 40, 58)));
+        StrokeRound(g, RectF(bx + 0.5f, y + 0.5f, bw - 1.f, h - 1.f), 8, act ? TextC(230) : Color(100, 145, 150, 185), act ? 1.5f : 1.f);
+        Text(g, items[i], RectF(bx + 4.f, y, bw - 8.f, h), TextC(), g_fontS, true);
+        if (Clicked(bx, y, bw, h)) *sel = i;
+    }
+}
+
+static void DrawAimAndBtVisuals(Graphics& g, int w, int h, float scale, float vscale) {
+    float cx = w * 0.5f, cy = h * 0.5f;
+    if (C.aim) {
+        if (C.aimDrawFov) {
+            float r = C.aimFov * scale;
+            Pen fovPen(Color(165, 198, 178, 255), 1.4f);
+            g.DrawEllipse(&fovPen, cx - r, cy - r, r * 2.f, r * 2.f);
+        }
+        if (C.aimDrawLine && g_aimHasLock) {
+            float tx = g_aimLockX * scale, ty = g_aimLockY * vscale;
+            Pen linePen(Color(220, 210, 185, 255), 1.6f);
+            g.DrawLine(&linePen, cx, cy, tx, ty);
+            SolidBrush dot(Color(255, 255, 110, 160));
+            g.FillEllipse(&dot, tx - 3.5f, ty - 3.5f, 7.f, 7.f);
+        }
+    }
+    if (C.bt) {
+        if (C.btDrawFov) {
+            float r = C.btFov * scale;
+            Pen fovPen(Color(165, 118, 235, 255), 1.4f);
+            g.DrawEllipse(&fovPen, cx - r, cy - r, r * 2.f, r * 2.f);
+        }
+        if (C.btDrawLine && g_btHasLock) {
+            float tx = g_btLockX * scale, ty = g_btLockY * vscale;
+            Pen linePen(Color(220, 118, 235, 255), 1.6f);
+            g.DrawLine(&linePen, cx, cy, tx, ty);
+            SolidBrush dot(Color(255, 118, 235, 255));
+            g.FillEllipse(&dot, tx - 3.5f, ty - 3.5f, 7.f, 7.f);
+        }
+    }
+}
 
 static void DrawIsland(Graphics& g, int w, int h) {
     (void)h;
@@ -2288,8 +2793,12 @@ static void DrawESP(Graphics& g, const RECT& client) {
     Pen penBack(Color(150, 0, 0, 0), 3.2f);
     Pen penNorm(Color(240, 255, 78, 104), 1.7f);
     Pen penLow(Color(240, 255, 176, 48), 1.7f);
+    Pen penVis(Color(245, 72, 255, 138), 1.8f);
+    Pen penHidden(Color(235, 255, 78, 92), 1.7f);
     SolidBrush brNorm(Color(240, 255, 78, 104));
     SolidBrush brLow(Color(240, 255, 176, 48));
+    SolidBrush brVis(Color(245, 72, 255, 138));
+    SolidBrush brHidden(Color(235, 255, 78, 92));
     SolidBrush brBg(Color(200, 8, 10, 14));
     SolidBrush brHpBar(Color(255, 96, 255, 146));
     SolidBrush brWhite(Color(255, 255, 255, 255));
@@ -2323,9 +2832,11 @@ static void DrawESP(Graphics& g, const RECT& client) {
         RectF box(hx - wid * 0.5f, hy, wid, hgt);
         float ratio = t.hp / (t.maxHp > 0.01f ? t.maxHp : 1.f);
         bool lowHp = (ratio < 0.4f);
+        Pen* boxPen = C.espVisColor ? (t.visible ? &penVis : &penHidden) : (lowHp ? &penLow : &penNorm);
+        SolidBrush* dotBr = C.espVisColor ? (t.visible ? &brVis : &brHidden) : (lowHp ? &brLow : &brNorm);
         if (C.espBox) {
             g.DrawRectangle(&penBack, box.X, box.Y, box.Width, box.Height);
-            g.DrawRectangle(lowHp ? &penLow : &penNorm, box.X, box.Y, box.Width, box.Height);
+            g.DrawRectangle(boxPen, box.X, box.Y, box.Width, box.Height);
         }
         if (C.espHp) {
             float cl = ratio > 1.f ? 1.f : (ratio < 0.f ? 0.f : ratio);
@@ -2333,7 +2844,7 @@ static void DrawESP(Graphics& g, const RECT& client) {
             g.FillRectangle(&brHpBar, box.X - 7.f, box.Y + box.Height * (1.f - cl), 4.f, box.Height * cl);
         }
         if (C.espHead) {
-            g.FillEllipse(lowHp ? &brLow : &brNorm, (REAL)(hx - 2.5f), (REAL)(hy - 5.5f), (REAL)5, (REAL)5);
+            g.FillEllipse(dotBr, (REAL)(hx - 2.5f), (REAL)(hy - 5.5f), (REAL)5, (REAL)5);
         }
         float mid = box.X + box.Width * 0.5f;
         if (C.espName) {
@@ -2401,7 +2912,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
             FillRound(g, RectF(sx + 12, iy, sw - 24, 44), 9, Color(255, 34, 37, 52));
         }
         Text(g, Widen(kTabs[i]).c_str(), RectF(sx + 28, iy, sw - 46, 44), act ? TextC() : DimC(), act ? g_fontSB : g_font);
-        if (Clicked(sx + 12, iy, sw - 24, 44)) g_tab = i;
+        if (Clicked(sx + 12, iy, sw - 24, 44)) { g_tab = i; g_bindAimKey = false; g_bindBtKey = false; }
     }
     FillRound(g, RectF(sx + 16, sy + sh - 166, sw - 32, 1), 0.5f, Color(70, 255, 255, 255));
     Text(g, L"INSERT  开关", RectF(sx + 16, sy + sh - 156, sw - 24, 22), Color(255, 235, 238, 255), g_fontS);
@@ -2426,10 +2937,86 @@ static void DrawMenu(Graphics& g, int w, int h) {
     };
     auto Btn = [&](const wchar_t* t, bool* fire) { Button(g, cx, cy, colW, t, fire); cy += rowB; };
 
+    auto SldR = [&](const wchar_t* t, float* v, float lo, float hi, const wchar_t* f) {
+        SliderReset(g, cx, cy, colW, t, v, lo, hi, f, 1.f); cy += rowS;
+    };
+    auto SldH = [&](const wchar_t* t, float* v, float lo, float hi, const wchar_t* f, const wchar_t* tip) {
+        SliderHelp(g, cx, cy, colW, t, v, lo, hi, f, tip); cy += rowS;
+    };
+    auto DrawLockTab = [&](bool isAim) {
+        bool* pOn = isAim ? &C.aim : &C.bt;
+        bool* pVis = isAim ? &C.aimVisOnly : &C.btVisOnly;
+        bool* pFovDraw = isAim ? &C.aimDrawFov : &C.btDrawFov;
+        bool* pLineDraw = isAim ? &C.aimDrawLine : &C.btDrawLine;
+        float* pFov = isAim ? &C.aimFov : &C.btFov;
+        float* pStr = isAim ? &C.aimStrength : &C.btStrength;
+        int* pPri = isAim ? &C.aimPriority : &C.btPriority;
+        int* pPart = isAim ? &C.aimPart : &C.btPart;
+        int* pMode = isAim ? &C.aimTriggerMode : &C.btTriggerMode;
+        int* pKey = isAim ? &C.aimKey : &C.btKey;
+        bool* pBind = isAim ? &g_bindAimKey : &g_bindBtKey;
+
+        Sec(isAim ? L"自瞄" : L"子弹追踪");
+        Tog(isAim ? L"开启自瞄" : L"开启子弹追踪 (静默弹道)", pOn);
+        Tog(L"漏打 (仅在视野/无掩体时启用)", pVis);
+        if (isAim) Tog(L"自动扳机 (无掩体且在范围内开火)", &C.aimTrigger);
+        Tog(L"显示范围圈", pFovDraw);
+        Tog(isAim ? L"自瞄准线 (中心射线指向目标)" : L"子追准线 (中心射线指向目标)", pLineDraw);
+        Sld(L"范围圈大小", pFov, 20.f, 800.f, L"%.0f px");
+        SldH(isAim ? L"自瞄强度" : L"子追强度", pStr, 0.f, 10.f, L"%.1f",
+             isAim ? L"自瞄强度：数字越大自瞄强度越大，10.0 时始终保持在指定部位"
+                   : L"子追强度：数字越大弹道修正越强，10.0 时 100% 命中指定部位");
+
+        Sec(L"目标判断与部位");
+        const wchar_t* pris[2] = { L"准星最近 (屏幕中心)", L"距离最近 (三维米数)" };
+        SegmentedRow(g, cx, cy, colW - 34.f, pris, 2, pPri, 36.f);
+        DrawHelpBadge(g, cx + colW - 26.f, cy + 5.f,
+                      L"判断依据参考：准星最近以屏幕中心准星为基准（建议开启无后坐力防止连射准星上抬偏离）；距离最近以角色实际三维距离为准。");
+        cy += 42.f;
+
+        const wchar_t* parts[3] = { L"头部", L"胸部", L"腿部" };
+        SegmentedRow(g, cx, cy, colW, parts, 3, pPart, 36.f);
+        cy += 42.f;
+
+        Sec(L"触发条件 (按住生效)");
+        const wchar_t* modes1[3] = { L"开火", L"开镜", L"开火/开镜同时" };
+        SegmentedRow(g, cx, cy, colW, modes1, 3, pMode, 36.f);
+        cy += 42.f;
+
+        // Row 2 of trigger modes: [任何 (mode=3)] [指定按键 (mode=4)] [按键绑定框]
+        float bw3 = 132.f;
+        for (int i = 0; i < 2; ++i) {
+            int mv = (i == 0) ? 3 : 4;
+            float bx = cx + i * (bw3 + 8.f);
+            bool act = (*pMode == mv);
+            bool hov = MouseIn(bx, cy, bw3, 36.f);
+            FillRound(g, RectF(bx, cy, bw3, 36.f), 8, act ? Accent(255) : (hov ? Color(255, 52, 56, 80) : Color(255, 36, 40, 58)));
+            StrokeRound(g, RectF(bx + 0.5f, cy + 0.5f, bw3 - 1.f, 35.f), 8, act ? TextC(230) : Color(100, 145, 150, 185), act ? 1.5f : 1.f);
+            Text(g, i == 0 ? L"任何 (常驻)" : L"指定按键", RectF(bx + 4.f, cy, bw3 - 8.f, 36.f), TextC(), g_fontS, true);
+            if (Clicked(bx, cy, bw3, 36.f)) *pMode = mv;
+        }
+        float kx = cx + 2.f * (bw3 + 8.f), kw = colW - 2.f * (bw3 + 8.f);
+        wchar_t kbuf[48];
+        if (*pBind) swprintf(kbuf, 48, L"请按下按键... (ESC取消)");
+        else swprintf(kbuf, 48, L"按键: %ls", VkDisplayName(*pKey));
+        bool khov = MouseIn(kx, cy, kw, 36.f);
+        FillRound(g, RectF(kx, cy, kw, 36.f), 8, *pBind ? Color(255, 190, 95, 45) : (khov ? Color(255, 58, 62, 88) : Color(255, 36, 40, 58)));
+        StrokeRound(g, RectF(kx + 0.5f, cy + 0.5f, kw - 1.f, 35.f), 8, *pBind ? ValueC() : Color(140, 145, 165, 220), 1.2f);
+        Text(g, kbuf, RectF(kx + 6.f, cy, kw - 12.f, 36.f), *pBind ? TextC() : ValueC(), g_fontS, true);
+        if (Clicked(kx, cy, kw, 36.f)) {
+            bool was = *pBind;
+            g_bindAimKey = false; g_bindBtKey = false;
+            *pBind = !was;
+            *pMode = 4;
+        }
+        cy += 42.f;
+    };
+
     if (g_tab == 0) {
         Sec(L"ESP");
         Tog(L"开启 ESP", &C.esp);
         Tog(L"方框", &C.espBox);
+        Tog(L"掩体变色 (可见绿 / 掩体红)", &C.espVisColor);
         Tog(L"名称", &C.espName);
         Tog(L"距离", &C.espDist);
         Tog(L"血量文本", &C.espHpText);
@@ -2439,46 +3026,36 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Tog(L"灵动岛 (剩余僵尸)", &C.espIsland);
         Tog(L"射线 (灵动岛底部出发)", &C.espRays);
     } else if (g_tab == 1) {
-        Sec(L"自瞄");
-        Tog(L"开启自瞄", &C.aim);
-        Tog(L"子弹追踪 (提前量)", &C.aimLead);
-        Sld(L"FOV", &C.aimFov, 20.f, 800.f, L"%.0f px");
-        Sld(L"平滑", &C.aimSmooth, 0.05f, 1.f, L"%.2f");
-        Sec(L"部位");
-        const wchar_t* parts[3] = { L"头部", L"胸部", L"脚部" };
-        for (int i = 0; i < 3; ++i) {
-            float bx = cx + i * 172.f;
-            bool act = C.aimPart == i;
-            FillRound(g, RectF(bx, cy + 4, 156, 36), 8, act ? Accent(255) : Color(255, 42, 46, 66));
-            StrokeRound(g, RectF(bx + 0.5f, cy + 4.5f, 155, 35), 8, act ? TextC(220) : Color(100, 140, 145, 180), act ? 1.5f : 1.f);
-            Text(g, parts[i], RectF(bx, cy + 4, 156, 36), TextC(), g_fontSB, true);
-            if (Clicked(bx, cy + 4, 156, 36)) C.aimPart = i;
-        }
-        cy += 46.f;
+        DrawLockTab(true);
     } else if (g_tab == 2) {
+        DrawLockTab(false);
+    } else if (g_tab == 3) {
         Sec(L"弹药");
         Tog(L"无限弹夹", &C.infMag);
         Tog(L"无限备弹", &C.infReserve);
         Sec(L"手感");
         Tog(L"无后坐力", &C.noRecoil);
         Tog(L"无扩散", &C.noSpread);
-        Sld(L"伤害倍率", &C.weaponDamage, 0.1f, 50.f, L"x%.2f");
-        Sld(L"射速倍率", &C.weaponFireRate, 0.2f, 10.f, L"x%.2f");
-        Sld(L"换弹速度", &C.weaponReload, 0.2f, 10.f, L"x%.2f");
+        SldR(L"伤害倍率", &C.weaponDamage, 0.1f, 50.f, L"x%.2f");
+        SldR(L"射速倍率", &C.weaponFireRate, 0.2f, 10.f, L"x%.2f");
+        SldR(L"换弹速度", &C.weaponReload, 0.2f, 10.f, L"x%.2f");
         Btn(L"立即补满弹药", &C.wantRefill);
         Sec(L"元素");
         Tog(L"覆盖元素触发概率", &C.elemOverride);
         Sld(L"元素触发概率", &C.elemChancePct, 0.f, 100.f, L"%.0f%%");
-    } else if (g_tab == 3) {
+    } else if (g_tab == 4) {
         Sec(L"敌人属性");
-        Sld(L"僵尸血量倍率", &C.zombieHpMul, 0.1f, 20.f, L"x%.2f");
-        Sld(L"僵尸移速倍率", &C.zombieSpeedMul, 0.1f, 5.f, L"x%.2f");
+        SldR(L"僵尸血量倍率", &C.zombieHpMul, 0.1f, 20.f, L"x%.2f");
+        SldR(L"僵尸移速倍率", &C.zombieSpeedMul, 0.1f, 5.f, L"x%.2f");
         Sec(L"行为");
         Tog(L"一击必杀", &C.oneHitKill);
         Tog(L"定住僵尸 (冻结AI/可解除)", &C.freezeZombies);
         Tog(L"自动清场 (每 3 秒)", &C.autoClear);
         Btn(L"立即清光本回合僵尸", &C.killAll);
-    } else if (g_tab == 4) {
+        Sec(L"战利品");
+        Tog(L"覆盖僵尸 Buff 掉落概率", &C.buffDropOverride);
+        Sld(L"Buff 掉落概率", &C.buffDropPct, 0.f, 100.f, L"%.0f%%");
+    } else if (g_tab == 5) {
         Sec(L"波次");
         Tog(L"覆盖波次参数", &C.waveCapOn);
         Sld(L"并发上限 (HardCap)", &C.waveHardCap, 10.f, 2000.f, L"%.0f");
@@ -2498,11 +3075,11 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Tog(L"回血开启", &C.regenOn);
         Sld(L"回血延迟 (秒)", &C.regenDelay, 0.f, 20.f, L"%.1f");
         Sld(L"回血速度 (点/秒)", &C.regenPerSec, 1.f, 500.f, L"%.0f");
-    } else if (g_tab == 5) {
+    } else if (g_tab == 6) {
         Sec(L"状态");
         Tog(L"无敌", &C.god);
-        Sld(L"伤害倍率", &C.dmgMul, 0.1f, 50.f, L"x%.2f");
-        Sld(L"点数倍率", &C.pointsMul, 0.1f, 100.f, L"x%.1f");
+        SldR(L"伤害倍率", &C.dmgMul, 0.1f, 50.f, L"x%.2f");
+        SldR(L"点数倍率", &C.pointsMul, 0.1f, 100.f, L"x%.1f");
         Tog(L"免费购买", &C.freeBuy);
         Sec(L"点数");
         Tog(L"无限点数 (HUD 显示无限)", &C.scoreBoost);
@@ -2589,6 +3166,19 @@ static void DrawMenu(Graphics& g, int w, int h) {
             }
         }
     }
+    if (!g_tooltipText.empty()) {
+        float tw = 310.f, th = 78.f;
+        float tx = std::min(g_tooltipX, (float)w - tw - 16.f);
+        float ty = std::min(g_tooltipY, (float)h - th - 16.f);
+        FillRound(g, RectF(tx, ty, tw, th), 10.f, Color(252, 18, 20, 30));
+        StrokeRound(g, RectF(tx + 0.5f, ty + 0.5f, tw - 1.f, th - 1.f), 10.f, Accent(230), 1.3f);
+        StringFormat tsf;
+        tsf.SetAlignment(StringAlignmentNear);
+        tsf.SetLineAlignment(StringAlignmentCenter);
+        SolidBrush tb(TextC());
+        g.DrawString(g_tooltipText.c_str(), -1, g_fontS, RectF(tx + 12.f, ty + 8.f, tw - 24.f, th - 16.f), &tsf, &tb);
+        g_tooltipText.clear();
+    }
     g_clickLatch = false;
 }
 
@@ -2661,6 +3251,7 @@ static void RenderFrame() {
     DrawRays(g, w, h, rScale, rVScale);
     DrawESP(g, client);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
+    DrawAimAndBtVisuals(g, w, h, rScale, rVScale);
     DrawIsland(g, w, h);
     if (g_menuOpen) { DrawMenu(g, w, h); ApplyKeyboard(); }
 
@@ -2941,6 +3532,24 @@ static DWORD WINAPI Worker(LPVOID) {
 
         bool forceRender = false;
         if (g_menuOpen) {
+            if ((g_bindAimKey || g_bindBtKey) && !g_mdown) {
+                for (int vk = 2; vk < 254; ++vk) {
+                    if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_LWIN || vk == VK_RWIN) continue;
+                    SHORT ks = GetAsyncKeyState(vk);
+                    if (ks & 0x8000) {
+                        if (vk != VK_ESCAPE) {
+                            if (g_bindAimKey) C.aimKey = vk;
+                            if (g_bindBtKey) C.btKey = vk;
+                        }
+                        g_bindAimKey = false;
+                        g_bindBtKey = false;
+                        g_keyLatch[vk] = false;
+                        g_keyPrev[vk] = true;
+                        forceRender = true;
+                        break;
+                    }
+                }
+            }
             if ((g_mdown && !g_mprev) || ((lbtn & 1) && !g_mdown && !g_mprev)) {
                 g_clickLatch = true;
                 g_clickX = g_mx;
@@ -2974,7 +3583,9 @@ static DWORD WINAPI Worker(LPVOID) {
         if (now - lastApply > 250) {
             lastApply = now;
             if (!G.waves || !UnityAlive(G.waves)) { G.waves = nullptr; auto v = FindAll(G.cWaves); if (!v.empty() && UnityAlive(v[0])) { G.waves = (Il2CppObject*)v[0]; L("waves instance %p", G.waves); } }
-            ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyWeaponTune(); ApplyElementChance(); ApplyScoreBoost(); ApplyWaves(); FireActions();
+            ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyWeaponTune();
+            ApplyElementChance(); ApplyBuffDrop(); ApplyBulletTrackHook();
+            ApplyScoreBoost(); ApplyWaves(); FireActions();
         }
         RECT cr{}; GetClientRect(g_game, &cr);
         // game-side IL2CPP calls (field writes) + freeze state transitions at ~4 Hz
@@ -2985,7 +3596,18 @@ static DWORD WINAPI Worker(LPVOID) {
             ApplyZombieSpeed();
             ApplyZombieHealth();
             ApplyFreeze();
-            DoAimbot(cr);
+        }
+        if (C.aim || C.bt) {
+            static ULONGLONG lastLockMs = 0;
+            if (now - lastLockMs >= 8) {
+                lastLockMs = now;
+                g_camPos = CameraPos();
+                if (C.aim) DoAimbot(cr); else { g_aimHave = false; g_aimHasLock = false; }
+                if (C.bt) DoBulletTrack(); else { g_btHasLock = false; InterlockedExchange(&g_btLockReady, 0); }
+            }
+        } else {
+            g_aimHave = false; g_aimHasLock = false;
+            g_btHasLock = false; InterlockedExchange(&g_btLockReady, 0);
         }
         SendAim();
 
@@ -2993,12 +3615,12 @@ static DWORD WINAPI Worker(LPVOID) {
             // but wake early (>=6ms) on UI click/keypress so clicks feel instant.
             static ULONGLONG lastRender = 0;
             static bool wasRendering = false;
-            bool any = g_menuOpen || C.espIsland;
+            bool any = g_menuOpen || C.espIsland || (C.aim && (C.aimDrawFov || C.aimDrawLine)) || (C.bt && (C.btDrawFov || C.btDrawLine));
             if (!any && (C.esp || C.espRays)) { TargGuard g; for (auto& t : g_targets) { if (t.onOk) { any = true; break; } } }
             bool due = forceRender ? (now - lastRender >= 6) : (now - lastRender >= 16);
             if (any && !C.pauseOverlay && due) {
                 lastRender = now;
-                if (C.esp || C.aim || C.espRays) {
+                if (C.esp || C.aim || C.bt || C.espRays) {
                     g_camPos = CameraPos();
                     UpdateTargetsFast();
                 }
@@ -3041,6 +3663,8 @@ static DWORD WINAPI Worker(LPVOID) {
     UninstallMainTickHook();
     Sleep(120);
     RestoreAllPatches();
+    Sleep(40);
+    if (g_cavePage) { VirtualFree(g_cavePage, 0, MEM_RELEASE); g_cavePage = nullptr; }
     SaveAndRestore();
     if (g_ov) { DestroyWindow(g_ov); g_ov = nullptr; }
     DestroySurface();
@@ -3064,6 +3688,7 @@ BOOL APIENTRY DllMain(HMODULE h, DWORD reason, LPVOID) {
         { char lp[512]; wsprintfA(lp, "c:\\Users\\cxk\\Desktop\\mortuus\\out\\mod_%p_%lu.log", (void*)h, (unsigned long)GetTickCount()); LogInit(lp); }
         L("DllMain attach, hmod=%p", (void*)h);
         InitializeCriticalSection(&g_targLock); g_targLockInit = true;
+        InitializeCriticalSection(&g_visLock); g_visLockInit = true;
         InitializeCriticalSection(&g_mtCs); g_mtCsInit = true;
         CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
     }
