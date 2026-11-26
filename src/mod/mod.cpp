@@ -113,7 +113,8 @@ struct Game {
     Il2CppClass* cBwm = nullptr;        // bwm: elite subclass
     Il2CppClass* cBwn = nullptr;        // bwn: elite subclass
     Il2CppClass* cBwo = nullptr;        // bwo: elite subclass
-    Il2CppClass* cBnh = nullptr;        // bnh: buff/power-up drop manager
+    Il2CppClass* cBnh = nullptr;        // bnh: ammo pickup manager
+    Il2CppClass* cBmq = nullptr;        // bmq: zombie buff/power-up drop manager
     Il2CppClass* cCamRig = nullptr;     // ProceduralGuns cbf: camera recoil rig
     Il2CppClass* cPhysics = nullptr;    // UnityEngine.Physics
     Il2CppClass* cCollider = nullptr;   // UnityEngine.Collider
@@ -147,6 +148,7 @@ struct Game {
     const MethodInfo* mZombieMaxHp = nullptr; // vne() -> float
     const MethodInfo* mZombieDie = nullptr;   // bvz.vnu() -> void
     const MethodInfo* mBnhDrop = nullptr;     // bnh.rph(a) -> void
+    const MethodInfo* mBmqDrop = nullptr;     // bmq.reo(a) -> void (PowerUp buff drop)
     const MethodInfo* mGunXvm = nullptr;      // ccb.xvm() -> void (Fire)
     const MethodInfo* mGunXvn = nullptr;      // ccb.xvn(origin, dir, out hit) -> bool
     const MethodInfo* mLinecast4 = nullptr;   // Physics.Linecast(start, end, mask, QueryTriggerInteraction)
@@ -462,6 +464,7 @@ static bool ResolveAll(bool firstTime) {
     G.cBwn = FindClass("", "bwn");
     G.cBwo = FindClass("", "bwo");
     G.cBnh = FindClass("", "bnh");
+    G.cBmq = FindClass("", "bmq");
     G.cPhysics = FindClass("UnityEngine", "Physics");
     G.cCollider = FindClass("UnityEngine", "Collider");
     G.cRenderer = FindClass("UnityEngine", "Renderer");
@@ -476,6 +479,7 @@ static bool ResolveAll(bool firstTime) {
     if (G.cBjw) G.mElemPki = FindMethod(G.cBjw, "pki", 3);
     if (G.cBoj) G.mEliteSfj = FindMethod(G.cBoj, "sfj", 4);
     if (G.cBnh) G.mBnhDrop = FindMethod(G.cBnh, "rph", 1);
+    if (G.cBmq) G.mBmqDrop = FindMethod(G.cBmq, "reo", 1);
     if (G.cGunState) {
         G.mGunXvm = FindMethod(G.cGunState, "xvm", 0);
         G.mGunXvn = FindMethod(G.cGunState, "xvn", 3);
@@ -502,10 +506,10 @@ static bool ResolveAll(bool firstTime) {
         G.mCamPunch = FindMethod(G.cCamRig, "xop", 3);
     }
     if (firstTime) {
-        L("resolve p2: bmt=%p bjw=%p boj=%p bni=%p elites=(%p,%p,%p,%p,%p,%p) bnh=%p rph=%p xvm=%p xvn=%p phys=%p lc4=%p col=%p(%p) rnd=%p(%p) mask=0x%X riq=%p lcy=%p pki=%p sfj=%p xol=%p xop=%p",
+        L("resolve p2: bmt=%p bjw=%p boj=%p bni=%p elites=(%p,%p,%p,%p,%p,%p) bnh=%p rph=%p bmq=%p reo=%p xvm=%p xvn=%p phys=%p lc4=%p col=%p(%p) rnd=%p(%p) mask=0x%X riq=%p lcy=%p pki=%p sfj=%p xol=%p xop=%p",
           (void*)G.cBmt, (void*)G.cBjw, (void*)G.cBoj, (void*)G.cBni,
           (void*)G.cBvy, (void*)G.cBwk, (void*)G.cBwl, (void*)G.cBwm, (void*)G.cBwn, (void*)G.cBwo,
-          (void*)G.cBnh, (void*)G.mBnhDrop,
+          (void*)G.cBnh, (void*)G.mBnhDrop, (void*)G.cBmq, (void*)G.mBmqDrop,
           (void*)G.mGunXvm, (void*)G.mGunXvn, (void*)G.cPhysics, (void*)G.mLinecast4,
           (void*)G.cCollider, (void*)G.mColliderBounds, (void*)G.cRenderer, (void*)G.mRendererBounds,
           G.shotThroughMask,
@@ -619,6 +623,7 @@ enum PatchId {
     PATCH_RECOIL_XOL,
     PATCH_RECOIL_XOP,
     PATCH_BUFF_DROP,
+    PATCH_BUFF_CAP,
     PATCH_BT_XVN,
     PATCH_COUNT
 };
@@ -1844,24 +1849,41 @@ static void ApplyBuffDrop() {
     static bool wasOn = false;
     static float lastPct = -1.f;
     static unsigned char* callSite = nullptr;
-    if (!G.mBnhDrop) return;
+    static unsigned char* capSite = nullptr;
+    if (!G.mBmqDrop) return;
     if (C.buffDropOverride) {
         unsigned char* cave = EnsureCave();
         if (!cave) return;
         float pct = std::max(0.f, std::min(100.f, C.buffDropPct));
         float* pChance = (float*)(cave + 0x00);
-        *pChance = (pct >= 99.9f) ? 1.01f : (pct / 100.f);
+        *pChance = (pct >= 99.9f) ? 1.01f : (pct <= 0.1f ? -1.0f : (pct / 100.f));
+        if (pct <= 0.1f && G.cBmq) SetStB(G.cBmq, "brdy", 0); // clear pity drop flag when 0%
         if (!wasOn) {
-            unsigned char* fn = *(unsigned char**)G.mBnhDrop;
-            if (fn && !IsBadReadPtr(fn, 0x160)) {
-                // Locate `call Random.get_value` before `movss xmm9, [rip+disp]` (0.1f check in bnh.rph)
+            unsigned char* fn = *(unsigned char**)G.mBmqDrop;
+            if (fn && !IsBadReadPtr(fn, 0x380)) {
+                // 1) Locate `call Random.get_value` before `comiss xmm6, xmm0; seta r14b` in bmq.reo
                 callSite = nullptr;
-                if (fn[0x11B] == 0xE8) {
-                    callSite = fn + 0x11B;
+                if (fn[0x34E] == 0xE8 && fn[0x353] == 0x0F && fn[0x354] == 0x2F && fn[0x355] == 0xF0) {
+                    callSite = fn + 0x34E;
                 } else {
-                    for (int i = 0x100; i < 0x150; ++i) {
-                        if (fn[i] == 0xE8 && fn[i + 5] == 0xF3 && fn[i + 6] == 0x44 && fn[i + 7] == 0x0F && fn[i + 8] == 0x10) {
+                    for (int i = 0x310; i < 0x370; ++i) {
+                        if (fn[i] == 0xE8 && fn[i + 5] == 0x0F && fn[i + 6] == 0x2F && fn[i + 7] == 0xF0 &&
+                            fn[i + 8] == 0x41 && fn[i + 9] == 0x0F && fn[i + 10] == 0x97 && fn[i + 11] == 0xC6) {
                             callSite = fn + i;
+                            break;
+                        }
+                    }
+                }
+                // 2) Locate per-round 6-drop limit `cmp dword ptr [rcx+0x28], 6; jge ...` in bmq.reo
+                capSite = nullptr;
+                if (fn[0x286] == 0x83 && fn[0x287] == 0x79 && fn[0x288] == 0x28 && fn[0x289] == 0x06 &&
+                    fn[0x28A] == 0x0F && fn[0x28B] == 0x8D) {
+                    capSite = fn + 0x28A;
+                } else {
+                    for (int i = 0x240; i < 0x2D0; ++i) {
+                        if (fn[i] == 0x83 && fn[i + 1] == 0x79 && fn[i + 2] == 0x28 && fn[i + 3] == 0x06 &&
+                            fn[i + 4] == 0x0F && fn[i + 5] == 0x8D) {
+                            capSite = fn + i + 4;
                             break;
                         }
                     }
@@ -1887,14 +1909,16 @@ static void ApplyBuffDrop() {
                     code[k++] = 0x0F; code[k++] = 0x2F; code[k++] = 0xC1;
                     // jb .drop (+11 bytes)
                     code[k++] = 0x72; code[k++] = 0x0B;
-                    // mov eax, 0x3F800000 (1.0f -> skip drop)
-                    code[k++] = 0xB8; code[k++] = 0x00; code[k++] = 0x00; code[k++] = 0x80; code[k++] = 0x3F;
+                    // mov eax, 0x40000000 (2.0f -> skip drop)
+                    code[k++] = 0xB8; code[k++] = 0x00; code[k++] = 0x00; code[k++] = 0x00; code[k++] = 0x40;
                     // movd xmm0, eax
                     code[k++] = 0x66; code[k++] = 0x0F; code[k++] = 0x6E; code[k++] = 0xC0;
-                    // jmp .done (+3 bytes)
-                    code[k++] = 0xEB; code[k++] = 0x03;
-                    // .drop: xorps xmm0, xmm0 (0.0f < 0.1f -> guaranteed drop)
-                    code[k++] = 0x0F; code[k++] = 0x57; code[k++] = 0xC0;
+                    // jmp .done (+9 bytes)
+                    code[k++] = 0xEB; code[k++] = 0x09;
+                    // .drop: mov eax, 0xBF800000 (-1.0f -> guaranteed xmm6 > xmm0 drop)
+                    code[k++] = 0xB8; code[k++] = 0x00; code[k++] = 0x00; code[k++] = 0x80; code[k++] = 0xBF;
+                    // movd xmm0, eax
+                    code[k++] = 0x66; code[k++] = 0x0F; code[k++] = 0x6E; code[k++] = 0xC0;
                     // .done: add rsp, 0x28; ret
                     code[k++] = 0x48; code[k++] = 0x83; code[k++] = 0xC4; code[k++] = 0x28;
                     code[k++] = 0xC3;
@@ -1903,12 +1927,18 @@ static void ApplyBuffDrop() {
                     int32_t patchRel = (int32_t)((uintptr_t)code - (uintptr_t)(callSite + 5));
                     unsigned char pb[5] = { 0xE8, 0, 0, 0, 0 };
                     memcpy(pb + 1, &patchRel, 4);
-                    bool ok = ApplyPatchBytes(PATCH_BUFF_DROP, callSite, pb, 5);
-                    wasOn = ok;
+                    bool okDrop = ApplyPatchBytes(PATCH_BUFF_DROP, callSite, pb, 5);
+                    bool okCap = false;
+                    if (capSite) {
+                        unsigned char nops[6] = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+                        okCap = ApplyPatchBytes(PATCH_BUFF_CAP, capSite, nops, 6);
+                    }
+                    wasOn = okDrop;
                     lastPct = pct;
-                    L("buffdrop: override=1 chance=%.0f%% site=%p(%d) orig=%p", pct, (void*)callSite, ok ? 1 : 0, (void*)origTarget);
+                    L("buffdrop: override=1 chance=%.0f%% bmq.reo site=%p(%d) cap=%p(%d) orig=%p",
+                      pct, (void*)callSite, okDrop ? 1 : 0, (void*)capSite, okCap ? 1 : 0, (void*)origTarget);
                 } else {
-                    L("buffdrop: call site not found in bnh.rph=%p", (void*)fn);
+                    L("buffdrop: call site not found in bmq.reo=%p", (void*)fn);
                 }
             }
         } else if (fabsf(pct - lastPct) > 0.1f) {
@@ -1919,6 +1949,7 @@ static void ApplyBuffDrop() {
         wasOn = false;
         lastPct = -1.f;
         RestorePatch(PATCH_BUFF_DROP);
+        RestorePatch(PATCH_BUFF_CAP);
         L("buffdrop: restored");
     }
 }
