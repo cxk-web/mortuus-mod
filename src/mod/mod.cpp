@@ -115,6 +115,7 @@ struct Game {
     Il2CppClass* cBwo = nullptr;        // bwo: elite subclass
     Il2CppClass* cBnh = nullptr;        // bnh: ammo pickup manager
     Il2CppClass* cBmq = nullptr;        // bmq: zombie buff/power-up drop manager
+    Il2CppClass* cCq = nullptr;         // cq: demo round limit / end-of-demo controller
     Il2CppClass* cCamRig = nullptr;     // ProceduralGuns cbf: camera recoil rig
     Il2CppClass* cPhysics = nullptr;    // UnityEngine.Physics
     Il2CppClass* cCollider = nullptr;   // UnityEngine.Collider
@@ -161,6 +162,8 @@ struct Game {
     const MethodInfo* mElemPki = nullptr;     // bjw.pki(a,b,c) -> float
     const MethodInfo* mEliteSfj = nullptr;    // boj.sfj(a,b,c,d) -> int
     const MethodInfo* mWaveLcy = nullptr;     // DungeonWaves.lcy(a,b) -> int
+    const MethodInfo* mWaveLct = nullptr;     // DungeonWaves.lct(a) -> float
+    const MethodInfo* mCqCzl = nullptr;       // cq.czl(int round) -> void
     const MethodInfo* mRogueRoll = nullptr;   // DungeonRoguelike.riq(int) -> void
     const MethodInfo* mCamRecoil = nullptr;   // cbf.xol(a,b,c) -> void
     const MethodInfo* mCamPunch = nullptr;    // cbf.xop(a,b,c) -> void
@@ -213,10 +216,15 @@ enum : size_t {
     OFF_W_RUN = 0x140,
     OFF_W_SPRINT = 0x144,
     OFF_W_RUNWAVES = 0x110,
+    OFF_W_PLAYERS = 0x118,
+    OFF_W_PHASE = 0x164,
     OFF_W_CURROUND = 0x168,
     OFF_W_BNI_LEFT = 0x16C,
     OFF_W_BOJ_LEFT = 0x174,
+    OFF_W_BLZ = 0x1D0,
     OFF_W_TOTAL_Z  = 0x1E0,
+    OFF_W_INTERM = 0x1F0,
+    OFF_BLZ_SPEEDSCALE = 0x878,
     OFF_BVV_MAXHP = 0x20,
     OFF_BVV_INVULN = 0x48,
     OFF_BVV_HP = 0x58,
@@ -272,7 +280,7 @@ struct Config {
     float waveHardCap = 520.f, waveConcurrent = 0.85f, waveSpawnRate = 0.3f;
     bool waveCountOn = false; float waveZombieCount = 30.f;
     bool eliteCountOn = false; float eliteCount = 8.f;
-    bool regenOn = false;
+    bool regenOn = true;
     float regenPerSec = 30.f, regenDelay = 4.f;
     float jumpRound = 1.f;
     // Player
@@ -282,6 +290,8 @@ struct Config {
     bool wantPerks = false, wantRefill = false, wantRevive = false, wantPower = false;
     bool autoPickCards = false;  // take every draft offer as soon as it appears
     bool wantAllCards = false;   // one-shot: apply every card in the pool
+    // Other
+    bool loopMode = false;
 };
 static Config C;
 
@@ -379,6 +389,7 @@ static const CfgField kCfgFields[] = {
     { "selfPointsMul",    CF_FLOAT, &C.selfPointsMul,    0.1f, 100.f },
     { "freeBuy",          CF_BOOL,  &C.freeBuy,          0.f, 1.f },
     { "autoPickCards",    CF_BOOL,  &C.autoPickCards,    0.f, 1.f },
+    { "loopMode",         CF_BOOL,  &C.loopMode,         0.f, 1.f },
 };
 
 static bool SaveConfigFile() {
@@ -468,7 +479,7 @@ static bool g_running = true;
 static HWND g_ov = nullptr, g_game = nullptr;
 static HMODULE g_self = nullptr;
 static int g_tab = 0;
-static const char* kTabs[9] = { "视觉", "自瞄", "子弹追踪", "武器", "敌人", "波次", "玩家", "卡牌", "配置" };
+static const char* kTabs[10] = { "视觉", "自瞄", "子弹追踪", "武器", "敌人", "波次", "玩家", "卡牌", "配置", "其它" };
 static int g_cardPage = 0;
 // persistent fire flags: ApplyKeyboard writes these AFTER Button() ran this frame,
 // so a local bool would be thrown away and keyboard activation would never fire.
@@ -652,6 +663,7 @@ static bool ResolveAll(bool firstTime) {
     G.cBwo = FindClass("", "bwo");
     G.cBnh = FindClass("", "bnh");
     G.cBmq = FindClass("", "bmq");
+    G.cCq = FindClass("", "cq");
     G.cPhysics = FindClass("UnityEngine", "Physics");
     G.cCollider = FindClass("UnityEngine", "Collider");
     G.cRenderer = FindClass("UnityEngine", "Renderer");
@@ -662,7 +674,11 @@ static bool ResolveAll(bool firstTime) {
     G.cCamRig = FindClass("ProceduralGuns", "cbf");
     if (!G.cCamRig) G.cCamRig = FindClass("", "cbf");
     L("resolve gun state ccb=%p camRig=%p", (void*)G.cGunState, (void*)G.cCamRig);
-    if (G.cWaves) G.mWaveLcy = FindMethod(G.cWaves, "lcy", 2);
+    if (G.cWaves) {
+        G.mWaveLcy = FindMethod(G.cWaves, "lcy", 2);
+        G.mWaveLct = FindMethod(G.cWaves, "lct", 1);
+    }
+    if (G.cCq) G.mCqCzl = FindMethod(G.cCq, "czl", 1);
     if (G.cBjw) G.mElemPki = FindMethod(G.cBjw, "pki", 3);
     if (G.cBoj) G.mEliteSfj = FindMethod(G.cBoj, "sfj", 4);
     if (G.cBnh) G.mBnhDrop = FindMethod(G.cBnh, "rph", 1);
@@ -702,6 +718,7 @@ static bool ResolveAll(bool firstTime) {
           G.shotThroughMask,
           (void*)G.mRogueRoll, (void*)G.mWaveLcy, (void*)G.mElemPki, (void*)G.mEliteSfj,
           (void*)G.mCamRecoil, (void*)G.mCamPunch);
+        L("resolve loop: cq=%p czl=%p lct=%p", (void*)G.cCq, (void*)G.mCqCzl, (void*)G.mWaveLct);
     }
     L("resolve score class bfi=%p", (void*)G.cScore);
     G.cPlayer = FindClass("", "blq");
@@ -822,6 +839,7 @@ enum PatchId {
     PATCH_BT_XVN,
     PATCH_SELF_PTS_EIE,
     PATCH_SELF_PTS_NQF,
+    PATCH_CQ_CZL,
     PATCH_COUNT
 };
 struct PatchSlot {
@@ -1451,6 +1469,7 @@ static void UpdateTargetsFast() {
 static std::map<void*, float> g_baseZSpeed;   // EnemyStats.MoveSpeed as authored by the game
 static std::map<void*, float> g_baseZHpMul;   // per-zombie bvz+0x7C baseline
 static std::map<void*, float> g_lastZHpScale; // last applied multiplier per zombie
+static std::map<void*, float> g_appliedZHpMul;// exact bvz+0x7C value we last wrote
 static std::map<void*, float> g_savedOneHitHp;// saved HP before one-hit kill
 static bool g_waveSaved = false;
 static bool g_freezeWasOn = false;
@@ -1770,8 +1789,25 @@ static void UpdateEliteBoundsOnMainThread() {
     g_eliteCursor = (g_eliteCursor + (size_t)std::max(1, checked)) % ne;
 }
 
+static volatile LONG g_loopCycles = 0;
+static void* g_loopWavesPtr = nullptr;
+static int g_loopLastAppliedRound = -1;
+
+static void TickLoopModeOnMainThread() {
+    if (!g_running || !C.loopMode || !G.waves || !UnityAlive(G.waves) || IsBadReadPtr(G.waves, 0x200)) return;
+    int phase = Rd<int>(G.waves, OFF_W_PHASE);
+    int curR  = Rd<int>(G.waves, OFF_W_CURROUND);
+    float tmr = Rd<float>(G.waves, OFF_W_INTERM);
+    if (phase == 2 && curR >= 25 && tmr <= 0.25f) {
+        Wr<int>(G.waves, OFF_W_CURROUND, 0);
+        InterlockedIncrement(&g_loopCycles);
+        g_loopLastAppliedRound = -1;
+    }
+}
+
 static void HookMainTick(void* self, const MethodInfo* m) {
     ++g_mtTicks;
+    TickLoopModeOnMainThread();
     SyncBlzFreezeOnMainThread();
     UpdateVisibilityOnMainThread();
     UpdateEliteBoundsOnMainThread();
@@ -1955,8 +1991,9 @@ static void ApplyDevCheats() {
 
 static void ApplyZombieHealth() {
     for (auto it = g_baseZHpMul.begin(); it != g_baseZHpMul.end(); ) {
-        if (!UnityAlive(it->first)) {
+        if (!UnityAlive(it->first) || IsBadReadPtr(it->first, 0x90) || Rd<unsigned char>(it->first, OFF_ZOMBIE_DEAD) != 0) {
             g_lastZHpScale.erase(it->first);
+            g_appliedZHpMul.erase(it->first);
             g_savedOneHitHp.erase(it->first);
             it = g_baseZHpMul.erase(it);
         } else ++it;
@@ -1965,23 +2002,27 @@ static void ApplyZombieHealth() {
     if (snap.empty()) return;
     float wantScale = std::max(0.1f, std::min(9999999.f, C.zombieHpMul));
     static float lastLoggedMul = 1.f;
+    static DWORD lastNewLog = 0;
     int updated = 0;
     float sampHp = 0.f, sampMul = 0.f;
     for (auto& t : snap) {
         if (!UnityAlive(t.obj) || IsBadReadPtr(t.obj, 0x90)) continue;
         if (Rd<unsigned char>(t.obj, OFF_ZOMBIE_DEAD)) continue;
-        if (!g_baseZHpMul.count(t.obj)) {
-            float curMul = Rd<float>(t.obj, OFF_ZOMBIE_HP2);
-            if (curMul > 0.01f && curMul < 1e9f) {
-                g_baseZHpMul[t.obj] = curMul;
-                g_lastZHpScale[t.obj] = 1.0f;
-            }
+        float curMul = Rd<float>(t.obj, OFF_ZOMBIE_HP2);
+        auto itApp = g_appliedZHpMul.find(t.obj);
+        bool needRebase = !g_baseZHpMul.count(t.obj) || itApp == g_appliedZHpMul.end() ||
+                          fabsf(curMul - itApp->second) > std::max(0.01f, fabsf(itApp->second) * 0.005f);
+        if (needRebase && curMul > 0.01f && curMul < 1e9f) {
+            g_baseZHpMul[t.obj] = curMul;
+            g_lastZHpScale[t.obj] = 1.0f;
+            g_appliedZHpMul[t.obj] = curMul;
         }
         auto itScale = g_lastZHpScale.find(t.obj);
         if (itScale != g_lastZHpScale.end() && fabsf(itScale->second - wantScale) > 0.001f) {
             float ratio = wantScale / itScale->second;
-            float newMul = g_baseZHpMul[t.obj] * wantScale;
+            float newMul = std::min(1e12f, g_baseZHpMul[t.obj] * wantScale);
             Wr<float>(t.obj, OFF_ZOMBIE_HP2, newMul);
+            g_appliedZHpMul[t.obj] = newMul;
             if (!C.oneHitKill) {
                 float hp = Rd<float>(t.obj, OFF_ZOMBIE_HP);
                 if (hp > 0.f && hp < 1e13f) Wr<float>(t.obj, OFF_ZOMBIE_HP, std::min(1e13f, hp * ratio));
@@ -1992,8 +2033,10 @@ static void ApplyZombieHealth() {
             ++updated;
         }
     }
-    if (updated > 0 && fabsf(wantScale - lastLoggedMul) > 0.001f) {
+    DWORD nowMs = GetTickCount();
+    if (updated > 0 && (fabsf(wantScale - lastLoggedMul) > 0.001f || (fabsf(wantScale - 1.f) > 0.001f && nowMs - lastNewLog >= 3000))) {
         lastLoggedMul = wantScale;
+        lastNewLog = nowMs;
         L("zhp: applied mul=%.2f to %d zombies (sample hp=%.1f mul=%.2f)", wantScale, updated, sampHp, sampMul);
     }
 
@@ -2666,6 +2709,79 @@ static void ApplyWaves() {
         lastWaveLog = GetTickCount();
         L("waves: round=%d total=%d bojLeft=%d bniLeft=%d",
           curR, Rd<int>(G.waves, OFF_W_TOTAL_Z), Rd<int>(G.waves, OFF_W_BOJ_LEFT), Rd<int>(G.waves, OFF_W_BNI_LEFT));
+    }
+}
+
+static void ApplyLoopMode() {
+    if (G.waves != g_loopWavesPtr) {
+        g_loopWavesPtr = G.waves;
+        InterlockedExchange(&g_loopCycles, 0);
+        g_loopLastAppliedRound = -1;
+    }
+    static bool prevLoopOn = false;
+    if (C.loopMode) {
+        if (!prevLoopOn) {
+            void* fn = G.mCqCzl ? *(void**)G.mCqCzl : nullptr;
+            bool ok = PatchRet(PATCH_CQ_CZL, fn);
+            prevLoopOn = true;
+            L("loop: ON, cq.czl=%p(%d)", fn, ok ? 1 : 0);
+        }
+        if (!G.waves || !UnityAlive(G.waves) || IsBadReadPtr(G.waves, 0x200)) return;
+        int phase = Rd<int>(G.waves, OFF_W_PHASE);
+        int curR  = Rd<int>(G.waves, OFF_W_CURROUND);
+        float tmr = Rd<float>(G.waves, OFF_W_INTERM);
+        if (g_mtTicks == 0 && phase == 2 && curR >= 25 && tmr <= 0.5f) {
+            Wr<int>(G.waves, OFF_W_CURROUND, 0);
+            InterlockedIncrement(&g_loopCycles);
+            g_loopLastAppliedRound = -1;
+        }
+        int cycles = (int)g_loopCycles;
+        if (cycles > 0 && phase == 1 && curR >= 1 && curR != g_loopLastAppliedRound) {
+            g_loopLastAppliedRound = curR;
+            int effR = curR + cycles * 25;
+            int players = std::max(1, std::min(8, Rd<int>(G.waves, OFF_W_PLAYERS)));
+            if (!C.waveCountOn && G.mWaveLcy) {
+                void* argv[2] = { &effR, &players };
+                Il2CppObject* exc = nullptr;
+                Il2CppObject* r = InvokeObj(G.mWaveLcy, nullptr, argv, &exc);
+                if (!exc && r) {
+                    int effTotal = *(int*)((char*)r + 0x10);
+                    if (effTotal > 0) Wr<int>(G.waves, OFF_W_TOTAL_Z, effTotal);
+                }
+            }
+            if (!C.eliteCountOn && G.mEliteSfj) {
+                int totZ = Rd<int>(G.waves, OFF_W_TOTAL_Z);
+                unsigned char deduct = 0;
+                void* argv[4] = { &effR, &totZ, &players, &deduct };
+                Il2CppObject* exc = nullptr;
+                Il2CppObject* r = InvokeObj(G.mEliteSfj, nullptr, argv, &exc);
+                if (!exc && r) {
+                    int effBoj = *(int*)((char*)r + 0x10);
+                    Wr<int>(G.waves, OFF_W_BOJ_LEFT, effBoj);
+                    if (deduct != 0) Wr<int>(G.waves, OFF_W_TOTAL_Z, std::max(1, totZ - effBoj));
+                }
+            }
+            if (G.mWaveLct) {
+                void* argv[1] = { &effR };
+                Il2CppObject* exc = nullptr;
+                Il2CppObject* r = InvokeObj(G.mWaveLct, nullptr, argv, &exc);
+                if (!exc && r) {
+                    float effSpd = *(float*)((char*)r + 0x10);
+                    if (effSpd >= 0.1f && effSpd <= 100.f) {
+                        void* blz = Rd<void*>(G.waves, OFF_W_BLZ);
+                        if (blz && UnityAlive(blz) && !IsBadReadPtr(blz, 0x880)) {
+                            Wr<float>(blz, OFF_BLZ_SPEEDSCALE, effSpd);
+                        }
+                    }
+                }
+            }
+            L("loop: cycle=%d curR=%d effR=%d total=%d boj=%d",
+              cycles, curR, effR, Rd<int>(G.waves, OFF_W_TOTAL_Z), Rd<int>(G.waves, OFF_W_BOJ_LEFT));
+        }
+    } else if (prevLoopOn) {
+        prevLoopOn = false;
+        RestorePatch(PATCH_CQ_CZL);
+        L("loop: OFF, cq.czl restored");
     }
 }
 static int InvokeInt1(const MethodInfo* m, void* self) {
@@ -3986,7 +4102,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 Text(g, info, RectF(rx + 16, ry + 350, rw - 32, 26), ValueC(), g_fontSB);
             }
         }
-    } else {
+    } else if (g_tab == 8) {
         Sec(L"配置管理");
         Btn(L"初始化配置", &g_cfgInit);
         if (g_cfgInit) {
@@ -4016,6 +4132,23 @@ static void DrawMenu(Graphics& g, int w, int h) {
              RectF(cx + 16.f, cy + 40.f, colW - 32.f, 24.f), exists ? ValueC() : DimC(), g_font);
         Text(g, g_cfgStatus.c_str(), RectF(cx + 16.f, cy + 68.f, colW - 32.f, 24.f), TextC(), g_fontS);
         Text(g, Widen(cpath).c_str(), RectF(cx + 16.f, cy + 94.f, colW - 32.f, 24.f), DimC(), g_fontS);
+    } else if (g_tab == 9) {
+        Sec(L"循环模式");
+        Tog(L"循环模式 (第25回合后跳回第1回合)", &C.loopMode);
+        cy += 12.f;
+        int curR = (G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x200)) ? Rd<int>(G.waves, OFF_W_CURROUND) : 0;
+        int cyc = (int)g_loopCycles;
+        int effR = curR + cyc * 25;
+        FillRound(g, RectF(cx, cy, colW, 130.f), 10.f, Color(255, 24, 27, 38));
+        StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 129.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+        Text(g, L"循环状态", RectF(cx + 16.f, cy + 12.f, colW - 32.f, 24.f), SecC(), g_fontSB);
+        Text(g, C.loopMode ? L"当前状态: 已开启 (无限循环)" : L"当前状态: 未开启",
+             RectF(cx + 16.f, cy + 40.f, colW - 32.f, 24.f), C.loopMode ? ValueC() : DimC(), g_font);
+        wchar_t lbuf[128];
+        swprintf(lbuf, 128, L"第 %d 回合  |  已循环 %d 轮 (等效第 %d 回合)", curR, cyc, effR);
+        Text(g, lbuf, RectF(cx + 16.f, cy + 68.f, colW - 32.f, 24.f), TextC(), g_fontS);
+        Text(g, L"打完第 25 回合自动跳回第 1 回合，继承刷怪逻辑与当前配装。",
+             RectF(cx + 16.f, cy + 94.f, colW - 32.f, 24.f), DimC(), g_fontS);
     }
     if (!g_tooltipText.empty()) {
         float tw = 310.f, th = 78.f;
@@ -4192,7 +4325,15 @@ static void SaveAndRestore() {
         if (Rd<unsigned char>(kv.first, OFF_ZOMBIE_DEAD)) continue;
         Wr<float>(kv.first, OFF_ZOMBIE_HP2, kv.second);
         auto itOh = g_savedOneHitHp.find(kv.first);
-        if (itOh != g_savedOneHitHp.end()) Wr<float>(kv.first, OFF_ZOMBIE_HP, itOh->second);
+        if (itOh != g_savedOneHitHp.end()) {
+            Wr<float>(kv.first, OFF_ZOMBIE_HP, itOh->second);
+        } else {
+            auto itSc = g_lastZHpScale.find(kv.first);
+            if (itSc != g_lastZHpScale.end() && itSc->second > 0.01f && fabsf(itSc->second - 1.f) > 0.001f) {
+                float hp = Rd<float>(kv.first, OFF_ZOMBIE_HP);
+                if (hp > 0.f && hp < 1e13f) Wr<float>(kv.first, OFF_ZOMBIE_HP, std::min(1e13f, hp / itSc->second));
+            }
+        }
     }
     if (G.bvv && UnityAlive(G.bvv)) Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, 0);
     RestoreScoreState(true, false);
@@ -4441,6 +4582,7 @@ static DWORD WINAPI Worker(LPVOID) {
             g_camPos = CameraPos();
             ULONGLONG s0 = GetTickCount();
             ScanTargets();
+            if (fabsf(C.zombieHpMul - 1.f) > 0.001f || C.oneHitKill) ApplyZombieHealth();
             long scanMs = (long)(GetTickCount() - s0);
             if (scanMs > 8) L("scan: slow %ldms n=%zu", scanMs, g_targets.size());
         }
@@ -4449,7 +4591,7 @@ static DWORD WINAPI Worker(LPVOID) {
             if (!G.waves || !UnityAlive(G.waves)) { G.waves = nullptr; auto v = FindAll(G.cWaves); if (!v.empty() && UnityAlive(v[0])) { G.waves = (Il2CppObject*)v[0]; L("waves instance %p", G.waves); } }
             ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyWeaponTune();
             ApplyElementChance(); ApplyBuffDrop(); ApplySelfPointsMul(); ApplyBulletTrackHook();
-            ApplyScoreBoost(); ApplyWaves(); FireActions();
+            ApplyScoreBoost(); ApplyWaves(); ApplyLoopMode(); FireActions();
         }
         RECT cr{}; GetClientRect(g_game, &cr);
         // game-side IL2CPP calls (field writes) + freeze state transitions at ~4 Hz
