@@ -116,6 +116,9 @@ struct Game {
     Il2CppClass* cBnh = nullptr;        // bnh: ammo pickup manager
     Il2CppClass* cBmq = nullptr;        // bmq: zombie buff/power-up drop manager
     Il2CppClass* cCq = nullptr;         // cq: demo round limit / end-of-demo controller
+    Il2CppClass* cBz = nullptr;         // bz: player character motor controller
+    Il2CppClass* cGate = nullptr;       // Brutalist.Dungeon.DungeonGate
+    Il2CppClass* cFh = nullptr;         // fh: player gun inventory / equip manager
     Il2CppClass* cCamRig = nullptr;     // ProceduralGuns cbf: camera recoil rig
     Il2CppClass* cPhysics = nullptr;    // UnityEngine.Physics
     Il2CppClass* cCollider = nullptr;   // UnityEngine.Collider
@@ -188,10 +191,14 @@ struct Game {
     const MethodInfo* mOpenAllDoors = nullptr;
     const MethodInfo* mRefillAmmo = nullptr;
     const MethodInfo* mGiveGun = nullptr;
+    const MethodInfo* mGateOpen = nullptr;    // DungeonGate.Open() -> void
+    const MethodInfo* mGunGiveDzg = nullptr;  // fh.dzg(string name, bool) -> bool
+    const MethodInfo* mGunGiveDza = nullptr;  // fh.dza(string name) -> bool
 
     Il2CppObject* cam = nullptr;
     Il2CppObject* camTr = nullptr;    // cached camera Transform
     Il2CppObject* bvv = nullptr;      // live player damageable instance
+    Il2CppObject* bz = nullptr;       // live player movement controller (bz)
     Il2CppObject* waves = nullptr;
     Il2CppObject* rogue = nullptr;
     int pixW = 1920, pixH = 1080;
@@ -226,7 +233,17 @@ enum : size_t {
     OFF_W_BLZ = 0x1D0,
     OFF_W_TOTAL_Z  = 0x1E0,
     OFF_W_INTERM = 0x1F0,
+    OFF_W_BZ = 0x200,
     OFF_BLZ_SPEEDSCALE = 0x878,
+    OFF_BZ_MOTOR = 0x20,
+    OFF_BZ_GRAVITY = 0x90,
+    OFF_MOTOR_GROUND_FOUND = 0x98,
+    OFF_MOTOR_GROUND_STABLE = 0x99,
+    OFF_MOTOR_VEL_X = 0x1F8,
+    OFF_MOTOR_VEL_Y = 0x1FC,
+    OFF_MOTOR_VEL_Z = 0x200,
+    OFF_MOTOR_SOLVE_COLL = 0x230,
+    OFF_MOTOR_SOLVE_GROUND = 0x231,
     OFF_BVV_MAXHP = 0x20,
     OFF_BVV_INVULN = 0x48,
     OFF_BVV_HP = 0x58,
@@ -289,11 +306,15 @@ struct Config {
     bool god = false;
     float dmgMul = 1.f, pointsMul = 1.f, selfPointsMul = 1.f;
     bool freeBuy = false;
-    bool wantPerks = false, wantRefill = false, wantRevive = false, wantPower = false;
+    bool wantPerks = false, wantRefill = false, wantRevive = false, wantPower = false, wantDoors = false;
     bool autoPickCards = false;  // take every draft offer as soon as it appears
     bool wantAllCards = false;   // one-shot: apply every card in the pool
     // Other
     bool loopMode = false;
+    bool fly = false;
+    bool noclip = false;
+    float flySpeed = 12.f;
+    bool antiCapture = false;
 };
 static Config C;
 
@@ -392,6 +413,10 @@ static const CfgField kCfgFields[] = {
     { "freeBuy",          CF_BOOL,  &C.freeBuy,          0.f, 1.f },
     { "autoPickCards",    CF_BOOL,  &C.autoPickCards,    0.f, 1.f },
     { "loopMode",         CF_BOOL,  &C.loopMode,         0.f, 1.f },
+    { "fly",              CF_BOOL,  &C.fly,              0.f, 1.f },
+    { "noclip",           CF_BOOL,  &C.noclip,           0.f, 1.f },
+    { "flySpeed",         CF_FLOAT, &C.flySpeed,         2.f, 40.f },
+    { "antiCapture",      CF_BOOL,  &C.antiCapture,      0.f, 1.f },
 };
 
 static bool SaveConfigFile() {
@@ -481,7 +506,12 @@ static bool g_running = true;
 static HWND g_ov = nullptr, g_game = nullptr;
 static HMODULE g_self = nullptr;
 static int g_tab = 0;
-static const char* kTabs[10] = { "视觉", "自瞄", "子弹追踪", "武器", "敌人", "波次", "玩家", "卡牌", "配置", "其它" };
+static const char* kTabs[11] = { "视觉", "自瞄", "子弹追踪", "武器", "敌人", "波次", "玩家", "卡牌", "枪械", "配置", "其它" };
+static int g_gunPage = 0;
+static bool g_gunFire[9] = {};
+static int  g_gunSel = 0;
+static bool g_gunTake = false;
+static bool g_gunPrev = false, g_gunNext = false;
 static int g_cardPage = 0;
 // persistent fire flags: ApplyKeyboard writes these AFTER Button() ran this frame,
 // so a local bool would be thrown away and keyboard activation would never fire.
@@ -528,6 +558,7 @@ struct Saved {
     float wWalk = 1.7f, wRun = 3.9f, wSprint = 5.4f;
     bool haveBmt = false; unsigned char bmtV = 0, bmtW = 0, bmtX = 0;
     bool haveBnbElem = false; unsigned char bnbElem[6]{};
+    bool haveBz = false; V3 bzGravity{ 0.f, -30.f, 0.f };
 };
 static Saved S;
 
@@ -666,6 +697,14 @@ static bool ResolveAll(bool firstTime) {
     G.cBnh = FindClass("", "bnh");
     G.cBmq = FindClass("", "bmq");
     G.cCq = FindClass("", "cq");
+    G.cBz = FindClass("", "bz");
+    G.cGate = FindClass("Brutalist.Dungeon", "DungeonGate");
+    if (G.cGate) G.mGateOpen = FindMethod(G.cGate, "Open", 0);
+    G.cFh = FindClass("", "fh");
+    if (G.cFh) {
+        G.mGunGiveDzg = FindMethod(G.cFh, "dzg", 2);
+        G.mGunGiveDza = FindMethod(G.cFh, "dza", 1);
+    }
     G.cPhysics = FindClass("UnityEngine", "Physics");
     G.cCollider = FindClass("UnityEngine", "Collider");
     G.cRenderer = FindClass("UnityEngine", "Renderer");
@@ -722,8 +761,9 @@ static bool ResolveAll(bool firstTime) {
           G.shotThroughMask,
           (void*)G.mRogueRoll, (void*)G.mWaveLcy, (void*)G.mElemPki, (void*)G.mEliteSfj,
           (void*)G.mCamRecoil, (void*)G.mCamPunch);
-        L("resolve loop: cq=%p czl=%p lct=%p killAll=%p beginRound=%p",
-          (void*)G.cCq, (void*)G.mCqCzl, (void*)G.mWaveLct, (void*)G.mWaveKillAll, (void*)G.mWaveBeginRound);
+        L("resolve loop: cq=%p czl=%p lct=%p killAll=%p beginRound=%p bz=%p gate=%p(%p) fh=%p(dzg=%p,dza=%p)",
+          (void*)G.cCq, (void*)G.mCqCzl, (void*)G.mWaveLct, (void*)G.mWaveKillAll, (void*)G.mWaveBeginRound,
+          (void*)G.cBz, (void*)G.cGate, (void*)G.mGateOpen, (void*)G.cFh, (void*)G.mGunGiveDzg, (void*)G.mGunGiveDza);
     }
     L("resolve score class bfi=%p", (void*)G.cScore);
     G.cPlayer = FindClass("", "blq");
@@ -1489,7 +1529,7 @@ static bool g_waveSaved = false;
 static bool g_freezeWasOn = false;
 
 // ---- Main-thread action queue (executed inside hooked Update, zero FindAll/type calls!) ----
-enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND };
+enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN };
 static volatile LONG g_loopCycles = 0;
 static void* g_loopWavesPtr = nullptr;
 static int g_loopLastAppliedRound = -1;
@@ -1662,6 +1702,34 @@ static void RunMtQueueOneTick() {
                 L("jump [MT]: BeginRound(%d) want=%d cycles=%d killExc=%p exc=%p -> curR=%d total=%d",
                   realR, wantR, cycles, (void*)excKill, (void*)excBeg,
                   Rd<int>(job.ptr, OFF_W_CURROUND), Rd<int>(job.ptr, OFF_W_TOTAL_Z));
+            }
+        } else if (job.kind == MT_OPEN_DOORS) {
+            if (job.ptr && UnityAlive(job.ptr) && !IsBadReadPtr(job.ptr, 0x110) && G.mGateOpen) {
+                if (Rd<unsigned char>(job.ptr, 0xE8) == 0) {
+                    Il2CppObject* exc = nullptr;
+                    InvokeObj(G.mGateOpen, job.ptr, nullptr, &exc);
+                    L("door open [MT]: gate=%p exc=%p", job.ptr, (void*)exc);
+                }
+            }
+        } else if (job.kind == MT_GIVE_GUN) {
+            if (job.ptr && UnityAlive(job.ptr) && !job.str.empty() && g_api.string_new) {
+                Il2CppString* sname = g_api.string_new(job.str.c_str());
+                if (sname) {
+                    bool ok = false;
+                    Il2CppObject* exc = nullptr;
+                    if (G.mGunGiveDzg) {
+                        unsigned char flag = 0;
+                        void* argv[2] = { sname, &flag };
+                        Il2CppObject* r = InvokeObj(G.mGunGiveDzg, job.ptr, argv, &exc);
+                        if (!exc && r) ok = (*(unsigned char*)((char*)r + 0x10) != 0);
+                    }
+                    if (!ok && G.mGunGiveDza) {
+                        void* argv[1] = { sname };
+                        Il2CppObject* r = InvokeObj(G.mGunGiveDza, job.ptr, argv, &exc);
+                        if (!exc && r) ok = (*(unsigned char*)((char*)r + 0x10) != 0);
+                    }
+                    L("gun give [MT]: '%s' -> ok=%d exc=%p", job.str.c_str(), ok ? 1 : 0, (void*)exc);
+                }
             }
         }
         break;
@@ -1857,10 +1925,33 @@ static void TickAmmoOnMainThread() {
     }
 }
 
+static void TickFlyNoclipOnMainThread() {
+    if (!g_running || (!C.fly && !C.noclip)) return;
+    if (!G.bz || !UnityAlive(G.bz) || IsBadReadPtr(G.bz, 0x110)) return;
+    void* motor = Rd<void*>(G.bz, OFF_BZ_MOTOR);
+    if (!motor || !UnityAlive(motor) || IsBadReadPtr(motor, 0x240)) return;
+    if (C.noclip) {
+        Wr<unsigned char>(motor, OFF_MOTOR_SOLVE_COLL, 0);
+    }
+    if (C.fly) {
+        V3 zero{ 0.f, 0.f, 0.f };
+        Wr<V3>(G.bz, OFF_BZ_GRAVITY, zero);
+        Wr<unsigned char>(motor, OFF_MOTOR_SOLVE_GROUND, 0);
+        Wr<unsigned char>(motor, OFF_MOTOR_GROUND_FOUND, 0);
+        Wr<unsigned char>(motor, OFF_MOTOR_GROUND_STABLE, 0);
+        float spd = std::max(2.f, std::min(40.f, C.flySpeed));
+        bool up = !g_menuOpen && ((GetAsyncKeyState(VK_PRIOR) & 0x8000) != 0);
+        bool dn = !g_menuOpen && ((GetAsyncKeyState(VK_NEXT)  & 0x8000) != 0);
+        float vy = up ? spd : (dn ? -spd : 0.f);
+        Wr<float>(motor, OFF_MOTOR_VEL_Y, vy);
+    }
+}
+
 static void HookMainTick(void* self, const MethodInfo* m) {
     ++g_mtTicks;
     TickLoopModeOnMainThread();
     TickAmmoOnMainThread();
+    TickFlyNoclipOnMainThread();
     SyncBlzFreezeOnMainThread();
     UpdateVisibilityOnMainThread();
     UpdateEliteBoundsOnMainThread();
@@ -2879,6 +2970,59 @@ static void ApplyLoopMode() {
         L("loop: OFF, cq.czl restored");
     }
 }
+
+static void RefreshPlayerBz() {
+    if (G.bz && UnityAlive(G.bz) && !IsBadReadPtr(G.bz, 0x110)) return;
+    G.bz = nullptr;
+    if (G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x210)) {
+        void* p = Rd<void*>(G.waves, OFF_W_BZ);
+        if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110)) G.bz = (Il2CppObject*)p;
+    }
+    if (!G.bz && G.cBz) {
+        auto v = FindAll(G.cBz);
+        for (void* p : v) {
+            if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110)) { G.bz = (Il2CppObject*)p; break; }
+        }
+    }
+    if (G.bz && !S.haveBz) {
+        S.bzGravity = Rd<V3>(G.bz, OFF_BZ_GRAVITY);
+        S.haveBz = true;
+        void* motor = Rd<void*>(G.bz, OFF_BZ_MOTOR);
+        L("player bz -> %p motor=%p grav=(%.1f,%.1f,%.1f)", (void*)G.bz, motor, S.bzGravity.x, S.bzGravity.y, S.bzGravity.z);
+    }
+}
+
+static void ApplyFlyNoclip() {
+    static bool prevFly = false, prevNoclip = false;
+    if (!C.fly && !C.noclip && !prevFly && !prevNoclip) return;
+    RefreshPlayerBz();
+    if (!G.bz || !UnityAlive(G.bz) || IsBadReadPtr(G.bz, 0x110)) return;
+    void* motor = Rd<void*>(G.bz, OFF_BZ_MOTOR);
+    if (!motor || !UnityAlive(motor) || IsBadReadPtr(motor, 0x240)) motor = nullptr;
+
+    if (C.fly) {
+        Wr<V3>(G.bz, OFF_BZ_GRAVITY, V3{ 0.f, 0.f, 0.f });
+        if (motor) Wr<unsigned char>(motor, OFF_MOTOR_SOLVE_GROUND, 0);
+    } else if (prevFly) {
+        if (S.haveBz) Wr<V3>(G.bz, OFF_BZ_GRAVITY, S.bzGravity);
+        if (motor) {
+            Wr<unsigned char>(motor, OFF_MOTOR_SOLVE_GROUND, 1);
+            Wr<float>(motor, OFF_MOTOR_VEL_Y, 0.f);
+        }
+    }
+
+    if (C.noclip) {
+        if (motor) Wr<unsigned char>(motor, OFF_MOTOR_SOLVE_COLL, 0);
+    } else if (prevNoclip) {
+        if (motor) Wr<unsigned char>(motor, OFF_MOTOR_SOLVE_COLL, 1);
+    }
+
+    if (C.fly != prevFly || C.noclip != prevNoclip) {
+        L("fly=%d noclip=%d bz=%p motor=%p", (int)C.fly, (int)C.noclip, (void*)G.bz, motor);
+        prevFly = C.fly;
+        prevNoclip = C.noclip;
+    }
+}
 static int InvokeInt1(const MethodInfo* m, void* self) {
     if (!m) return -999;
     Il2CppObject* r = g_api.runtime_invoke(m, self, nullptr, nullptr);
@@ -3106,6 +3250,111 @@ static void GiveRandomCard() {
     }
 }
 
+static void* FhInst() {
+    static void* cached = nullptr;
+    static DWORD stamp = 0;
+    DWORD t = GetTickCount();
+    if (cached && UnityAlive(cached) && !IsBadReadPtr(cached, 0x168) && t - stamp < 2000) return cached;
+    stamp = t; cached = nullptr;
+    if (!G.cFh) return nullptr;
+    FieldInfo* fb = FindField(G.cFh, "<baxu>k__BackingField");
+    if (fb) {
+        void* v = nullptr;
+        g_api.field_static_get_value(fb, &v);
+        if (v && UnityAlive(v) && !IsBadReadPtr(v, 0x168)) { cached = v; return cached; }
+    }
+    auto v = FindAll(G.cFh);
+    for (void* p : v) {
+        if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x168)) { cached = p; break; }
+    }
+    return cached;
+}
+
+static void* GunPoolItems(int* countOut) {
+    if (countOut) *countOut = 0;
+    void* fh = FhInst();
+    if (!fh) return nullptr;
+    void* lst = Rd<void*>(fh, 0x38); // fh.guns : List<fv>
+    if (!lst || IsBadReadPtr(lst, 0x20)) return nullptr;
+    int sz = Rd<int>(lst, 0x18);
+    void* items = Rd<void*>(lst, 0x10);
+    if (!items || IsBadReadPtr(items, 0x20) || sz <= 0) return nullptr;
+    int cap = (int)g_api.array_length((Il2CppObject*)items);
+    if (sz > cap) sz = cap;
+    if (sz < 0) sz = 0;
+    if (countOut) *countOut = sz;
+    return items;
+}
+
+static void* GunItemAt(int i) {
+    int n = 0; void* items = GunPoolItems(&n);
+    if (!items || i < 0 || i >= n) return nullptr;
+    void* p = Rd<void*>(items, 0x20 + (size_t)i * 8);
+    return (p && !IsBadReadPtr(p, 0x48)) ? p : nullptr;
+}
+
+static std::string GunItemStr(int i, int off) {
+    void* fv = GunItemAt(i);
+    if (!fv) return "";
+    void* str = Rd<void*>(fv, off);
+    if (!str || IsBadReadPtr(str, 0x18)) return "";
+    uint16_t* c = g_api.string_chars((Il2CppString*)str);
+    if (!c) return "";
+    char buf[128];
+    int k = 0;
+    while (c[k] && k < 120) { buf[k] = (char)(c[k] < 128 ? c[k] : '?'); ++k; }
+    buf[k] = 0;
+    return std::string(buf);
+}
+
+static int GunItemClass(int i) {
+    void* fv = GunItemAt(i);
+    return fv ? Rd<int>(fv, 0x28) : -1;
+}
+
+static const wchar_t* GunClassLabel(int cls) {
+    switch (cls) {
+        case 0: return L"手枪";
+        case 1: return L"冲锋枪";
+        case 2: return L"步枪";
+        case 3: return L"霰弹枪";
+        case 4: return L"狙击枪";
+        case 5: return L"轻机枪";
+        case 6: return L"特殊武器";
+        default: return L"其它";
+    }
+}
+
+static bool GiveGunIndex(int i) {
+    void* fh = FhInst();
+    std::string name = GunItemStr(i, 0x20); // fv.displayName
+    if (!fh || name.empty()) {
+        L("gun give: missing fh=%p or empty name idx=%d", fh, i);
+        return false;
+    }
+    if (g_mtTicks > 0) {
+        QueueMtJob(MT_GIVE_GUN, name, fh, 0);
+        L("gun give: queued '%s' (idx=%d)", name.c_str(), i);
+        return true;
+    }
+    Il2CppString* sname = g_api.string_new ? g_api.string_new(name.c_str()) : nullptr;
+    if (!sname) return false;
+    bool ok = false;
+    if (G.mGunGiveDzg) {
+        unsigned char flag = 0;
+        void* argv[2] = { sname, &flag };
+        Il2CppObject* r = InvokeObj(G.mGunGiveDzg, fh, argv, nullptr);
+        if (r) ok = (*(unsigned char*)((char*)r + 0x10) != 0);
+    }
+    if (!ok && G.mGunGiveDza) {
+        void* argv[1] = { sname };
+        Il2CppObject* r = InvokeObj(G.mGunGiveDza, fh, argv, nullptr);
+        if (r) ok = (*(unsigned char*)((char*)r + 0x10) != 0);
+    }
+    L("gun give [direct]: '%s' -> ok=%d", name.c_str(), ok ? 1 : 0);
+    return ok;
+}
+
 static void FireActions() {
     if (C.wantPerks) { L("action: pick draft cards -> %d", PickDraftCards(3)); C.wantPerks = false; }
     if (C.wantAllCards) {
@@ -3147,6 +3396,22 @@ static void FireActions() {
     if (C.wantRefill && G.mRefillAmmo) { InvokeVoid(G.mRefillAmmo, nullptr, nullptr); L("action: RefillAmmo()"); C.wantRefill = false; }
     if (C.wantRevive && G.mReviveAll) { InvokeVoid(G.mReviveAll, nullptr, nullptr); L("action: ReviveAll()"); C.wantRevive = false; }
     if (C.wantPower && G.mTurnPowerOn) { InvokeVoid(G.mTurnPowerOn, nullptr, nullptr); L("action: TurnPowerOn()"); C.wantPower = false; }
+    if (C.wantDoors) {
+        C.wantDoors = false;
+        if (G.mTurnPowerOn) InvokeVoid(G.mTurnPowerOn, nullptr, nullptr);
+        int queued = 0;
+        if (G.cGate) {
+            auto gates = FindAll(G.cGate);
+            for (void* gate : gates) {
+                if (!gate || !UnityAlive(gate) || IsBadReadPtr(gate, 0x110)) continue;
+                if (Rd<unsigned char>(gate, 0xE8) != 0) continue;
+                if (g_mtTicks > 0) { QueueMtJob(MT_OPEN_DOORS, "", gate, 0); ++queued; }
+                else if (G.mGateOpen) { InvokeVoid(G.mGateOpen, gate, nullptr); ++queued; }
+            }
+        }
+        if (G.mOpenAllDoors) InvokeVoid(G.mOpenAllDoors, nullptr, nullptr);
+        L("action: OpenAllDoors queued=%d", queued);
+    }
     if (C.killAll) {
         KillAllViaVnu();
         C.killAll = false;
@@ -4173,7 +4438,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Btn(L"立刻拿取当前候选牌", &C.wantPerks);
         Sec(L"行动");
         Btn(L"复活 / 通电", &C.wantRevive);
-        Btn(L"全部门打开", &C.wantPower);
+        Btn(L"全部门打开", &C.wantDoors);
     } else if (g_tab == 7) {
         Sec(L"卡牌库");
         int total = 0; PoolItems(&total);
@@ -4248,6 +4513,55 @@ static void DrawMenu(Graphics& g, int w, int h) {
             }
         }
     } else if (g_tab == 8) {
+        Sec(L"枪械库");
+        int gtotal = 0; GunPoolItems(&gtotal);
+        const int gper = 9;
+        int gpages = (gtotal + gper - 1) / gper; if (gpages < 1) gpages = 1;
+        if (g_gunPage >= gpages) g_gunPage = 0;
+        for (int i = 0; i < gper; ++i) {
+            int idx = g_gunPage * gper + i;
+            if (idx >= gtotal) break;
+            std::string gname = GunItemStr(idx, 0x20);
+            if (gname.empty()) gname = "(unnamed)";
+            wchar_t lb[180];
+            swprintf(lb, 180, L"%2d. %ls", idx + 1, Widen(gname.c_str()).c_str());
+            Btn(lb, &g_gunFire[i]);
+            if (g_gunFire[i]) { g_gunFire[i] = false; g_gunSel = idx; GiveGunIndex(idx); }
+        }
+        { wchar_t pg[64];
+          swprintf(pg, 64, L"第 %d / %d 页  (共 %d 把)", g_gunPage + 1, gpages, gtotal);
+          Text(g, pg, RectF(cx, cy + 2, colW, 24.f), DimC(), g_fontS);
+          cy += 28.f; }
+        Btn(L"上一页", &g_gunPrev);
+        if (g_gunPrev) { g_gunPrev = false; g_gunPage = (g_gunPage + gpages - 1) % gpages; }
+        Btn(L"下一页", &g_gunNext);
+        if (g_gunNext) { g_gunNext = false; g_gunPage = (g_gunPage + 1) % gpages; }
+
+        float rx = cx + 522.f;
+        float rw = (x + mw - 24.f) - rx;
+        if (rw > 120.f && gtotal > 0) {
+            if (g_gunSel >= gtotal) g_gunSel = 0;
+            if (g_gunSel < 0) g_gunSel = 0;
+            float ry = sy + 18.f;
+            FillRound(g, RectF(rx, ry, rw, 390.f), 10, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1, 389.f), 10, Color(140, 148, 128, 255), 1.2f);
+            Text(g, L"枪械详情", RectF(rx + 16, ry + 14, rw - 32, 24), SecC(), g_fontSB);
+            FillRound(g, RectF(rx + 16, ry + 44, rw - 32, 1), 0.5f, Color(75, 255, 255, 255));
+            std::string gname = GunItemStr(g_gunSel, 0x20);
+            std::string gfam = GunItemStr(g_gunSel, 0x30);
+            int gcls = GunItemClass(g_gunSel);
+            Text(g, Widen(gname.c_str()).c_str(), RectF(rx + 16, ry + 56, rw - 32, 32), TextC(), g_fontB);
+            Text(g, L"家族 / 系列", RectF(rx + 16, ry + 96, rw - 32, 20), DimC(), g_fontS);
+            Text(g, Widen(gfam.empty() ? "-" : gfam.c_str()).c_str(), RectF(rx + 16, ry + 118, rw - 32, 26), ValueC(), g_fontSB);
+            wchar_t info[128];
+            swprintf(info, 128, L"类型    %ls (%d)", GunClassLabel(gcls), gcls);
+            Text(g, info, RectF(rx + 16, ry + 158, rw - 32, 26), DimC(), g_font);
+            swprintf(info, 128, L"索引    #%d / %d", g_gunSel + 1, gtotal);
+            Text(g, info, RectF(rx + 16, ry + 190, rw - 32, 24), DimC(), g_fontS);
+            Button(g, rx + 16, ry + 240, rw - 32, L"拿取这把枪", &g_gunTake);
+            if (g_gunTake) { g_gunTake = false; GiveGunIndex(g_gunSel); }
+        }
+    } else if (g_tab == 9) {
         Sec(L"配置管理");
         Btn(L"初始化配置", &g_cfgInit);
         if (g_cfgInit) {
@@ -4277,7 +4591,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
              RectF(cx + 16.f, cy + 40.f, colW - 32.f, 24.f), exists ? ValueC() : DimC(), g_font);
         Text(g, g_cfgStatus.c_str(), RectF(cx + 16.f, cy + 68.f, colW - 32.f, 24.f), TextC(), g_fontS);
         Text(g, Widen(cpath).c_str(), RectF(cx + 16.f, cy + 94.f, colW - 32.f, 24.f), DimC(), g_fontS);
-    } else if (g_tab == 9) {
+    } else if (g_tab == 10) {
         Sec(L"循环模式");
         Tog(L"循环模式 (第25回合后跳回第1回合)", &C.loopMode);
         cy += 12.f;
@@ -4294,6 +4608,13 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Text(g, lbuf, RectF(cx + 16.f, cy + 68.f, colW - 32.f, 24.f), TextC(), g_fontS);
         Text(g, L"打完第 25 回合自动跳回第 1 回合，继承刷怪逻辑与当前配装。",
              RectF(cx + 16.f, cy + 94.f, colW - 32.f, 24.f), DimC(), g_fontS);
+        cy += 144.f;
+        Sec(L"飞天与穿墙");
+        Tog(L"飞天 (PgUp 上飞 / PgDn 下飞)", &C.fly);
+        Tog(L"穿墙 (无视墙壁碰撞)", &C.noclip);
+        SldR(L"飞天速度", &C.flySpeed, 2.f, 40.f, L"%.0f", 12.f);
+        Sec(L"隐私保护");
+        Tog(L"防录屏模式 (录像隐藏ESP/自瞄/子追)", &C.antiCapture);
     }
     if (!g_tooltipText.empty()) {
         float tw = 310.f, th = 78.f;
@@ -4316,6 +4637,29 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if (m == WM_ERASEBKGND) return 1;
     return DefWindowProcW(h, m, wp, lp);
+}
+
+static BOOL SetDisplayAffinitySafe(HWND hwnd, DWORD aff) {
+    typedef BOOL (WINAPI* FnSetWDA)(HWND, DWORD);
+    static FnSetWDA fn = nullptr;
+    static bool resolved = false;
+    if (!resolved) {
+        resolved = true;
+        HMODULE u32 = GetModuleHandleA("user32.dll");
+        if (u32) fn = (FnSetWDA)GetProcAddress(u32, "SetWindowDisplayAffinity");
+    }
+    return fn ? fn(hwnd, aff) : FALSE;
+}
+
+static void ApplyAntiCapture() {
+    static bool applied = false;
+    if (!g_ov) return;
+    if (C.antiCapture != applied) {
+        DWORD aff = C.antiCapture ? 0x00000011u : 0x00000000u; // WDA_EXCLUDEFROMCAPTURE / WDA_NONE
+        BOOL ok = SetDisplayAffinitySafe(g_ov, aff);
+        if (ok) applied = C.antiCapture;
+        L("antiCapture=%d ok=%d err=%lu", (int)C.antiCapture, ok ? 1 : 0, ok ? 0UL : GetLastError());
+    }
 }
 
 static void RenderFrame() {
@@ -4485,6 +4829,14 @@ static void SaveAndRestore() {
         }
     }
     if (G.bvv && UnityAlive(G.bvv)) Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, 0);
+    if (G.bz && UnityAlive(G.bz) && !IsBadReadPtr(G.bz, 0x110)) {
+        if (S.haveBz) Wr<V3>(G.bz, OFF_BZ_GRAVITY, S.bzGravity);
+        void* motor = Rd<void*>(G.bz, OFF_BZ_MOTOR);
+        if (motor && UnityAlive(motor) && !IsBadReadPtr(motor, 0x240)) {
+            Wr<unsigned char>(motor, OFF_MOTOR_SOLVE_COLL, 1);
+            Wr<unsigned char>(motor, OFF_MOTOR_SOLVE_GROUND, 1);
+        }
+    }
     RestoreScoreState(true, false);
     L("restore: all saved values written back");
 }
@@ -4740,8 +5092,9 @@ static DWORD WINAPI Worker(LPVOID) {
             if (!G.waves || !UnityAlive(G.waves)) { G.waves = nullptr; auto v = FindAll(G.cWaves); if (!v.empty() && UnityAlive(v[0])) { G.waves = (Il2CppObject*)v[0]; L("waves instance %p", G.waves); } }
             ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyWeaponTune();
             ApplyElementChance(); ApplyBuffDrop(); ApplySelfPointsMul(); ApplyBulletTrackHook();
-            ApplyScoreBoost(); ApplyWaves(); ApplyLoopMode(); FireActions();
+            ApplyScoreBoost(); ApplyWaves(); ApplyLoopMode(); ApplyFlyNoclip(); FireActions();
         }
+        ApplyAntiCapture();
         RECT cr{}; GetClientRect(g_game, &cr);
         // game-side IL2CPP calls (field writes) + freeze state transitions at ~4 Hz
         static bool lastFreezeCfg = false;
@@ -4826,7 +5179,7 @@ static DWORD WINAPI Worker(LPVOID) {
     Sleep(40);
     if (g_cavePage) { VirtualFree(g_cavePage, 0, MEM_RELEASE); g_cavePage = nullptr; }
     SaveAndRestore();
-    if (g_ov) { DestroyWindow(g_ov); g_ov = nullptr; }
+    if (g_ov) { SetDisplayAffinitySafe(g_ov, 0); DestroyWindow(g_ov); g_ov = nullptr; }
     DestroySurface();
     if (g_font) { delete g_font; g_font = nullptr; }
     if (g_fontB) { delete g_fontB; g_fontB = nullptr; }
