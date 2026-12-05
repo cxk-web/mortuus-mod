@@ -124,7 +124,15 @@ struct Game {
     Il2CppClass* cCq = nullptr;         // cq: demo round limit / end-of-demo controller
     Il2CppClass* cBz = nullptr;         // bz: player character motor controller
     Il2CppClass* cGate = nullptr;       // Brutalist.Dungeon.DungeonGate
-    Il2CppClass* cFh = nullptr;         // fh: player gun inventory / equip manager
+    Il2CppClass* cFh = nullptr;         // xl: player gun inventory / equip manager
+    Il2CppClass* cZk = nullptr;         // zk: custom/modded gun builder & bllx map
+    Il2CppClass* cYt = nullptr;         // yt: custom/modded gun local catalog (All/kdn)
+    Il2CppClass* cModSync = nullptr;    // Brutalist.Modding.ModdedSync (bfha)
+    FieldInfo*   fZkMap = nullptr;      // zk.bllx : Dictionary<xx, string>
+    FieldInfo*   fModSyncGuns = nullptr;// ModdedSync.bfha : List<CustomGun>
+    const MethodInfo* mZkMount = nullptr; // zk.kij(xl, CustomGun, bool) -> xx
+    const MethodInfo* mYtAll = nullptr;   // yt.All() -> List<CustomGun>
+    const MethodInfo* mYtGet = nullptr;   // yt.kdn(string id) -> CustomGun
     Il2CppClass* cCamRig = nullptr;     // ProceduralGuns cbf: camera recoil rig
     Il2CppClass* cPhysics = nullptr;    // UnityEngine.Physics
     Il2CppClass* cCollider = nullptr;   // UnityEngine.Collider
@@ -164,6 +172,7 @@ struct Game {
     int scrW = 0, scrH = 0;
     int shotThroughMask = 0;
     const MethodInfo* mFindAllByType = nullptr;
+    const MethodInfo* mObjGetName = nullptr;     // UnityEngine.Object.get_name()
     const MethodInfo* mCamMain = nullptr;
     const MethodInfo* mW2S = nullptr;
     const MethodInfo* mCamW2C = nullptr;
@@ -357,6 +366,8 @@ struct Config {
     float jumpRound = 1.f;
     // Player
     bool god = false;
+    bool customMaxHpOn = false;
+    float customMaxHp = 100.f;
     float dmgMul = 1.f, pointsMul = 1.f, selfPointsMul = 1.f;
     bool wantPerks = false, wantRefill = false, wantRevive = false, wantPower = false, wantDoors = false;
     bool autoPickCards = false;  // take every draft offer as soon as it appears
@@ -495,6 +506,8 @@ static const CfgField kCfgFields[] = {
     { "regenDelay",       CF_FLOAT, &C.regenDelay,       0.f, 20.f },
     { "jumpRound",        CF_FLOAT, &C.jumpRound,        1.f, 200.f },
     { "god",              CF_BOOL,  &C.god,              0.f, 1.f },
+    { "customMaxHpOn",    CF_BOOL,  &C.customMaxHpOn,    0.f, 1.f },
+    { "customMaxHp",      CF_FLOAT, &C.customMaxHp,      10.f, 999999.f },
     { "dmgMul",           CF_FLOAT, &C.dmgMul,           0.1f, 50.f },
     { "pointsMul",        CF_FLOAT, &C.pointsMul,        0.1f, 100.f },
     { "selfPointsMul",    CF_FLOAT, &C.selfPointsMul,    0.1f, 100.f },
@@ -665,6 +678,13 @@ static bool g_bindRefillKey = false;
 static int g_colorPickIdx = -1;
 static float g_colorHue = 0.f, g_colorSat = 1.f, g_colorVal = 1.f;
 static int g_colorDragMode = 0; // 0=none, 1=SV square, 2=Hue bar
+static float g_menuX = -1.f, g_menuY = -1.f;
+static bool g_menuDragging = false;
+static float g_menuDragOffX = 0.f, g_menuDragOffY = 0.f;
+static int g_mainCat = 0;
+static int g_catSub[5] = { 0, 0, 0, 0, 0 };
+static int g_gunCat = 0;       // 0=Vanilla, 1=Modded
+static bool g_gunCatBtn[2] = {};
 static void* FhInst();
 static std::wstring g_tooltipText;
 static float g_tooltipX = 0.f, g_tooltipY = 0.f;
@@ -682,6 +702,8 @@ struct Saved {
     unsigned char wRegen = 1; float wRegenDelay = 4.f, wRegenPerSec = 30.f;
     float wWalk = 1.7f, wRun = 3.9f, wSprint = 5.4f;
     bool haveBmt = false; unsigned char bmtV = 0, bmtW = 0, bmtX = 0;
+    bool haveBaseMaxHp = false;
+    float baseMaxHp = 100.f;
     bool haveBnbElem = false; unsigned char bnbElem[6]{};
     bool haveBz = false; V3 bzGravity{ 0.f, -30.f, 0.f };
 };
@@ -865,6 +887,26 @@ static bool ResolveAll(bool firstTime) {
         G.mGunGiveDza = FindMethod(G.cFh, "jjx", 1);
         G.mGunGiveDzv = FindMethod(G.cFh, "Equip", 2);
     }
+    G.cZk = FindClass("", "zk");
+    if (G.cZk) {
+        G.fZkMap = FindField(G.cZk, "bllx");
+        G.mZkMount = FindMethod(G.cZk, "kij", 3);
+    }
+    G.cYt = FindClass("", "yt");
+    if (G.cYt) {
+        G.mYtAll = FindMethod(G.cYt, "All", 0);
+        G.mYtGet = FindMethod(G.cYt, "kdn", 1);
+    }
+    G.cModSync = FindClass("Brutalist.Modding", "ModdedSync");
+    if (G.cModSync) {
+        G.fModSyncGuns = FindField(G.cModSync, "bfha");
+    }
+    if (firstTime) {
+        L("resolve mod guns: zk=%p(bllx=%p,kij=%p) yt=%p(All=%p,kdn=%p) modSync=%p(bfha=%p)",
+          (void*)G.cZk, (void*)G.fZkMap, (void*)G.mZkMount,
+          (void*)G.cYt, (void*)G.mYtAll, (void*)G.mYtGet,
+          (void*)G.cModSync, (void*)G.fModSyncGuns);
+    }
     if (G.cBjw) G.mBrzReapply = FindMethod(G.cBjw, "sta", 0);
     G.cPhysics = FindClass("UnityEngine", "Physics");
     G.cCollider = FindClass("UnityEngine", "Collider");
@@ -958,6 +1000,7 @@ static bool ResolveAll(bool firstTime) {
           (void*)G.cDowned, (void*)G.fDownedInst, (void*)G.mDownedState, (void*)G.mDownedSet,
           (void*)G.cBvv, (void*)G.mBvvReviveGrace, (void*)G.mBvvRevive, (void*)G.mBvvHeal);
     }
+    if (G.cObj) G.mObjGetName = FindMethod(G.cObj, "get_name", 0);
     G.cScreen = FindClass("UnityEngine", "Screen");
     if (G.cScreen) {
         const MethodInfo* mw = FindMethod(G.cScreen, "get_width", 0);
@@ -1188,7 +1231,36 @@ static void __cdecl HookCdvYni(void* self, void* info, const MethodInfo* mi) {
 static void ApplyGod() {
     if (!G.cBvv) return;
     RefreshPlayerBvv();
-    if (G.bvv) Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, C.god ? 1 : 0);
+    if (G.bvv) {
+        Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, C.god ? 1 : 0);
+        // Custom Max Health (coexists cleanly with God Mode — never disables invulnerability!)
+        static bool s_prevCustomHp = false;
+        if (C.customMaxHpOn) {
+            float curMax = Rd<float>(G.bvv, OFF_BVV_MAXHP);
+            float curHp  = Rd<float>(G.bvv, OFF_BVV_HP);
+            if (!S.haveBaseMaxHp && curMax > 1.f && curMax < 50000.f) {
+                S.baseMaxHp = curMax;
+                S.haveBaseMaxHp = true;
+            }
+            float want = std::max(10.f, std::min(999999.f, C.customMaxHp));
+            if (fabsf(curMax - want) > 0.01f) {
+                Wr<float>(G.bvv, OFF_BVV_MAXHP, want);
+                if (C.god || !s_prevCustomHp || want > curMax) {
+                    Wr<float>(G.bvv, OFF_BVV_HP, want);
+                } else if (curHp > want) {
+                    Wr<float>(G.bvv, OFF_BVV_HP, want);
+                }
+            }
+            s_prevCustomHp = true;
+        } else if (s_prevCustomHp) {
+            s_prevCustomHp = false;
+            if (S.haveBaseMaxHp && S.baseMaxHp > 1.f) {
+                Wr<float>(G.bvv, OFF_BVV_MAXHP, S.baseMaxHp);
+                float curHp = Rd<float>(G.bvv, OFF_BVV_HP);
+                if (C.god || curHp > S.baseMaxHp) Wr<float>(G.bvv, OFF_BVV_HP, S.baseMaxHp);
+            }
+        }
+    }
     bool needHook = C.god || (fabsf(C.enemyDmgMul - 1.f) > 0.001f);
     if (needHook) {
         if (!g_yniHooked && !g_godPatched) {
@@ -1848,8 +1920,37 @@ static bool g_waveSaved = false;
 static bool g_freezeWasOn = false;
 
 // ---- Main-thread action queue (executed inside hooked Update, zero FindAll/type calls!) ----
-enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_PICK_DRAFT, MT_GIVE_EXTRA_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN, MT_REVIVE, MT_POWER_ON, MT_REFILL_AMMO };
+enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_PICK_DRAFT, MT_GIVE_EXTRA_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN, MT_GIVE_MOD_GUN, MT_REVIVE, MT_POWER_ON, MT_REFILL_AMMO };
 static void* volatile g_liveFh = nullptr;
+
+struct GunEntry {
+    bool isMod = false;
+    int xlIndex = -1;       // index in xl.guns if mounted
+    std::string id;         // CustomGun.id for modded guns
+    std::string name;       // displayName / CustomGun.name
+    std::string family;     // vanilla family or "Mod"
+    int gunClass = -1;
+    int rpm = 0;
+    int magSize = 0;
+    float dmg = 0.f;
+};
+struct GunSnapshot {
+    std::vector<GunEntry> vanilla;
+    std::vector<GunEntry> modded;
+    bool inMatch = false;
+};
+static GunSnapshot g_gunSnap;
+static CRITICAL_SECTION g_gunCs;
+static bool g_gunCsInit = false;
+static volatile LONG g_gunSnapDirty = 1;
+
+static bool CopyGunSnapshot(GunSnapshot* out) {
+    if (!out || !g_gunCsInit) return false;
+    EnterCriticalSection(&g_gunCs);
+    *out = g_gunSnap;
+    LeaveCriticalSection(&g_gunCs);
+    return true;
+}
 static volatile LONG g_loopCycles = 0;
 static void* g_loopWavesPtr = nullptr;
 static int g_loopLastAppliedRound = -1;
@@ -2137,6 +2238,122 @@ static bool CopyCardSnapshot(CardSnapshot* out) {
     *out = g_cardSnap;
     LeaveCriticalSection(&g_cardCs);
     return true;
+}
+
+static void RefreshGunSnapshotOnMainThread() {
+    if (!g_running || !g_gunCsInit) return;
+    static DWORD lastMs = 0;
+    DWORD now = GetTickCount();
+    bool dirty = (InterlockedExchange(&g_gunSnapDirty, 0) != 0);
+    if (!dirty && now - lastMs < 1500) return;
+    lastMs = now;
+
+    GunSnapshot snap;
+    void* fh = g_liveFh;
+    if ((!fh || !UnityAlive(fh)) && G.mFhDya) {
+        Il2CppObject* e = nullptr;
+        Il2CppObject* r = InvokeObj(G.mFhDya, nullptr, nullptr, &e);
+        if (!e && r && UnityAlive(r)) { fh = r; g_liveFh = r; }
+    }
+    snap.inMatch = (fh && UnityAlive(fh) && !IsBadReadPtr(fh, 0x60));
+
+    void* bllx = nullptr;
+    const MethodInfo* mHasKey = nullptr;
+    if (G.fZkMap) {
+        g_api.field_static_get_value(G.fZkMap, &bllx);
+        if (bllx && !IsBadReadPtr(bllx, 0x20)) {
+            Il2CppClass* dk = g_api.object_get_class((Il2CppObject*)bllx);
+            if (dk) mHasKey = FindMethod(dk, "ContainsKey", 1);
+        }
+    }
+
+    std::set<std::string> seenModIds;
+    if (snap.inMatch) {
+        void* lst = Rd<void*>(fh, 0x38); // xl.guns : List<xx>
+        if (lst && !IsBadReadPtr(lst, 0x20)) {
+            void* items = Rd<void*>(lst, 0x10);
+            int sz = Rd<int>(lst, 0x18);
+            if (items && !IsBadReadPtr(items, 0x20) && sz > 0) {
+                int cap = (int)g_api.array_length((Il2CppObject*)items);
+                if (sz > cap) sz = cap;
+                for (int i = 0; i < sz; ++i) {
+                    void* xx = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                    if (!xx || IsBadReadPtr(xx, 0x40)) continue;
+                    GunEntry ge;
+                    ge.xlIndex = i;
+                    ge.name = ReadIl2CppAscii(Rd<void*>(xx, 0x20), 96);
+                    if (ge.name.empty()) ge.name = "(unnamed)";
+                    ge.gunClass = Rd<int>(xx, 0x28);
+                    ge.family = ReadIl2CppAscii(Rd<void*>(xx, 0x30), 64);
+                    bool isMod = false;
+                    if (bllx && mHasKey) {
+                        void* av[1] = { xx }; Il2CppObject* e = nullptr;
+                        Il2CppObject* r = InvokeObj(mHasKey, bllx, av, &e);
+                        if (!e && r) isMod = (*(unsigned char*)((char*)r + 0x10) != 0);
+                    }
+                    ge.isMod = isMod;
+                    if (isMod) snap.modded.push_back(std::move(ge));
+                    else       snap.vanilla.push_back(std::move(ge));
+                }
+            }
+        }
+    }
+
+    auto collectCustomList = [&](void* lst) {
+        if (!lst || IsBadReadPtr(lst, 0x20)) return;
+        void* items = Rd<void*>(lst, 0x10);
+        int sz = Rd<int>(lst, 0x18);
+        if (!items || IsBadReadPtr(items, 0x20) || sz <= 0) return;
+        int cap = (int)g_api.array_length((Il2CppObject*)items);
+        if (sz > cap) sz = cap;
+        for (int i = 0; i < sz; ++i) {
+            void* cg = Rd<void*>(items, 0x20 + (size_t)i * 8);
+            if (!cg || IsBadReadPtr(cg, 0xF0)) continue;
+            std::string id = ReadIl2CppAscii(Rd<void*>(cg, 0x18), 80);
+            std::string nm = ReadIl2CppAscii(Rd<void*>(cg, 0x20), 96);
+            if (nm.empty()) nm = id.empty() ? "(mod gun)" : id;
+            if (!id.empty() && seenModIds.count(id)) continue;
+            bool merged = false;
+            for (auto& existing : snap.modded) {
+                if (existing.name == nm || (!id.empty() && existing.id == id)) {
+                    existing.id = id;
+                    existing.rpm = Rd<int>(cg, 0xD8);
+                    existing.magSize = Rd<int>(cg, 0xDC);
+                    existing.dmg = Rd<float>(cg, 0xE4);
+                    merged = true;
+                    break;
+                }
+            }
+            if (!id.empty()) seenModIds.insert(id);
+            if (merged) continue;
+            GunEntry ge;
+            ge.isMod = true;
+            ge.xlIndex = -1;
+            ge.id = id;
+            ge.name = nm;
+            ge.family = "Mod";
+            ge.gunClass = Rd<int>(cg, 0xD0);
+            ge.rpm = Rd<int>(cg, 0xD8);
+            ge.magSize = Rd<int>(cg, 0xDC);
+            ge.dmg = Rd<float>(cg, 0xE4);
+            snap.modded.push_back(std::move(ge));
+        }
+    };
+
+    if (G.mYtAll) {
+        Il2CppObject* e = nullptr;
+        Il2CppObject* r = InvokeObj(G.mYtAll, nullptr, nullptr, &e);
+        if (!e && r) collectCustomList(r);
+    }
+    if (G.fModSyncGuns) {
+        void* msLst = nullptr;
+        g_api.field_static_get_value(G.fModSyncGuns, &msLst);
+        if (msLst) collectCustomList(msLst);
+    }
+
+    EnterCriticalSection(&g_gunCs);
+    g_gunSnap = std::move(snap);
+    LeaveCriticalSection(&g_gunCs);
 }
 
 static void SyncBlzFreezeOnMainThread() {
@@ -2440,8 +2657,27 @@ static void RunMtQueueOneTick() {
             if (job.ptr && UnityAlive(job.ptr) && !IsBadReadPtr(job.ptr, 0x168)) {
                 bool ok = false;
                 Il2CppObject* exc = nullptr;
-                if (!job.str.empty() && g_api.string_new) {
-                    Il2CppString* sname = g_api.string_new(job.str.c_str());
+                std::string keyName = job.str;
+                if (job.ival >= 0 && G.mObjGetName) {
+                    void* lst = Rd<void*>(job.ptr, 0x38);
+                    if (lst && !IsBadReadPtr(lst, 0x20)) {
+                        void* items = Rd<void*>(lst, 0x10);
+                        int sz = Rd<int>(lst, 0x18);
+                        if (items && job.ival < sz) {
+                            void* xx = Rd<void*>(items, 0x20 + (size_t)job.ival * 8);
+                            if (xx && UnityAlive(xx)) {
+                                Il2CppObject* eN = nullptr;
+                                Il2CppObject* rN = InvokeObj(G.mObjGetName, xx, nullptr, &eN);
+                                if (!eN && rN) {
+                                    std::string on = ReadIl2CppAscii(rN, 96);
+                                    if (!on.empty()) keyName = on;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!keyName.empty() && g_api.string_new) {
+                    Il2CppString* sname = g_api.string_new(keyName.c_str());
                     if (sname) {
                         if (G.mGunGiveDzg) {
                             unsigned char flag = 0;
@@ -2465,7 +2701,111 @@ static void RunMtQueueOneTick() {
                     InvokeObj(G.mGunGiveDzv, job.ptr, argv, &exc);
                     ok = (exc == nullptr);
                 }
-                L("gun give [MT]: '%s' idx=%d -> ok=%d exc=%p", job.str.c_str(), job.ival, ok ? 1 : 0, (void*)exc);
+                L("gun give [MT]: '%s' key='%s' idx=%d -> ok=%d exc=%p", job.str.c_str(), keyName.c_str(), job.ival, ok ? 1 : 0, (void*)exc);
+            }
+        } else if (job.kind == MT_GIVE_MOD_GUN) {
+            void* fh = (job.ptr && UnityAlive(job.ptr)) ? job.ptr : g_liveFh;
+            if (fh && UnityAlive(fh) && !IsBadReadPtr(fh, 0x168)) {
+                Il2CppObject *excMount = nullptr, *excEquip = nullptr;
+                void* mountedXx = nullptr;
+                std::string dispName, objName;
+                if (job.ival >= 0) {
+                    void* lst = Rd<void*>(fh, 0x38);
+                    if (lst && !IsBadReadPtr(lst, 0x20)) {
+                        void* items = Rd<void*>(lst, 0x10);
+                        int sz = Rd<int>(lst, 0x18);
+                        if (items && job.ival < sz) {
+                            mountedXx = Rd<void*>(items, 0x20 + (size_t)job.ival * 8);
+                            if (mountedXx && !IsBadReadPtr(mountedXx, 0x40)) {
+                                dispName = ReadIl2CppAscii(Rd<void*>(mountedXx, 0x20), 96);
+                            }
+                        }
+                    }
+                }
+                if (!mountedXx && !job.str.empty() && G.mZkMount) {
+                    void* cgObj = nullptr;
+                    if (G.mYtGet && g_api.string_new) {
+                        Il2CppString* sid = g_api.string_new(job.str.c_str());
+                        if (sid) {
+                            void* av[1] = { sid }; Il2CppObject* e1 = nullptr;
+                            Il2CppObject* r1 = InvokeObj(G.mYtGet, nullptr, av, &e1);
+                            if (!e1 && r1) cgObj = r1;
+                        }
+                    }
+                    auto findInList = [&](void* lst) {
+                        if (cgObj || !lst || IsBadReadPtr(lst, 0x20)) return;
+                        void* items = Rd<void*>(lst, 0x10);
+                        int sz = Rd<int>(lst, 0x18);
+                        if (!items || IsBadReadPtr(items, 0x20) || sz <= 0) return;
+                        int cap = (int)g_api.array_length((Il2CppObject*)items);
+                        if (sz > cap) sz = cap;
+                        for (int i = 0; i < sz; ++i) {
+                            void* cg = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                            if (!cg || IsBadReadPtr(cg, 0x30)) continue;
+                            if (ReadIl2CppAscii(Rd<void*>(cg, 0x18), 80) == job.str) { cgObj = cg; return; }
+                        }
+                    };
+                    if (!cgObj && G.mYtAll) {
+                        Il2CppObject* e2 = nullptr;
+                        Il2CppObject* r2 = InvokeObj(G.mYtAll, nullptr, nullptr, &e2);
+                        if (!e2 && r2) findInList(r2);
+                    }
+                    if (!cgObj && G.fModSyncGuns) {
+                        void* ms = nullptr; g_api.field_static_get_value(G.fModSyncGuns, &ms);
+                        if (ms) findInList(ms);
+                    }
+                    if (cgObj) {
+                        unsigned char replaceFlag = 0;
+                        void* av[3] = { fh, cgObj, &replaceFlag };
+                        Il2CppObject* xxObj = InvokeObj(G.mZkMount, nullptr, av, &excMount);
+                        if (!excMount && xxObj && !IsBadReadPtr(xxObj, 0x40)) {
+                            mountedXx = xxObj;
+                            dispName = ReadIl2CppAscii(Rd<void*>(xxObj, 0x20), 96);
+                        }
+                    }
+                }
+                if (mountedXx && UnityAlive(mountedXx) && G.mObjGetName) {
+                    Il2CppObject* eN = nullptr;
+                    Il2CppObject* rN = InvokeObj(G.mObjGetName, mountedXx, nullptr, &eN);
+                    if (!eN && rN) objName = ReadIl2CppAscii(rN, 96);
+                }
+                std::string keyName = !objName.empty() ? objName : dispName;
+                bool ok = false;
+                if (!keyName.empty() && g_api.string_new) {
+                    Il2CppString* sn = g_api.string_new(keyName.c_str());
+                    if (sn && G.mGunGiveDzg) {
+                        unsigned char flag = 0;
+                        void* av[2] = { sn, &flag };
+                        Il2CppObject* r = InvokeObj(G.mGunGiveDzg, fh, av, &excEquip);
+                        if (!excEquip && r) ok = (*(unsigned char*)((char*)r + 0x10) != 0);
+                    }
+                    if (!ok && sn && G.mGunGiveDza) {
+                        excEquip = nullptr;
+                        void* av[1] = { sn };
+                        Il2CppObject* r = InvokeObj(G.mGunGiveDza, fh, av, &excEquip);
+                        if (!excEquip && r) ok = (*(unsigned char*)((char*)r + 0x10) != 0);
+                    }
+                }
+                if (!ok && mountedXx && G.mGunGiveDzv) {
+                    void* lst = Rd<void*>(fh, 0x38);
+                    if (lst && !IsBadReadPtr(lst, 0x20)) {
+                        void* items = Rd<void*>(lst, 0x10);
+                        int sz = Rd<int>(lst, 0x18);
+                        for (int i = 0; i < sz && items; ++i) {
+                            if (Rd<void*>(items, 0x20 + (size_t)i * 8) == mountedXx) {
+                                int idx = i; unsigned char flag = 0;
+                                void* av[2] = { &idx, &flag };
+                                excEquip = nullptr;
+                                InvokeObj(G.mGunGiveDzv, fh, av, &excEquip);
+                                ok = (excEquip == nullptr);
+                                break;
+                            }
+                        }
+                    }
+                }
+                InterlockedExchange(&g_gunSnapDirty, 1);
+                L("mod gun give [MT]: id='%s' disp='%s' key='%s' xx=%p ok=%d exc=(%p,%p)",
+                  job.str.c_str(), dispName.c_str(), keyName.c_str(), mountedXx, ok ? 1 : 0, (void*)excMount, (void*)excEquip);
             }
         } else if (job.kind == MT_REVIVE) {
             void* bvv = G.bvv;
@@ -2880,11 +3220,13 @@ static void HookMainTick(void* self, const MethodInfo* m) {
     UpdateVisibilityOnMainThread();
     UpdateEliteBoundsOnMainThread();
     RefreshCardSnapshotOnMainThread();
+    RefreshGunSnapshotOnMainThread();
     RunMtQueueOneTick();
     if (g_mtOrigTick) ((void(*)(void*, const MethodInfo*))g_mtOrigTick)(self, m);
 }
 
 static bool InstallMainTickHook() {
+    if (!g_gunCsInit) { InitializeCriticalSection(&g_gunCs); g_gunCsInit = true; }
     if (g_tickSlot) return true;
     Il2CppClass* k = FindClass("Brutalist.Interaction", "Interactor");
     const MethodInfo* upd = k ? FindMethod(k, "Update", 0) : nullptr;
@@ -4120,6 +4462,27 @@ static const wchar_t* GunClassLabel(int cls) {
     }
 }
 
+static bool GiveGunEntry(const GunEntry& ge) {
+    void* fh = FhInst();
+    if (!fh) {
+        L("gun give: missing fh name='%s'", ge.name.c_str());
+        return false;
+    }
+    if (fh && UnityAlive(fh)) g_liveFh = fh;
+    if (g_mtTicks <= 0) {
+        L("gun give: skipped '%s' (MT hook not ready)", ge.name.c_str());
+        return false;
+    }
+    if (ge.isMod) {
+        QueueMtJob(MT_GIVE_MOD_GUN, ge.id, fh, ge.xlIndex);
+        L("mod gun give: queued id='%s' name='%s' idx=%d", ge.id.c_str(), ge.name.c_str(), ge.xlIndex);
+    } else {
+        QueueMtJob(MT_GIVE_GUN, ge.name, fh, ge.xlIndex);
+        L("gun give: queued '%s' (idx=%d)", ge.name.c_str(), ge.xlIndex);
+    }
+    return true;
+}
+
 static bool GiveGunIndex(int i) {
     void* fh = FhInst();
     std::string name = GunItemStr(i, 0x20); // fv.displayName
@@ -4696,7 +5059,23 @@ static void CancelNumericEdit() {
 static void ApplyKeyboard() {
     if (g_editFloatPtr) return; // typing numeric value consumes navigation keys
     if (KeyOnce(VK_F8)) TryStartDraft();   // debug: probe DungeonRoguelike draft triggers
-    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % 11; g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_colorDragMode = 0; CancelNumericEdit(); L("tab -> %d", g_tab); }
+    if (KeyOnce(VK_TAB)) {
+        static const int kOrder[12][3] = {
+            {0,0,0},{0,1,1},{0,2,2},
+            {1,0,3},{1,1,7},{1,2,8},
+            {2,0,4},{2,1,5},
+            {3,0,6},{3,1,10},
+            {4,0,9},{4,1,11}
+        };
+        int cur = 0;
+        for (int i = 0; i < 12; ++i) if (kOrder[i][2] == g_tab) { cur = i; break; }
+        int nxt = (cur + 1) % 12;
+        g_mainCat = kOrder[nxt][0];
+        g_catSub[g_mainCat] = kOrder[nxt][1];
+        g_tab = kOrder[nxt][2];
+        g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_colorDragMode = 0; CancelNumericEdit();
+        L("tab -> cat=%d sub=%d page=%d", g_mainCat, g_catSub[g_mainCat], g_tab);
+    }
     int n = (int)g_rows.size();
     if (n <= 0) { g_sel = 0; return; }
     if (g_sel >= n) g_sel = n - 1;
@@ -4798,7 +5177,7 @@ static void SliderReset(Graphics& g, float x, float y, float w, const wchar_t* l
         *v = resetVal;
     }
 }
-static void NumericInputReset(Graphics& g, float x, float y, float w, const wchar_t* label, float* v, float editLo, float editHi, float resetVal = 1.f) {
+static void NumericInputReset(Graphics& g, float x, float y, float w, const wchar_t* label, float* v, float editLo, float editHi, float resetVal = 1.f, const wchar_t* prefix = L"x") {
     const float bw = 64.f, cardW = w - bw - 8.f;
     float h = 48.f;
     int row = RegisterRow(2, nullptr, v, editLo, std::min(editHi, 100.f));
@@ -4819,11 +5198,11 @@ static void NumericInputReset(Graphics& g, float x, float y, float w, const wcha
     wchar_t disp[64];
     if (editing) {
         std::wstring wb = Widen(g_editBuf);
-        swprintf(disp, 64, L"x%ls_", wb.c_str());
-    } else if (*v >= 100.f) {
-        swprintf(disp, 64, L"x%.0f", *v);
+        swprintf(disp, 64, L"%ls%ls_", prefix, wb.c_str());
+    } else if (*v >= 100.f || prefix[0] == 0) {
+        swprintf(disp, 64, L"%ls%.0f", prefix, *v);
     } else {
-        swprintf(disp, 64, L"x%.2f", *v);
+        swprintf(disp, 64, L"%ls%.2f", prefix, *v);
     }
     Text(g, disp, RectF(ix + 6.f, iy, iw - 12.f, ih), editing ? TextC() : ValueC(), g_fontSB, true);
     if (Clicked(x, y, cardW, h)) {
@@ -4904,7 +5283,7 @@ static void DrawAimAndBtVisuals(Graphics& g, int w, int h, float scale, float vs
 
 static void DrawIsland(Graphics& g, int w, int h) {
     (void)h;
-    if (!C.espIsland) return;
+    if (!C.esp || !C.espIsland) return;
     int liveCnt = 0; { TargGuard tg; liveCnt = (int)g_targets.size(); }
     int remTotal = liveCnt + g_waveRemain;
     wchar_t txt[64];
@@ -4993,7 +5372,7 @@ static void EnsureColorPickerBitmaps(float hue) {
 // rays start right from the bottom center of the Dynamic Island and fan out to targets
 static void DrawRays(Graphics& g, int w, int h, float scale, float vscale) {
     (void)h;
-    if (!C.espRays) return;
+    if (!C.esp || !C.espRays) return;
     float ox = w * 0.5f;
     float oy = C.espIsland ? (14.f + 44.f) : 10.f;
     std::vector<Target> snap; { TargGuard tg; snap = g_targets; }
@@ -5097,6 +5476,8 @@ static void DrawESP(Graphics& g, const RECT& client) {
             g.DrawRectangle(&penBack, box.X, box.Y, box.Width, box.Height);
             g.DrawRectangle(box2DPen, box.X, box.Y, box.Width, box.Height);
         }
+        bool drew3D = false;
+        float b3MinX = 1e9f, b3MaxX = -1e9f, b3MinY = 1e9f, b3MaxY = -1e9f;
         if (C.espBox3D && t.hasBox3D) {
             PointF pts[8];
             bool allOk = true;
@@ -5113,6 +5494,8 @@ static void DrawESP(Graphics& g, const RECT& client) {
                 float px = sc.x * scale, py = sc.y * vscale;
                 if (px < -320.f || px > swMax || py < -320.f || py > shMax) { allOk = false; break; }
                 pts[c] = PointF(px, py);
+                b3MinX = std::min(b3MinX, px); b3MaxX = std::max(b3MaxX, px);
+                b3MinY = std::min(b3MinY, py); b3MaxY = std::max(b3MaxY, py);
             }
             if (allOk) {
                 for (int e = 0; e < 12; ++e) {
@@ -5121,30 +5504,45 @@ static void DrawESP(Graphics& g, const RECT& client) {
                     g.DrawLine(&penBack3D, a, b);
                     g.DrawLine(box3DPen, a, b);
                 }
+                drew3D = true;
             }
         }
+        float mid = drew3D ? ((b3MinX + b3MaxX) * 0.5f) : (box.X + box.Width * 0.5f);
+        float topEdge = drew3D ? b3MinY : box.Y;
+        float botEdge = drew3D ? b3MaxY : (box.Y + box.Height);
+        float refW = drew3D ? std::max(28.f, b3MaxX - b3MinX) : box.Width;
+        float underY = botEdge + 3.f;
         if (C.espHp) {
             float cl = ratio > 1.f ? 1.f : (ratio < 0.f ? 0.f : ratio);
-            g.FillRectangle(&brBg, box.X - 7.f, box.Y, 4.f, box.Height);
-            g.FillRectangle(&brHpBar, box.X - 7.f, box.Y + box.Height * (1.f - cl), 4.f, box.Height * cl);
+            if (C.espBox3D) {
+                // 3D mode: sleek horizontal health bar centered neatly beneath the 3D box (no stray vertical stick)
+                float hw = std::max(32.f, std::min(80.f, refW));
+                float hxBar = mid - hw * 0.5f;
+                float hyBar = underY;
+                g.FillRectangle(&brBg, hxBar - 1.f, hyBar - 1.f, hw + 2.f, 7.f);
+                g.FillRectangle(&brHpBar, hxBar, hyBar, hw * cl, 5.f);
+                underY += 9.f;
+            } else {
+                // 2D / no-box mode: original vertical health bar along left edge
+                g.FillRectangle(&brBg, box.X - 7.f, box.Y, 4.f, box.Height);
+                g.FillRectangle(&brHpBar, box.X - 7.f, box.Y + box.Height * (1.f - cl), 4.f, box.Height * cl);
+            }
         }
         if (C.espHead) {
             g.FillEllipse(&brHead, (REAL)(hx - 3.f), (REAL)(hy - 3.f), (REAL)6, (REAL)6);
         }
-        float mid = box.X + box.Width * 0.5f;
         if (C.espName) {
             const wchar_t* label = EnemyKindLabel(t.kind);
-            DrawLabel(label, mid, box.Y - 23.f, std::max(s_zombieW, box.Width + 12.f), &brNameCol);
+            DrawLabel(label, mid, topEdge - 23.f, std::max(s_zombieW, refW + 12.f), &brNameCol);
         }
-        float underY = box.Y + box.Height + 2.f;
         if (C.espDist) {
             wchar_t dbuf[32]; swprintf(dbuf, 32, L"%.0fm", t.dist);
-            DrawLabel(dbuf, mid, underY, box.Width + 14.f, &brDistCol);
+            DrawLabel(dbuf, mid, underY, refW + 14.f, &brDistCol);
             underY += 20.f;
         }
         if (C.espHpText) {
             wchar_t hbuf[32]; swprintf(hbuf, 32, L"HP %.0f", t.hp);
-            DrawLabel(hbuf, mid, underY, box.Width + 14.f, &brHpTextCol);
+            DrawLabel(hbuf, mid, underY, refW + 14.f, &brHpTextCol);
         }
     }
 }
@@ -5152,14 +5550,28 @@ static void DrawESP(Graphics& g, const RECT& client) {
 static void DrawMenu(Graphics& g, int w, int h) {
     g_rows.clear();
     float mw = std::min(1040.f, (float)w - 60.f);
-    float mh = std::min(920.f, (float)h - 60.f);
-    float x = (w - mw) * 0.5f, y = (h - mh) * 0.5f;
+    float mh = std::min(900.f, (float)h - 60.f);
+    if (g_menuX < 0.f || g_menuY < 0.f) {
+        g_menuX = (w - mw) * 0.5f;
+        g_menuY = (h - mh) * 0.5f;
+    }
+    if (g_menuDragging && g_mdown) {
+        g_menuX = (float)g_mx - g_menuDragOffX;
+        g_menuY = (float)g_my - g_menuDragOffY;
+    } else if (!g_mdown) {
+        g_menuDragging = false;
+    }
+    g_menuX = std::max(8.f, std::min((float)w - mw - 8.f, g_menuX));
+    g_menuY = std::max(8.f, std::min((float)h - mh - 8.f, g_menuY));
+    float x = g_menuX, y = g_menuY;
+
     // shadow & frame
     FillRound(g, RectF(x - 8, y - 8, mw + 16, mh + 16), 18, Color(110, 0, 0, 0));
     FillRound(g, RectF(x, y, mw, mh), 12, Panel(248));
     StrokeRound(g, RectF(x + 0.5f, y + 0.5f, mw - 1, mh - 1), 12, Color(160, 152, 130, 255), 1.5f);
-    // header
-    float hh = 66.f;
+
+    // Draggable top header (entire header is draggable EXCEPT the language pill)
+    float hh = 62.f;
     LinearGradientBrush grad(PointF(x, y), PointF(x + mw, y), Accent(110), Color(20, 139, 108, 255));
     {
         GraphicsPath p; float d = 24;
@@ -5168,12 +5580,12 @@ static void DrawMenu(Graphics& g, int w, int h) {
         g.FillPath(&grad, &p);
     }
     FillRound(g, RectF(x + 1, y + hh - 1, mw - 2, 1), 0.5f, Color(90, 255, 255, 255));
-    Text(g, L"MORTUUS MOD", RectF(x + 24, y + 8, 280, 50), TextC(), g_fontB);
+    Text(g, L"MORTUUS MOD", RectF(x + 22, y + 6, 260, 50), TextC(), g_fontB);
 
-    // Top segmented language pill: [ 简 | 繁 | EN ] (default 简中)
+    // Top segmented language pill: [ 简 | 繁 | EN ] (NOT draggable)
+    float lw = 156.f, lh = 36.f;
+    float lx = x + mw - 420.f, ly = y + (hh - lh) * 0.5f;
     {
-        float lw = 156.f, lh = 36.f;
-        float lx = x + mw - 420.f, ly = y + (hh - lh) * 0.5f;
         FillRound(g, RectF(lx, ly, lw, lh), 11.f, Color(255, 26, 29, 42));
         StrokeRound(g, RectF(lx + 0.5f, ly + 0.5f, lw - 1.f, lh - 1.f), 11.f, Color(115, 165, 170, 215), 1.f);
         static const wchar_t* kLangs[3] = { L"简", L"繁", L"EN" };
@@ -5200,11 +5612,56 @@ static void DrawMenu(Graphics& g, int w, int h) {
         }
     }
 
-    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.3  |  目标 %d", L"v3.3  |  目標 %d", L"v3.3  |  Targets %d"), (int)g_targets.size());
-    Text(g, vbuf, RectF(x + mw - 256, y + 8, 232, 50), TextC(), g_fontSB, false, true);
+    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.4  |  目标 %d", L"v3.4  |  目標 %d", L"v3.4  |  Targets %d"), (int)g_targets.size());
+    Text(g, vbuf, RectF(x + mw - 256, y + 6, 232, 50), TextC(), g_fontSB, false, true);
 
-    // sidebar
-    float sx = x, sy = y + hh, sw = 184.f, sh = mh - hh;
+    // Header drag trigger (exclude language pill rect)
+    {
+        bool clickInLang = (g_clickX >= lx - 2.f && g_clickX <= lx + lw + 2.f && g_clickY >= ly - 2.f && g_clickY <= ly + lh + 2.f);
+        if (!clickInLang && g_clickLatch && g_clickX >= x && g_clickX <= x + mw && g_clickY >= y && g_clickY <= y + hh) {
+            g_clickLatch = false;
+            g_menuDragging = true;
+            g_menuDragOffX = (float)g_clickX - g_menuX;
+            g_menuDragOffY = (float)g_clickY - g_menuY;
+        }
+    }
+
+    // ---- 2-Level Navigation (Left Primary Sidebar + Top Horizontal Sub-Tabs) ----
+    struct SubTabDef { const wchar_t* sc; const wchar_t* tc; const wchar_t* en; int pageId; };
+    struct MainCatDef { const wchar_t* sc; const wchar_t* tc; const wchar_t* en; int subCount; SubTabDef subs[3]; };
+    static const MainCatDef kNav[5] = {
+        { L"透视战斗", L"透視戰鬥", L"Combat", 3, {
+            { L"ESP 透视", L"ESP 透視", L"ESP", 0 },
+            { L"自瞄",     L"自瞄",     L"Aimbot", 1 },
+            { L"子弹追踪", L"子彈追蹤", L"Bullet Track", 2 }
+        }},
+        { L"武器装备", L"武器裝備", L"Loadout", 3, {
+            { L"武器调校", L"武器調校", L"Weapon", 3 },
+            { L"强化卡牌", L"強化卡牌", L"Cards", 7 },
+            { L"枪械库",   L"槍械庫",   L"Guns", 8 }
+        }},
+        { L"敌人波次", L"敵人波次", L"Enemies", 2, {
+            { L"敌人属性", L"敵人屬性", L"Enemy", 4 },
+            { L"波次与回血", L"波次與回血", L"Waves", 5 },
+            { L"", L"", L"", -1 }
+        }},
+        { L"玩家状态", L"玩家狀態", L"Player", 2, {
+            { L"状态与行动", L"狀態與行動", L"Player", 6 },
+            { L"移动与循环", L"移動與循環", L"Move & Loop", 10 },
+            { L"", L"", L"", -1 }
+        }},
+        { L"配置颜色", L"設定顏色", L"Config", 2, {
+            { L"配置管理", L"設定管理", L"Config", 9 },
+            { L"ESP 颜色", L"ESP 顏色", L"ESP Colors", 11 },
+            { L"", L"", L"", -1 }
+        }}
+    };
+    if (g_mainCat < 0 || g_mainCat >= 5) g_mainCat = 0;
+    if (g_catSub[g_mainCat] < 0 || g_catSub[g_mainCat] >= kNav[g_mainCat].subCount) g_catSub[g_mainCat] = 0;
+    g_tab = kNav[g_mainCat].subs[g_catSub[g_mainCat]].pageId;
+
+    // Left Primary Sidebar
+    float sx = x, sy = y + hh, sw = 158.f, sh = mh - hh;
     SolidBrush sb(Color(255, 12, 13, 20));
     g.FillRectangle(&sb, (REAL)(sx + 1), (REAL)sy, (REAL)(sw - 1), (REAL)(sh - 12));
     FillRound(g, RectF(sx + 1, sy, sw - 1, sh - 1), 12, Color(255, 12, 13, 20));
@@ -5212,30 +5669,65 @@ static void DrawMenu(Graphics& g, int w, int h) {
     SolidBrush div(Color(70, 255, 255, 255));
     g.FillRectangle(&div, (REAL)(sx + sw), (REAL)sy, (REAL)1, (REAL)sh);
 
-    for (int i = 0; i < 11; ++i) {
-        float iy = sy + 16 + i * 50.f;
-        bool act = (g_tab == i);
-        bool hover = MouseIn(sx + 12, iy, sw - 24, 44);
+    for (int i = 0; i < 5; ++i) {
+        float iy = sy + 20.f + i * 54.f;
+        bool act = (g_mainCat == i);
+        bool hover = MouseIn(sx + 10.f, iy, sw - 20.f, 44.f);
         if (act) {
-            FillRound(g, RectF(sx + 12, iy, sw - 24, 44), 9, Color(255, 52, 42, 92));
-            StrokeRound(g, RectF(sx + 12.5f, iy + 0.5f, sw - 25, 43), 9, Color(190, 175, 152, 255), 1.f);
-            FillRound(g, RectF(sx + 12, iy + 9, 4, 26), 2.f, Accent(255));
+            FillRound(g, RectF(sx + 10.f, iy, sw - 20.f, 44.f), 8.f, Color(255, 42, 40, 76));
+            FillRound(g, RectF(sx + sw - 4.f, iy + 6.f, 3.5f, 32.f), 1.5f, ValueC());
         } else if (hover) {
-            FillRound(g, RectF(sx + 12, iy, sw - 24, 44), 9, Color(255, 34, 37, 52));
+            FillRound(g, RectF(sx + 10.f, iy, sw - 20.f, 44.f), 8.f, Color(255, 28, 31, 44));
         }
-        Text(g, TabLabel(i), RectF(sx + 28, iy, sw - 46, 44), act ? TextC() : DimC(), act ? g_fontSB : g_font);
-        if (Clicked(sx + 12, iy, sw - 24, 44)) { g_tab = i; g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_colorDragMode = 0; }
+        Text(g, T(kNav[i].sc, kNav[i].tc, kNav[i].en), RectF(sx + 14.f, iy, sw - 28.f, 44.f),
+             act ? ValueC() : (hover ? TextC() : DimC()), act ? g_fontSB : g_font, true);
+        if (Clicked(sx + 10.f, iy, sw - 20.f, 44.f)) {
+            g_mainCat = i;
+            g_tab = kNav[g_mainCat].subs[g_catSub[g_mainCat]].pageId;
+            g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_colorDragMode = 0;
+            CancelNumericEdit();
+        }
     }
-    FillRound(g, RectF(sx + 16, sy + sh - 166, sw - 32, 1), 0.5f, Color(70, 255, 255, 255));
-    Text(g, T(L"INSERT  开关", L"INSERT  開關", L"INSERT  Menu"),     RectF(sx + 16, sy + sh - 156, sw - 24, 22), Color(255, 235, 238, 255), g_fontS);
-    Text(g, T(L"END     卸载", L"END     卸載", L"END     Unload"),   RectF(sx + 16, sy + sh - 132, sw - 24, 22), Color(255, 235, 238, 255), g_fontS);
-    Text(g, T(L"TAB     换页", L"TAB     換頁", L"TAB     Next"),     RectF(sx + 16, sy + sh - 108, sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
-    Text(g, T(L"↑ ↓     选择", L"↑ ↓     選擇", L"↑ ↓     Select"),   RectF(sx + 16, sy + sh - 84,  sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
-    Text(g, T(L"← →     调值", L"← →     調值", L"← →     Adjust"),   RectF(sx + 16, sy + sh - 60,  sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
-    Text(g, T(L"SPACE   确认", L"SPACE   確認", L"SPACE   Confirm"),  RectF(sx + 16, sy + sh - 36,  sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
+    FillRound(g, RectF(sx + 14, sy + sh - 166, sw - 28, 1), 0.5f, Color(70, 255, 255, 255));
+    Text(g, T(L"INSERT 开关", L"INSERT 開關", L"INS  Menu"),     RectF(sx + 14, sy + sh - 156, sw - 20, 22), Color(255, 235, 238, 255), g_fontS);
+    Text(g, T(L"END    卸载", L"END    卸載", L"END  Unload"),   RectF(sx + 14, sy + sh - 132, sw - 20, 22), Color(255, 235, 238, 255), g_fontS);
+    Text(g, T(L"TAB    换页", L"TAB    換頁", L"TAB  Next"),     RectF(sx + 14, sy + sh - 108, sw - 20, 22), Color(255, 214, 218, 240), g_fontS);
+    Text(g, T(L"↑ ↓    选择", L"↑ ↓    選擇", L"↑ ↓  Select"),   RectF(sx + 14, sy + sh - 84,  sw - 20, 22), Color(255, 214, 218, 240), g_fontS);
+    Text(g, T(L"← →    调值", L"← →    調值", L"← →  Adjust"),   RectF(sx + 14, sy + sh - 60,  sw - 20, 22), Color(255, 214, 218, 240), g_fontS);
+    Text(g, T(L"SPACE  确认", L"SPACE  確認", L"SPC  Confirm"),  RectF(sx + 14, sy + sh - 36,  sw - 20, 22), Color(255, 214, 218, 240), g_fontS);
 
-    // content: one running cursor per page so nothing can overlap or fall out of the panel
-    float cx = x + sw + 28, cy = sy + 18;
+    // Top Horizontal Sub-Tab Bar (Image 1 style with crisp bottom underline)
+    float subX = x + sw + 1.f, subY = sy, subW = mw - sw - 2.f, subH = 46.f;
+    SolidBrush subBg(Color(255, 16, 18, 27));
+    g.FillRectangle(&subBg, (REAL)subX, (REAL)subY, (REAL)subW, (REAL)subH);
+    FillRound(g, RectF(subX, subY + subH - 1.f, subW, 1.f), 0.5f, Color(65, 255, 255, 255));
+    {
+        const auto& cat = kNav[g_mainCat];
+        float curX = subX + 24.f;
+        for (int s = 0; s < cat.subCount; ++s) {
+            const wchar_t* slb = T(cat.subs[s].sc, cat.subs[s].tc, cat.subs[s].en);
+            float tw = 128.f;
+            bool act = (g_catSub[g_mainCat] == s);
+            bool hov = MouseIn(curX, subY, tw, subH);
+            Text(g, slb, RectF(curX, subY, tw, subH - 2.f), act ? TextC() : (hov ? DimC() : Color(255, 145, 152, 180)), act ? g_fontSB : g_font, true);
+            if (act) {
+                FillRound(g, RectF(curX + 10.f, subY + subH - 3.5f, tw - 20.f, 3.f), 1.5f, Color(255, 242, 244, 255));
+            } else if (hov) {
+                FillRound(g, RectF(curX + 18.f, subY + subH - 2.5f, tw - 36.f, 2.f), 1.f, Color(110, 180, 188, 220));
+            }
+            if (Clicked(curX, subY, tw, subH)) {
+                g_catSub[g_mainCat] = s;
+                g_tab = cat.subs[s].pageId;
+                g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_colorDragMode = 0;
+                CancelNumericEdit();
+            }
+            curX += tw + 14.f;
+        }
+    }
+
+    // content: starts right below the top sub-tab bar
+    float contentTop = sy + subH + 16.f;
+    float cx = x + sw + 28.f, cy = contentTop;
     const float colW = 500.f;
     const float rowT = 42.f, rowS = 52.f, rowB = 42.f;
     auto Sec = [&](const wchar_t* t) {
@@ -5252,8 +5744,8 @@ static void DrawMenu(Graphics& g, int w, int h) {
     auto SldR = [&](const wchar_t* t, float* v, float lo, float hi, const wchar_t* f, float rst = 1.f) {
         SliderReset(g, cx, cy, colW, t, v, lo, hi, f, rst); cy += rowS;
     };
-    auto NumRE = [&](const wchar_t* t, float* v, float editLo, float editHi, float rst = 1.f) {
-        NumericInputReset(g, cx, cy, colW, t, v, editLo, editHi, rst); cy += rowS;
+    auto NumRE = [&](const wchar_t* t, float* v, float editLo, float editHi, float rst = 1.f, const wchar_t* pfx = L"x") {
+        NumericInputReset(g, cx, cy, colW, t, v, editLo, editHi, rst, pfx); cy += rowS;
     };
     auto SldH = [&](const wchar_t* t, float* v, float lo, float hi, const wchar_t* f, const wchar_t* tip) {
         SliderHelp(g, cx, cy, colW, t, v, lo, hi, f, tip); cy += rowS;
@@ -5446,13 +5938,26 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 }
             }
         }
-        Sec(T(L"回血", L"回血", L"Health Regen"));
-        Tog(T(L"回血开启", L"回血開啟", L"Enable Health Regen"), &C.regenOn);
-        Sld(T(L"回血延迟 (秒)", L"回血延遲 (秒)", L"Regen Delay (s)"), &C.regenDelay, 0.f, 20.f, L"%.1f");
-        Sld(T(L"回血速度 (点/秒)", L"回血速度 (點/秒)", L"Regen Rate (HP/s)"), &C.regenPerSec, 1.f, 500.f, L"%.0f");
+        // Right column card for Health Regen so Tab 5 never overflows vertically
+        {
+            float rx = cx + 520.f;
+            float rw = (x + mw - 22.f) - rx;
+            if (rw > 200.f) {
+                float ry = contentTop;
+                FillRound(g, RectF(rx, ry, rw, 224.f), 10.f, Color(255, 24, 27, 38));
+                StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, 223.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+                Text(g, T(L"回血", L"回血", L"Health Regen"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+                float rcy = ry + 44.f;
+                Toggle(g, rx + 14.f, rcy, rw - 28.f, T(L"回血开启", L"回血開啟", L"Enable Regen"), &C.regenOn); rcy += rowT;
+                Slider(g, rx + 14.f, rcy, rw - 28.f, T(L"回血延迟 (秒)", L"回血延遲 (秒)", L"Delay (s)"), &C.regenDelay, 0.f, 20.f, L"%.1f"); rcy += rowS;
+                Slider(g, rx + 14.f, rcy, rw - 28.f, T(L"回血速度 (点/秒)", L"回血速度 (點/秒)", L"Rate (HP/s)"), &C.regenPerSec, 1.f, 500.f, L"%.0f");
+            }
+        }
     } else if (g_tab == 6) {
         Sec(T(L"状态", L"狀態", L"Player State"));
         Tog(T(L"无敌", L"無敵", L"God Mode"), &C.god);
+        Tog(T(L"启用自定义最大血量", L"啟用自訂最大血量", L"Custom Max Health"), &C.customMaxHpOn);
+        NumRE(T(L"最大血量上限 (10-999999)", L"最大血量上限 (10-999999)", L"Max Health (10-999999)"), &C.customMaxHp, 10.f, 999999.f, 100.f, L"");
         SldR(T(L"伤害倍率", L"傷害倍率", L"Damage Multiplier"), &C.dmgMul, 0.1f, 50.f, L"x%.2f");
         SldR(T(L"本人点数倍率 (仅自己)", L"本人點數倍率 (僅自己)", L"Self Points Mul (Local)"), &C.selfPointsMul, 0.1f, 100.f, L"x%.1f");
         SldR(T(L"全体点数倍率 (联机全员)", L"全體點數倍率 (連線全員)", L"Global Points Mul (All)"), &C.pointsMul, 0.1f, 100.f, L"x%.1f");
@@ -5461,10 +5966,22 @@ static void DrawMenu(Graphics& g, int w, int h) {
         SldR(T(L"命中得分", L"命中得分", L"Points Per Hit"), &C.scoreHit, 0.f, 100000.f, L"%.0f", 10.f);
         SldR(T(L"击杀得分", L"擊殺得分", L"Points Per Kill"), &C.scoreKill, 0.f, 1000000.f, L"%.0f", 60.f);
         SldR(T(L"爆头击杀得分", L"爆頭擊殺得分", L"Headshot Kill Points"), &C.scoreHead, 0.f, 1000000.f, L"%.0f", 100.f);
-        Sec(T(L"行动", L"行動", L"Actions"));
-        Btn(T(L"立即复活 / 回满血", L"立即復活 / 回滿血", L"Revive / Full Heal"), &C.wantRevive);
-        Btn(T(L"全图通电", L"全圖通電", L"Turn Power On"), &C.wantPower);
-        Btn(T(L"全部门打开", L"全部門打開", L"Open All Doors"), &C.wantDoors);
+        // Right column card for Actions
+        {
+            float rx = cx + 520.f;
+            float rw = (x + mw - 22.f) - rx;
+            if (rw > 200.f) {
+                float ry = contentTop;
+                FillRound(g, RectF(rx, ry, rw, 198.f), 10.f, Color(255, 24, 27, 38));
+                StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, 197.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+                Text(g, T(L"行动", L"行動", L"Actions"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+                FillRound(g, RectF(rx + 14.f, ry + 40.f, rw - 28.f, 1.f), 0.5f, Color(75, 255, 255, 255));
+                float rcy = ry + 50.f;
+                Button(g, rx + 14.f, rcy, rw - 28.f, T(L"立即复活 / 回满血", L"立即復活 / 回滿血", L"Revive / Full Heal"), &C.wantRevive); rcy += rowB;
+                Button(g, rx + 14.f, rcy, rw - 28.f, T(L"全图通电", L"全圖通電", L"Turn Power On"), &C.wantPower); rcy += rowB;
+                Button(g, rx + 14.f, rcy, rw - 28.f, T(L"全部门打开", L"全部門打開", L"Open All Doors"), &C.wantDoors);
+            }
+        }
     } else if (g_tab == 7) {
         CardSnapshot snap;
         CopyCardSnapshot(&snap);
@@ -5573,10 +6090,10 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Btn(allLb, &C.wantAllCards);
 
         // ---- right hand detail column ----
-        float rx = cx + 522.f;
-        float rw = (x + mw - 24.f) - rx;
+        float rx = cx + 520.f;
+        float rw = (x + mw - 22.f) - rx;
         if (rw > 120.f) {
-            float ry = sy + 18.f;
+            float ry = contentTop;
             FillRound(g, RectF(rx, ry, rw, 610.f), 10, Color(255, 24, 27, 38));
             StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1, 609.f), 10, Color(140, 148, 128, 255), 1.2f);
             Text(g, T(L"卡牌详情", L"卡牌詳情", L"Card Details"), RectF(rx + 16, ry + 14, rw - 32, 24), SecC(), g_fontSB);
@@ -5632,58 +6149,102 @@ static void DrawMenu(Graphics& g, int w, int h) {
             }
         }
     } else if (g_tab == 8) {
-        Sec(T(L"枪械库", L"槍械庫", L"Weapons"));
-        int gtotal = 0; GunPoolItems(&gtotal);
-        static int lastGunTabLog = -1;
-        if (lastGunTabLog != gtotal) {
-            lastGunTabLog = gtotal;
-            L("gun tab: fh=%p total=%d", FhInst(), gtotal);
+        GunSnapshot gsnap;
+        CopyGunSnapshot(&gsnap);
+        Sec(T(L"枪械库 (点击预览 / 右侧确认拿取)", L"槍械庫 (點擊預覽 / 右側確認拿取)", L"Weapons (Select to Preview, Confirm Right)"));
+        // 2-category selector: Vanilla Guns | Modded Guns
+        float gCatW = (colW - 8.f) * 0.5f;
+        wchar_t gCatLb[2][64];
+        swprintf(gCatLb[0], 64, T(L"%ls原版枪械 (%d)", L"%ls原版槍械 (%d)", L"%lsVanilla Guns (%d)"), g_gunCat == 0 ? L"● " : L"", (int)gsnap.vanilla.size());
+        swprintf(gCatLb[1], 64, T(L"%ls模组枪械 (%d)", L"%ls模組槍械 (%d)", L"%lsModded Guns (%d)"),  g_gunCat == 1 ? L"● " : L"", (int)gsnap.modded.size());
+        for (int c = 0; c < 2; ++c) {
+            Button(g, cx + c * (gCatW + 8.f), cy, gCatW, gCatLb[c], &g_gunCatBtn[c]);
+            if (g_gunCatBtn[c]) { g_gunCatBtn[c] = false; g_gunCat = c; g_gunPage = 0; g_gunSel = 0; }
         }
+        cy += rowB;
+
+        const std::vector<GunEntry>& glist = (g_gunCat == 0) ? gsnap.vanilla : gsnap.modded;
+        int gtotal = (int)glist.size();
         const int gper = 9;
         int gpages = (gtotal + gper - 1) / gper; if (gpages < 1) gpages = 1;
         if (g_gunPage >= gpages) g_gunPage = 0;
-        for (int i = 0; i < gper; ++i) {
-            int idx = g_gunPage * gper + i;
-            if (idx >= gtotal) break;
-            std::string gname = GunItemStr(idx, 0x20);
-            if (gname.empty()) gname = "(unnamed)";
-            wchar_t lb[180];
-            swprintf(lb, 180, L"%2d. %ls", idx + 1, Widen(gname.c_str()).c_str());
-            Btn(lb, &g_gunFire[i]);
-            if (g_gunFire[i]) { g_gunFire[i] = false; g_gunSel = idx; GiveGunIndex(idx); }
-        }
-        { wchar_t pg[64];
-          swprintf(pg, 64, T(L"第 %d / %d 页  (共 %d 把)", L"第 %d / %d 頁  (共 %d 把)", L"Page %d / %d  (%d Guns)"), g_gunPage + 1, gpages, gtotal);
-          Text(g, pg, RectF(cx, cy + 2, colW, 24.f), DimC(), g_fontS);
-          cy += 28.f; }
-        Btn(T(L"上一页", L"上一頁", L"Prev Page"), &g_gunPrev);
-        if (g_gunPrev) { g_gunPrev = false; g_gunPage = (g_gunPage + gpages - 1) % gpages; }
-        Btn(T(L"下一页", L"下一頁", L"Next Page"), &g_gunNext);
-        if (g_gunNext) { g_gunNext = false; g_gunPage = (g_gunPage + 1) % gpages; }
+        if (g_gunSel >= gtotal) g_gunSel = 0;
+        if (g_gunSel < 0) g_gunSel = 0;
 
-        float rx = cx + 522.f;
-        float rw = (x + mw - 24.f) - rx;
-        if (rw > 120.f && gtotal > 0) {
-            if (g_gunSel >= gtotal) g_gunSel = 0;
-            if (g_gunSel < 0) g_gunSel = 0;
-            float ry = sy + 18.f;
-            FillRound(g, RectF(rx, ry, rw, 390.f), 10, Color(255, 24, 27, 38));
-            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1, 389.f), 10, Color(140, 148, 128, 255), 1.2f);
+        if (gtotal == 0) {
+            Text(g, g_gunCat == 1
+                    ? T(L"未检测到已安装的模组枪械 (订阅/放入模组后自动读取)", L"未偵測到已安裝的模組槍械 (訂閱/放入模組後自動讀取)", L"No modded guns detected (auto-discovered)")
+                    : T(L"请进入对局以读取枪械列表", L"請進入對局以讀取槍械列表", L"Enter a match to load weapons"),
+                 RectF(cx, cy + 10.f, colW, 30.f), DimC(), g_fontS);
+            cy += 48.f;
+        } else {
+            for (int i = 0; i < gper; ++i) {
+                int idx = g_gunPage * gper + i;
+                if (idx >= gtotal) break;
+                const auto& ge = glist[idx];
+                bool isSel = (idx == g_gunSel);
+                wchar_t lb[200];
+                swprintf(lb, 200, L"%ls%2d. %ls  [%ls]", isSel ? L"▸ " : L"", idx + 1,
+                         Widen(ge.name).c_str(), GunClassLabel(ge.gunClass));
+                SelectButton(g, cx, cy, colW, lb, isSel, &g_gunFire[i]);
+                cy += rowB;
+                // Click ONLY selects for preview (same anti-misclick UX as Cards!)
+                if (g_gunFire[i]) { g_gunFire[i] = false; g_gunSel = idx; }
+            }
+        }
+        {
+            wchar_t pg[96];
+            swprintf(pg, 96, T(L"第 %d / %d 页  (当前分类 %d 把)", L"第 %d / %d 頁  (目前分類 %d 把)", L"Page %d / %d  (%d in category)"),
+                     g_gunPage + 1, gpages, gtotal);
+            Text(g, pg, RectF(cx, cy + 2, colW, 24.f), DimC(), g_fontS);
+            cy += 28.f;
+        }
+        float halfW = (colW - 8.f) * 0.5f;
+        Button(g, cx, cy, halfW, T(L"上一页", L"上一頁", L"Prev Page"), &g_gunPrev);
+        if (g_gunPrev) { g_gunPrev = false; g_gunPage = (g_gunPage + gpages - 1) % gpages; }
+        Button(g, cx + halfW + 8.f, cy, halfW, T(L"下一页", L"下一頁", L"Next Page"), &g_gunNext);
+        if (g_gunNext) { g_gunNext = false; g_gunPage = (g_gunPage + 1) % gpages; }
+        cy += rowB;
+
+        float rx = cx + 520.f;
+        float rw = (x + mw - 22.f) - rx;
+        if (rw > 140.f) {
+            float ry = contentTop;
+            FillRound(g, RectF(rx, ry, rw, 420.f), 10, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1, 419.f), 10, Color(140, 148, 128, 255), 1.2f);
             Text(g, T(L"枪械详情", L"槍械詳情", L"Weapon Details"), RectF(rx + 16, ry + 14, rw - 32, 24), SecC(), g_fontSB);
             FillRound(g, RectF(rx + 16, ry + 44, rw - 32, 1), 0.5f, Color(75, 255, 255, 255));
-            std::string gname = GunItemStr(g_gunSel, 0x20);
-            std::string gfam = GunItemStr(g_gunSel, 0x30);
-            int gcls = GunItemClass(g_gunSel);
-            Text(g, Widen(gname.c_str()).c_str(), RectF(rx + 16, ry + 56, rw - 32, 32), TextC(), g_fontB);
-            Text(g, T(L"家族 / 系列", L"家族 / 系列", L"Family / Series"), RectF(rx + 16, ry + 96, rw - 32, 20), DimC(), g_fontS);
-            Text(g, Widen(gfam.empty() ? "-" : gfam.c_str()).c_str(), RectF(rx + 16, ry + 118, rw - 32, 26), ValueC(), g_fontSB);
-            wchar_t info[128];
-            swprintf(info, 128, T(L"类型    %ls (%d)", L"類型    %ls (%d)", L"Type    %ls (%d)"), GunClassLabel(gcls), gcls);
-            Text(g, info, RectF(rx + 16, ry + 158, rw - 32, 26), DimC(), g_font);
-            swprintf(info, 128, T(L"索引    #%d / %d", L"索引    #%d / %d", L"Index   #%d / %d"), g_gunSel + 1, gtotal);
-            Text(g, info, RectF(rx + 16, ry + 190, rw - 32, 24), DimC(), g_fontS);
-            Button(g, rx + 16, ry + 240, rw - 32, T(L"拿取这把枪", L"拿取這把槍", L"Equip This Gun"), &g_gunTake);
-            if (g_gunTake) { g_gunTake = false; GiveGunIndex(g_gunSel); }
+            if (gtotal > 0 && g_gunSel < gtotal) {
+                const auto& cur = glist[g_gunSel];
+                Text(g, Widen(cur.name).c_str(), RectF(rx + 16, ry + 54, rw - 32, 34), TextC(), g_fontB);
+                Text(g, cur.isMod ? T(L"来源    模组枪械 (自动识别)", L"來源    模組槍械 (自動識別)", L"Source  Modded Gun (Auto)")
+                                  : T(L"来源    原版枪械", L"來源    原版槍械", L"Source  Vanilla Gun"),
+                     RectF(rx + 16, ry + 94, rw - 32, 24), ValueC(), g_fontSB);
+                wchar_t info[160];
+                swprintf(info, 160, T(L"类型    %ls (%d)", L"類型    %ls (%d)", L"Class   %ls (%d)"), GunClassLabel(cur.gunClass), cur.gunClass);
+                Text(g, info, RectF(rx + 16, ry + 124, rw - 32, 24), DimC(), g_font);
+                if (cur.isMod) {
+                    swprintf(info, 160, L"ID: %ls", Widen(cur.id.empty() ? "-" : cur.id).c_str());
+                    Text(g, info, RectF(rx + 16, ry + 154, rw - 32, 22), DimC(), g_fontS);
+                    swprintf(info, 160, T(L"射速 %d RPM  |  弹匣 %d", L"射速 %d RPM  |  彈匣 %d", L"RPM %d  |  Mag %d"), cur.rpm, cur.magSize);
+                    Text(g, info, RectF(rx + 16, ry + 182, rw - 32, 24), ValueC(), g_fontS);
+                    swprintf(info, 160, T(L"状态    %ls", L"狀態    %ls", L"Status  %ls"),
+                             cur.xlIndex >= 0 ? T(L"已挂载至对局", L"已掛載至對局", L"Mounted in Match")
+                                              : T(L"拿取时自动挂载", L"拿取時自動掛載", L"Auto-mount on Equip"));
+                    Text(g, info, RectF(rx + 16, ry + 210, rw - 32, 24), DimC(), g_fontS);
+                } else {
+                    swprintf(info, 160, T(L"系列    %ls", L"系列    %ls", L"Family  %ls"), Widen(cur.family.empty() ? "-" : cur.family).c_str());
+                    Text(g, info, RectF(rx + 16, ry + 154, rw - 32, 24), DimC(), g_fontS);
+                    swprintf(info, 160, T(L"索引    #%d / %d", L"索引    #%d / %d", L"Index   #%d / %d"), g_gunSel + 1, gtotal);
+                    Text(g, info, RectF(rx + 16, ry + 184, rw - 32, 24), DimC(), g_fontS);
+                }
+                Button(g, rx + 16, ry + 258, rw - 32, T(L"拿取这把枪", L"拿取這把槍", L"Equip This Gun"), &g_gunTake);
+                if (g_gunTake) { g_gunTake = false; GiveGunEntry(cur); }
+                Text(g, T(L"点击左侧仅预览，点上方按钮确认拿取", L"點擊左側僅預覽，點上方按鈕確認拿取", L"List previews only; click above to equip"),
+                     RectF(rx + 16, ry + 306, rw - 32, 22), Color(255, 168, 174, 202), g_fontS, true);
+            } else {
+                Text(g, T(L"暂无枪械数据", L"暫無槍械資料", L"No weapon selected"), RectF(rx + 16, ry + 64, rw - 32, 28), DimC(), g_font);
+            }
         }
     } else if (g_tab == 9) {
         Sec(T(L"配置管理", L"設定管理", L"Config Manager"));
@@ -5712,21 +6273,21 @@ static void DrawMenu(Graphics& g, int w, int h) {
         if (g_cfgLoad) { g_cfgLoad = false; LoadConfigFile(false); }
         if (g_cfgDel)  { g_cfgDel  = false; DeleteConfigFile(); }
 
-        cy += 4.f;
+        cy += 10.f;
         char cpath[MAX_PATH]{};
         ConfigFilePath(cpath, MAX_PATH);
         bool exists = ConfigFileExists();
-        FillRound(g, RectF(cx, cy, colW, 102.f), 10.f, Color(255, 24, 27, 38));
-        StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 101.f), 10.f, Color(140, 148, 128, 255), 1.2f);
-        Text(g, T(L"配置状态", L"設定狀態", L"Config Status"), RectF(cx + 14.f, cy + 8.f, colW - 28.f, 22.f), SecC(), g_fontSB);
+        FillRound(g, RectF(cx, cy, colW, 130.f), 10.f, Color(255, 24, 27, 38));
+        StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 129.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+        Text(g, T(L"配置状态", L"設定狀態", L"Config Status"), RectF(cx + 16.f, cy + 12.f, colW - 32.f, 24.f), SecC(), g_fontSB);
         Text(g, exists ? T(L"本地文件: 已存在", L"本機檔案: 已存在", L"Local File: Exists")
                        : T(L"本地文件: 未创建 (使用默认)", L"本機檔案: 未建立 (使用預設)", L"Local File: Not created (defaults)"),
-             RectF(cx + 14.f, cy + 32.f, colW - 28.f, 22.f), exists ? ValueC() : DimC(), g_fontS);
-        Text(g, CfgStatusText(), RectF(cx + 14.f, cy + 54.f, colW - 28.f, 20.f), TextC(), g_fontS);
-        Text(g, Widen(cpath).c_str(), RectF(cx + 14.f, cy + 76.f, colW - 28.f, 20.f), DimC(), g_fontS);
-        cy += 114.f;
-
-        // ---- ESP Color Manager (all ESP colors except Dynamic Island) ----
+             RectF(cx + 16.f, cy + 40.f, colW - 32.f, 24.f), exists ? ValueC() : DimC(), g_font);
+        Text(g, CfgStatusText(), RectF(cx + 16.f, cy + 68.f, colW - 32.f, 24.f), TextC(), g_fontS);
+        Text(g, Widen(cpath).c_str(), RectF(cx + 16.f, cy + 94.f, colW - 32.f, 24.f), DimC(), g_fontS);
+    } else if (g_tab == 11) {
+        // ---- ESP Color Manager (dedicated sub-tab under Config) ----
+        float halfW = (colW - 10.f) * 0.5f;
         struct EspColorItem {
             const wchar_t* sc; const wchar_t* tc; const wchar_t* en;
             int* ptr; int defRgb;
@@ -5748,15 +6309,14 @@ static void DrawMenu(Graphics& g, int w, int h) {
             int col = i & 1;
             int row = i >> 1;
             float bx = cx + col * (halfW + 10.f);
-            float by = cy + row * 44.f;
-            float bh = 38.f;
+            float by = cy + row * 46.f;
+            float bh = 40.f;
             bool sel = (g_colorPickIdx == i);
             bool hov = MouseIn(bx, by, halfW, bh);
             FillRound(g, RectF(bx, by, halfW, bh), 8.f, sel ? Color(255, 52, 46, 86) : (hov ? Color(255, 42, 46, 66) : Color(255, 28, 31, 44)));
             StrokeRound(g, RectF(bx + 0.5f, by + 0.5f, halfW - 1.f, bh - 1.f), 8.f, sel ? ValueC() : Color(105, 140, 150, 195), sel ? 1.6f : 1.f);
             Text(g, T(kEspColors[i].sc, kEspColors[i].tc, kEspColors[i].en), RectF(bx + 12.f, by, halfW - 68.f, bh), TextC(), g_fontS);
-            // Color swatch preview
-            float swx = bx + halfW - 48.f, swy = by + 7.f, sww = 36.f, swh = 24.f;
+            float swx = bx + halfW - 48.f, swy = by + 8.f, sww = 36.f, swh = 24.f;
             FillRound(g, RectF(swx, swy, sww, swh), 5.f, RgbColor(*kEspColors[i].ptr, 255));
             StrokeRound(g, RectF(swx + 0.5f, swy + 0.5f, sww - 1.f, swh - 1.f), 5.f, Color(210, 255, 255, 255), 1.f);
             if (Clicked(bx, by, halfW, bh)) {
@@ -5765,7 +6325,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 g_colorDragMode = 0;
             }
         }
-        cy += 5 * 44.f + 4.f;
+        cy += 5 * 46.f + 8.f;
         static bool g_resetEspColors = false;
         Btn(T(L"重置全部 ESP 颜色", L"重置全部 ESP 顏色", L"Reset All ESP Colors"), &g_resetEspColors);
         if (g_resetEspColors) {
@@ -5777,11 +6337,11 @@ static void DrawMenu(Graphics& g, int w, int h) {
         }
 
         // ---- Right-pane Interactive HSV Color Picker Popup (调色盘) ----
-        float rx = cx + 522.f;
-        float rw = (x + mw - 24.f) - rx;
+        float rx = cx + 520.f;
+        float rw = (x + mw - 22.f) - rx;
         if (rw > 180.f && g_colorPickIdx >= 0 && g_colorPickIdx < 10) {
             const auto& item = kEspColors[g_colorPickIdx];
-            float ry = sy + 18.f;
+            float ry = contentTop;
             float rh = 472.f;
             FillRound(g, RectF(rx, ry, rw, rh), 10.f, Color(255, 24, 27, 38));
             StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, rh - 1.f), 10.f, Color(165, 148, 128, 255), 1.4f);
@@ -5808,7 +6368,6 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 *item.ptr = HsvToRgb(g_colorHue, g_colorSat, g_colorVal);
                 if (!g_mdown) g_colorDragMode = 0;
             }
-            // SV crosshair handle
             float hxPt = sqX + g_colorSat * sqW;
             float hyPt = sqY + (1.f - g_colorVal) * sqH;
             Pen pOut(Color(255, 0, 0, 0), 2.5f);
@@ -5816,7 +6375,6 @@ static void DrawMenu(Graphics& g, int w, int h) {
             g.DrawEllipse(&pOut, hxPt - 6.f, hyPt - 6.f, 12.f, 12.f);
             g.DrawEllipse(&pIn,  hxPt - 5.f, hyPt - 5.f, 10.f, 10.f);
 
-            // Hue rainbow bar
             float huX = sqX, huY = sqY + sqH + 14.f, huW = sqW, huH = 22.f;
             if (g_colorHueBmp) {
                 g.DrawImage(g_colorHueBmp, RectF(huX, huY, huW, huH));
@@ -5834,7 +6392,6 @@ static void DrawMenu(Graphics& g, int w, int h) {
             FillRound(g, RectF(hKnob - 3.f, huY - 3.f, 6.f, huH + 6.f), 2.f, Color(255, 255, 255, 255));
             StrokeRound(g, RectF(hKnob - 3.f, huY - 3.f, 6.f, huH + 6.f), 2.f, Color(220, 0, 0, 0), 1.f);
 
-            // Live color preview + HEX/RGB readout
             float pyPrev = huY + huH + 14.f;
             int curRgb = *item.ptr;
             FillRound(g, RectF(sqX, pyPrev, 54.f, 36.f), 6.f, RgbColor(curRgb, 255));
@@ -5844,7 +6401,6 @@ static void DrawMenu(Graphics& g, int w, int h) {
                      (curRgb >> 16) & 0xFF, (curRgb >> 8) & 0xFF, curRgb & 0xFF);
             Text(g, hexBuf, RectF(sqX + 64.f, pyPrev, sqW - 64.f, 36.f), ValueC(), g_fontS);
 
-            // 12 Quick preset swatches (2 rows x 6)
             static const int kPresets[12] = {
                 0xFF4E68, 0xFF8C32, 0xFFD84A, 0x48FF8A, 0x38F2C8, 0x38BDF8,
                 0x5288FF, 0x9B6BFF, 0xE85DFF, 0xFF66B2, 0xFFFFFF, 0xB8C2E0
@@ -5865,7 +6421,6 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 }
             }
 
-            // Bottom action buttons: Reset This | Close
             float btnY = psY + 72.f;
             float bw2 = (sqW - 8.f) * 0.5f;
             static bool g_rstOneCol = false, g_closeCol = false;
@@ -6092,7 +6647,13 @@ static void SaveAndRestore() {
             }
         }
     }
-    if (G.bvv && UnityAlive(G.bvv)) Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, 0);
+    if (G.bvv && UnityAlive(G.bvv)) {
+        Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, 0);
+        if (S.haveBaseMaxHp && S.baseMaxHp > 1.f) {
+            Wr<float>(G.bvv, OFF_BVV_MAXHP, S.baseMaxHp);
+            if (Rd<float>(G.bvv, OFF_BVV_HP) > S.baseMaxHp) Wr<float>(G.bvv, OFF_BVV_HP, S.baseMaxHp);
+        }
+    }
     if (G.bz && UnityAlive(G.bz) && !IsBadReadPtr(G.bz, 0x110)) {
         if (S.haveBz) Wr<V3>(G.bz, OFF_BZ_GRAVITY, S.bzGravity);
         void* motor = Rd<void*>(G.bz, OFF_BZ_MOTOR);
@@ -6245,7 +6806,7 @@ static DWORD WINAPI Worker(LPVOID) {
         g_mprev = g_mdown;
         SHORT lbtn = GetAsyncKeyState(VK_LBUTTON);
         g_mdown = (lbtn & 0x8000) != 0;
-        if (!g_mdown) { g_dragRow = -1; g_colorDragMode = 0; }
+        if (!g_mdown) { g_dragRow = -1; g_colorDragMode = 0; g_menuDragging = false; }
 
         SHORT sIns = GetAsyncKeyState(VK_INSERT);
         SHORT sEnd = GetAsyncKeyState(VK_END);
@@ -6253,7 +6814,7 @@ static DWORD WINAPI Worker(LPVOID) {
         int kEnd = (sEnd & 0x8000) != 0;
         if ((kIns && !g_hotkeyPrev[VK_INSERT]) || ((sIns & 1) && !kIns && !g_hotkeyPrev[VK_INSERT])) {
             g_menuOpen = !g_menuOpen;
-            if (!g_menuOpen) CommitNumericEdit();
+            if (!g_menuOpen) { CommitNumericEdit(); g_menuDragging = false; }
             g_clickLatch = false;
             g_dragRow = -1;
             memset(g_keyLatch, 0, sizeof(g_keyLatch));
@@ -6293,7 +6854,7 @@ static DWORD WINAPI Worker(LPVOID) {
 
         bool forceRender = false;
         if (g_menuOpen) {
-            if (g_colorDragMode != 0 && g_mdown) forceRender = true;
+            if ((g_colorDragMode != 0 || g_menuDragging) && g_mdown) forceRender = true;
             if ((g_bindAimKey || g_bindBtKey || g_bindRefillKey) && !g_mdown) {
                 for (int vk = 2; vk < 254; ++vk) {
                     if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_LWIN || vk == VK_RWIN) continue;
@@ -6412,13 +6973,13 @@ static DWORD WINAPI Worker(LPVOID) {
             // but wake early (>=6ms) on UI click/keypress so clicks feel instant.
             static ULONGLONG lastRender = 0;
             static bool wasRendering = false;
-            bool any = g_menuOpen || C.espIsland || (C.aim && (C.aimDrawFov || C.aimDrawLine)) || (C.bt && (C.btDrawFov || C.btDrawLine));
-            if (!any && (C.esp || C.espRays)) { TargGuard g; for (auto& t : g_targets) { if (t.onOk) { any = true; break; } } }
+            bool any = g_menuOpen || (C.esp && C.espIsland) || (C.aim && (C.aimDrawFov || C.aimDrawLine)) || (C.bt && (C.btDrawFov || C.btDrawLine));
+            if (!any && C.esp) { TargGuard g; for (auto& t : g_targets) { if (t.onOk) { any = true; break; } } }
             ULONGLONG minFrameMs = forceRender ? 6 : ((g_menuOpen || C.aim || C.bt) ? 16 : 22);
             bool due = (now - lastRender >= minFrameMs);
             if (any && !C.pauseOverlay && due) {
                 lastRender = now;
-                if (C.esp || C.aim || C.bt || C.espRays) {
+                if (C.esp || C.aim || C.bt) {
                     g_camPos = CameraPos();
                     UpdateTargetsFast();
                 }
