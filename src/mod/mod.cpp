@@ -219,6 +219,19 @@ struct Game {
     Il2CppClass* cQuat = nullptr;             // UnityEngine.Quaternion
     const MethodInfo* mQuatEuler = nullptr;   // Quaternion.Euler(float, float, float)
     const MethodInfo* mRndSetEnabled = nullptr; // Renderer.set_enabled(bool)
+    const MethodInfo* mRndForceOff = nullptr;   // Renderer.set_forceRenderingOff(bool)
+    const MethodInfo* mObjDestroy = nullptr;    // UnityEngine.Object.Destroy(Object)
+    const MethodInfo* mGoCtor = nullptr;        // UnityEngine.GameObject..ctor(string)
+    const MethodInfo* mGoGetTr = nullptr;       // UnityEngine.GameObject.get_transform()
+    const MethodInfo* mCompGetCh = nullptr;     // UnityEngine.Component.GetComponentsInChildren(Type, bool)
+    // Local Third-Person 3D Character Avatar (bcy)
+    Il2CppClass* cBcy = nullptr;                // bcy procedural articulated player avatar
+    const MethodInfo* mBcyCreate = nullptr;     // bcy.Create(Transform, int slot, bcy.Look)
+    const MethodInfo* mBcyDestroy = nullptr;    // bcy.Destroy()
+    const MethodInfo* mBcySetGun = nullptr;     // bcy.msz(string weaponKey)
+    const MethodInfo* mBcySetTag = nullptr;     // bcy.mud(string tag)
+    const MethodInfo* mBcyAnimate = nullptr;    // bcy.Animate(vel, move, crouched, pitch, life, reviving, paused, dt)
+    const MethodInfo* mNpCurGun = nullptr;      // NetPlayer.mmq() -> string
     // Multiplayer & Steam Lobby
     Il2CppClass* cNetPlayer = nullptr;        // Brutalist.Net.NetPlayer
     FieldInfo* fNetPlayerAll = nullptr;       // NetPlayer.All
@@ -824,9 +837,12 @@ struct Saved {
     bool haveBnbElem = false; unsigned char bnbElem[6]{};
     bool haveBz = false; V3 bzGravity{ 0.f, -30.f, 0.f };
     bool haveTpBase = false;
-    float caDef = 0.f, caMin = 0.f, caMax = 0.f, caFrmX = 0.f, caFrmY = 0.f, camBaseFov = 90.f;
+    float caDef = 0.f, caMin = 0.f, caMax = 0.f, caDistSharp = 10.f, caFrmX = 0.f, caFrmY = 0.f, camBaseFov = 90.f;
+    int caObsMask = -1;
+    unsigned char caBcko = 0;
 };
 static Saved S;
+static volatile float g_aaVisYaw = 0.f;
 
 // ------------------------------------------------------------------ small helpers
 template <typename T> static T Rd(void* base, size_t off) { T v{}; if (base) memcpy(&v, (char*)base + off, sizeof(T)); return v; }
@@ -1037,6 +1053,21 @@ static bool ResolveAll(bool firstTime) {
     if (G.cRenderer) {
         G.mRendererBounds = FindMethod(G.cRenderer, "get_bounds", 0);
         G.mRndSetEnabled = FindMethod(G.cRenderer, "set_enabled", 1);
+        G.mRndForceOff = FindMethod(G.cRenderer, "set_forceRenderingOff", 1);
+    }
+    if (G.cObj) G.mObjDestroy = FindMethod(G.cObj, "Destroy", 1);
+    if (G.cGameObject) {
+        G.mGoCtor = FindMethod(G.cGameObject, ".ctor", 1);
+        G.mGoGetTr = FindMethod(G.cGameObject, "get_transform", 0);
+    }
+    if (G.cComp) G.mCompGetCh = FindMethod(G.cComp, "GetComponentsInChildren", 2);
+    G.cBcy = FindClass("", "bcy");
+    if (G.cBcy) {
+        G.mBcyCreate  = FindMethod(G.cBcy, "Create", 3);
+        G.mBcyDestroy = FindMethod(G.cBcy, "Destroy", 0);
+        G.mBcySetGun  = FindMethod(G.cBcy, "msz", 1);
+        G.mBcySetTag  = FindMethod(G.cBcy, "mud", 1);
+        G.mBcyAnimate = FindMethod(G.cBcy, "Animate", 8);
     }
     G.cQuat = FindClass("UnityEngine", "Quaternion");
     if (G.cQuat) G.mQuatEuler = FindMethod(G.cQuat, "Euler", 3);
@@ -1112,6 +1143,7 @@ static bool ResolveAll(bool firstTime) {
         G.mNpSetPitch = FindMethod(G.cNetPlayer, "mnx", 1);
         G.mNpDamage = FindMethod(G.cNetPlayer, "mns", 2);
         G.mNpTeleport = FindMethod(G.cNetPlayer, "mmw", 2);
+        G.mNpCurGun = FindMethod(G.cNetPlayer, "mmq", 0);
     }
     G.cBdn = FindClass("", "bdn");
     if (G.cBdn) G.mBdnLobby = FindMethod(G.cBdn, "mzc", 0);
@@ -3587,22 +3619,104 @@ static void TickPlayerSpeedOnMainThread() {
     }
 }
 
+static void SetViewmodelHiddenOnMainThread(bool hide) {
+    if (!G.cFh || !G.mFhDya || !G.cRenderer || !G.mCompGetCh) return;
+    if (!G.mRndForceOff && !G.mRndSetEnabled) return;
+    Il2CppObject* e = nullptr;
+    Il2CppObject* fh = InvokeObj(G.mFhDya, nullptr, nullptr, &e);
+    if (e || !fh || !UnityAlive(fh) || IsBadReadPtr(fh, 0x40)) return;
+    void* rendTy = (void*)g_api.type_get_object(g_api.class_get_type(G.cRenderer));
+    if (!rendTy) return;
+    auto applyTree = [&](void* comp) {
+        if (!comp || !UnityAlive(comp)) return;
+        unsigned char incInact = 1;
+        void* av[2] = { rendTy, &incInact };
+        Il2CppObject* ce = nullptr;
+        Il2CppObject* arr = InvokeObj(G.mCompGetCh, comp, av, &ce);
+        if (ce || !arr) return;
+        size_t n = g_api.array_length(arr);
+        for (size_t i = 0; i < n; ++i) {
+            void* r = Rd<void*>(arr, 0x20 + i * 8);
+            if (!r || !UnityAlive(r)) continue;
+            if (G.mRndForceOff) {
+                unsigned char off = hide ? 1 : 0;
+                void* rv[1] = { &off };
+                Il2CppObject* re = nullptr;
+                InvokeObj(G.mRndForceOff, r, rv, &re);
+            } else if (G.mRndSetEnabled) {
+                unsigned char en = hide ? 0 : 1;
+                void* rv[1] = { &en };
+                Il2CppObject* re = nullptr;
+                InvokeObj(G.mRndSetEnabled, r, rv, &re);
+            }
+        }
+    };
+    void* gun  = Rd<void*>(fh, 0x20);
+    void* arms = Rd<void*>(fh, 0x28);
+    applyTree(arms);
+    applyTree(gun);
+}
+
 static void TickThirdPersonOnMainThread() {
     static bool s_wasTp = false;
     static void* s_lastCa = nullptr;
-    static void* s_lastCam = nullptr;
-    static void* s_lastBcyGo = nullptr;
-    if (!G.bz || !UnityAlive(G.bz) || IsBadReadPtr(G.bz, 0x40)) return;
+    static void* s_lastBz = nullptr;
+    static Il2CppObject* s_tpBodyGo = nullptr;
+    static Il2CppObject* s_tpBodyTr = nullptr;
+    static Il2CppObject* s_tpAvatar = nullptr;
+    static std::string s_tpLastGun;
+    static V3 s_tpPrevPos{};
+    static bool s_tpHavePrev = false;
+    static ULONGLONG s_tpLastMs = 0;
+    static bool s_tpVmHidden = false;
+    static int s_tpVmTick = 0;
+    static float s_tpAaYaw = 0.f;
+    static float s_tpAaDir = 1.f;
+
+    auto destroyLocalBody = [&]() {
+        if (s_tpAvatar && G.mBcyDestroy) {
+            Il2CppObject* e = nullptr;
+            InvokeObj(G.mBcyDestroy, s_tpAvatar, nullptr, &e);
+        }
+        if (s_tpBodyGo && UnityAlive(s_tpBodyGo) && G.mObjDestroy) {
+            void* av[1] = { s_tpBodyGo };
+            Il2CppObject* e = nullptr;
+            InvokeObj(G.mObjDestroy, nullptr, av, &e);
+        }
+        s_tpAvatar = nullptr;
+        s_tpBodyGo = nullptr;
+        s_tpBodyTr = nullptr;
+        s_lastBz = nullptr;
+        s_tpLastGun.clear();
+        s_tpHavePrev = false;
+        if (s_tpVmHidden) {
+            SetViewmodelHiddenOnMainThread(false);
+            s_tpVmHidden = false;
+        }
+    };
+
+    if (!G.bz || !UnityAlive(G.bz) || IsBadReadPtr(G.bz, 0x80)) {
+        if (s_tpAvatar || s_tpBodyGo || s_tpVmHidden) destroyLocalBody();
+        s_wasTp = false;
+        return;
+    }
     void* ca = Rd<void*>(G.bz, 0x28);
-    if (!ca || !UnityAlive(ca) || IsBadReadPtr(ca, 0xB8)) return;
+    if (!ca || !UnityAlive(ca) || IsBadReadPtr(ca, 0xB8)) {
+        if (s_tpAvatar || s_tpBodyGo || s_tpVmHidden) destroyLocalBody();
+        s_wasTp = false;
+        return;
+    }
     void* ucam = Rd<void*>(ca, 0x20);
     if (!ucam || !UnityAlive(ucam)) ucam = G.cam;
     if (!S.haveTpBase || ca != s_lastCa) {
-        S.caDef  = Rd<float>(ca, 0x34);
-        S.caMin  = Rd<float>(ca, 0x38);
-        S.caMax  = Rd<float>(ca, 0x3C);
-        S.caFrmX = Rd<float>(ca, 0x28);
-        S.caFrmY = Rd<float>(ca, 0x2C);
+        S.caDef       = Rd<float>(ca, 0x34);
+        S.caMin       = Rd<float>(ca, 0x38);
+        S.caMax       = Rd<float>(ca, 0x3C);
+        S.caDistSharp = Rd<float>(ca, 0x44);
+        S.caObsMask   = Rd<int>(ca, 0x68);
+        S.caFrmX      = Rd<float>(ca, 0x28);
+        S.caFrmY      = Rd<float>(ca, 0x2C);
+        S.caBcko      = Rd<unsigned char>(ca, 0xA0);
         if (ucam && UnityAlive(ucam) && G.mCamGetFov) {
             Il2CppObject* e = nullptr;
             Il2CppObject* r = InvokeObj(G.mCamGetFov, ucam, nullptr, &e);
@@ -3613,48 +3727,181 @@ static void TickThirdPersonOnMainThread() {
         }
         S.haveTpBase = true;
         s_lastCa = ca;
-        s_lastCam = ucam;
     }
+
     if (C.thirdPerson && g_running) {
         float dist = std::max(1.f, std::min(12.f, C.tpDist));
         float fov  = std::max(45.f, std::min(120.f, C.tpFov));
+        // 1) Pull camera smoothly behind & over right shoulder of the real player body
         Wr<float>(ca, 0x38, 0.5f);      // MinDistance
         Wr<float>(ca, 0x3C, 15.0f);     // MaxDistance
         Wr<float>(ca, 0x34, dist);      // DefaultDistance
-        Wr<float>(ca, 0x9C, dist);      // TargetDistance (<bckl>)
-        Wr<float>(ca, 0x28, 0.35f);     // FollowPointFraming.x (over-shoulder)
-        Wr<float>(ca, 0x2C, 0.18f);     // FollowPointFraming.y
+        Wr<float>(ca, 0x44, 18.0f);     // DistanceMovementSharpness (ensure smooth responsive pull-back)
+        Wr<int>(ca, 0x68, 1);           // ObstructionLayers = Layer 0 (Default walls only; never hit player/body/triggers)
+        Wr<unsigned char>(ca, 0xA0, 0); // bcko = 0 (unlock distance)
+        Wr<float>(ca, 0x9C, dist);      // TargetDistance
+        if (!s_wasTp) Wr<float>(ca, 0xA4, dist); // snap initial CurrentDistance so toggle works even while paused
+        Wr<float>(ca, 0x28, 0.45f);     // FollowPointFraming.x (over-shoulder so body never blocks crosshair)
+        Wr<float>(ca, 0x2C, 0.16f);     // FollowPointFraming.y
         if (ucam && UnityAlive(ucam) && G.mCamSetFov) {
             float fv = fov; void* av[1] = { &fv }; Il2CppObject* e = nullptr;
             InvokeObj(G.mCamSetFov, ucam, av, &e);
         }
-        // In MP, make local bcy avatar visible if present
-        if (G.fNetPlayerLocal && G.cGameObject) {
-            void* npLoc = nullptr; g_api.field_static_get_value(G.fNetPlayerLocal, &npLoc);
-            if (npLoc && UnityAlive(npLoc) && !IsBadReadPtr(npLoc, 0x120)) {
-                void* bcy = Rd<void*>(npLoc, 0x118);
-                if (bcy && !IsBadReadPtr(bcy, 0x138)) {
-                    void* go = Rd<void*>(bcy, 0x128);
-                    if (go && UnityAlive(go)) {
-                        static const MethodInfo* mSetAct = FindMethod(G.cGameObject, "SetActive", 1);
-                        if (mSetAct) {
-                            unsigned char a = 1; void* av[1] = { &a }; Il2CppObject* e = nullptr;
-                            InvokeObj(mSetAct, go, av, &e);
-                            s_lastBcyGo = go;
+
+        // 2) Spawn official 3D articulated player avatar (bcy) right at local bz world position (works in Solo + Co-op!)
+        if (s_lastBz != G.bz || !s_tpBodyGo || !UnityAlive(s_tpBodyGo) || !s_tpBodyTr || !UnityAlive(s_tpBodyTr) || !s_tpAvatar) {
+            destroyLocalBody();
+            if (G.cBcy && G.mBcyCreate && G.cGameObject && G.mGoCtor && G.mGoGetTr && g_api.object_new && g_api.string_new) {
+                Il2CppObject* go = g_api.object_new(G.cGameObject);
+                Il2CppString* nm = g_api.string_new("MortuusModTPBody");
+                void* cav[1] = { nm }; Il2CppObject* e = nullptr;
+                if (go) InvokeObj(G.mGoCtor, go, cav, &e);
+                Il2CppObject* tr = (!e && go) ? InvokeObj(G.mGoGetTr, go, nullptr, &e) : nullptr;
+                if (!e && tr) {
+                    int slot = 0;
+                    int look = 5; // bcy.Look.ReconBlocky (official Mortuus player avatar)
+                    void* bav[3] = { tr, &slot, &look }; e = nullptr;
+                    Il2CppObject* av = InvokeObj(G.mBcyCreate, nullptr, bav, &e);
+                    if (!e && av) {
+                        s_tpBodyGo = go;
+                        s_tpBodyTr = tr;
+                        s_tpAvatar = av;
+                        s_lastBz = G.bz;
+                        s_tpLastGun.clear();
+                        // Clear floating overhead nameplate on our own local avatar
+                        if (G.mBcySetTag) {
+                            Il2CppString* emptyTag = g_api.string_new("");
+                            void* tav[1] = { emptyTag }; Il2CppObject* te = nullptr;
+                            InvokeObj(G.mBcySetTag, av, tav, &te);
                         }
+                        L("thirdPerson [MT]: spawned local 3D body bcy=%p go=%p", (void*)av, (void*)go);
+                    } else if (go && G.mObjDestroy) {
+                        void* dav[1] = { go }; Il2CppObject* de = nullptr;
+                        InvokeObj(G.mObjDestroy, nullptr, dav, &de);
                     }
                 }
             }
         }
+
+        // 3) Hide floating camera-attached FPS arms & gun renderers (keeps shooting/ADS/recoil 100% intact)
+        bool gunChanged = false;
+        std::string curGunStr;
+        if (G.mNpCurGun) {
+            Il2CppObject* e = nullptr;
+            Il2CppObject* gs = InvokeObj(G.mNpCurGun, nullptr, nullptr, &e);
+            if (!e && gs) curGunStr = ReadIl2CppAscii(gs);
+        }
+        if (!curGunStr.empty() && curGunStr != s_tpLastGun) {
+            gunChanged = true;
+            s_tpLastGun = curGunStr;
+            if (s_tpAvatar && G.mBcySetGun && g_api.string_new) {
+                Il2CppString* s = g_api.string_new(curGunStr.c_str());
+                void* gav[1] = { s }; Il2CppObject* ge = nullptr;
+                InvokeObj(G.mBcySetGun, s_tpAvatar, gav, &ge);
+            }
+        }
+        if (!s_tpVmHidden || gunChanged || (++s_tpVmTick >= 15)) {
+            s_tpVmTick = 0;
+            SetViewmodelHiddenOnMainThread(true);
+            s_tpVmHidden = true;
+        }
+
+        // 4) Sync local 3D body position, facing yaw, and full procedural walk/sprint/crouch/aim animation
+        if (s_tpBodyTr && UnityAlive(s_tpBodyTr) && s_tpAvatar && G.mGetTransform && G.mGetPosition && G.mSetPosition) {
+            Il2CppObject* bzTr = InvokeObj(G.mGetTransform, G.bz, nullptr, nullptr);
+            V3 bzPos{};
+            if (bzTr && UnityAlive(bzTr) && GetV3(G.mGetPosition, bzTr, &bzPos)) {
+                ULONGLONG now = (ULONGLONG)GetTickCount();
+                float dt = (s_tpLastMs == 0) ? 0.016f : std::max(0.002f, std::min(0.1f, (float)(now - s_tpLastMs) * 0.001f));
+                s_tpLastMs = now;
+
+                V3 vel{ 0.f, 0.f, 0.f };
+                if (s_tpHavePrev) {
+                    vel.x = (bzPos.x - s_tpPrevPos.x) / dt;
+                    vel.y = (bzPos.y - s_tpPrevPos.y) / dt;
+                    vel.z = (bzPos.z - s_tpPrevPos.z) / dt;
+                    if (fabsf(vel.x) > 80.f || fabsf(vel.y) > 80.f || fabsf(vel.z) > 80.f) vel = { 0.f, 0.f, 0.f };
+                }
+                s_tpPrevPos = bzPos;
+                s_tpHavePrev = true;
+
+                // Camera aim yaw & pitch
+                float bodyYaw = 0.f, bodyPitch = 0.f;
+                if (ucam && UnityAlive(ucam) && G.mTrGetFwd) {
+                    Il2CppObject* camTr = InvokeObj(G.mGetTransform, ucam, nullptr, nullptr);
+                    V3 fwd{};
+                    if (camTr && UnityAlive(camTr) && GetV3(G.mTrGetFwd, camTr, &fwd)) {
+                        bodyYaw = atan2f(fwd.x, fwd.z) * 57.2957795f;
+                        float fy = std::max(-0.999f, std::min(0.999f, fwd.y));
+                        bodyPitch = asinf(fy) * 57.2957795f;
+                    }
+                }
+                // If Anti-Aim is also active, let the local 3D body visually show the Anti-Aim spin & head-down pitch!
+                if (C.antiAim) {
+                    float mn = std::min(C.aaMinYaw, C.aaMaxYaw);
+                    float mx = std::max(C.aaMinYaw, C.aaMaxYaw);
+                    float span = mx - mn;
+                    if (span >= 359.f) {
+                        s_tpAaYaw += C.aaYawSpeed * dt;
+                        while (s_tpAaYaw > 180.f) s_tpAaYaw -= 360.f;
+                        while (s_tpAaYaw < -180.f) s_tpAaYaw += 360.f;
+                    } else if (span > 0.5f) {
+                        s_tpAaYaw += s_tpAaDir * C.aaYawSpeed * dt;
+                        if (s_tpAaYaw > mx) { s_tpAaYaw = mx; s_tpAaDir = -1.f; }
+                        if (s_tpAaYaw < mn) { s_tpAaYaw = mn; s_tpAaDir = 1.f; }
+                    } else {
+                        s_tpAaYaw = mn;
+                    }
+                    bodyYaw = C.aaBaseYaw + s_tpAaYaw;
+                    bodyPitch = std::max(-90.f, std::min(90.f, C.aaPitch));
+                }
+
+                // Write exact body world position & facing rotation
+                void* pav[1] = { &bzPos }; Il2CppObject* pe = nullptr;
+                InvokeObj(G.mSetPosition, s_tpBodyTr, pav, &pe);
+                if (G.mTrSetRot && G.mQuatEuler) {
+                    float rx = 0.f, ry = bodyYaw, rz = 0.f;
+                    void* eav[3] = { &rx, &ry, &rz }; Il2CppObject* qe = nullptr;
+                    Il2CppObject* qBox = InvokeObj(G.mQuatEuler, nullptr, eav, &qe);
+                    if (!qe && qBox) {
+                        void* rav[1] = { (char*)qBox + 0x10 };
+                        InvokeObj(G.mTrSetRot, s_tpBodyTr, rav, &qe);
+                    }
+                }
+
+                // Drive full procedural movement/aiming animation
+                if (G.mBcyAnimate) {
+                    float crouchT = Rd<float>(G.bz, 0x74);
+                    unsigned char crouched = (crouchT > 0.35f) ? 1 : 0;
+                    void* motor = Rd<void*>(G.bz, OFF_BZ_MOTOR);
+                    bool grounded = (motor && !IsBadReadPtr(motor, 0xA0)) ? (Rd<unsigned char>(motor, OFF_MOTOR_GROUND_FOUND) != 0) : true;
+                    float hSpd = sqrtf(vel.x * vel.x + vel.z * vel.z);
+                    unsigned char moveByte = 0;
+                    if (!grounded) moveByte = 2;
+                    else if (hSpd > 5.0f) moveByte = 1;
+                    int life = 0;
+                    float rev = 0.f;
+                    unsigned char paused = 0;
+                    void* aav[8] = { &vel, &moveByte, &crouched, &bodyPitch, &life, &rev, &paused, &dt };
+                    Il2CppObject* ae = nullptr;
+                    InvokeObj(G.mBcyAnimate, s_tpAvatar, aav, &ae);
+                }
+            }
+        }
+
         if (!s_wasTp) {
             s_wasTp = true;
-            L("thirdPerson [MT]: ON dist=%.1f fov=%.0f ca=%p ucam=%p", dist, fov, ca, ucam);
+            L("thirdPerson [MT]: ON dist=%.1f fov=%.0f ca=%p ucam=%p avatar=%p", dist, fov, ca, ucam, (void*)s_tpAvatar);
         }
-    } else if (s_wasTp) {
+    } else if (s_wasTp || s_tpAvatar || s_tpBodyGo || s_tpVmHidden) {
         s_wasTp = false;
+        destroyLocalBody();
         Wr<float>(ca, 0x38, S.caMin);
         Wr<float>(ca, 0x3C, S.caMax);
         Wr<float>(ca, 0x34, S.caDef);
+        Wr<float>(ca, 0x44, S.caDistSharp);
+        Wr<int>(ca, 0x68, S.caObsMask);
+        Wr<unsigned char>(ca, 0xA0, S.caBcko);
         Wr<float>(ca, 0x9C, S.caDef);
         Wr<float>(ca, 0xA4, S.caDef);
         Wr<float>(ca, 0x28, S.caFrmX);
@@ -3662,14 +3909,6 @@ static void TickThirdPersonOnMainThread() {
         if (ucam && UnityAlive(ucam) && G.mCamSetFov) {
             float fv = S.camBaseFov; void* av[1] = { &fv }; Il2CppObject* e = nullptr;
             InvokeObj(G.mCamSetFov, ucam, av, &e);
-        }
-        if (s_lastBcyGo && UnityAlive(s_lastBcyGo) && G.cGameObject) {
-            static const MethodInfo* mSetAct = FindMethod(G.cGameObject, "SetActive", 1);
-            if (mSetAct) {
-                unsigned char a = 0; void* av[1] = { &a }; Il2CppObject* e = nullptr;
-                InvokeObj(mSetAct, s_lastBcyGo, av, &e);
-            }
-            s_lastBcyGo = nullptr;
         }
         L("thirdPerson [MT]: OFF restored fov=%.1f", S.camBaseFov);
     }
@@ -4790,13 +5029,13 @@ static int CalcLoopEffRound(int round) {
     return round + cycles * 25;
 }
 
-// Exact continuation of Mortuus zombie HP scaling (DungeonWaves.odm -> xe.jfk -> xe.jfj: 1.075^(r-20) past R26)
+// Enhanced continuation of Mortuus zombie HP scaling (x1.10 per round past R26)
 static float __cdecl HookDwOdm(int round, const MethodInfo* mi) {
     if (!g_origDwOdm) return 270.f;
     int effR = CalcLoopEffRound(round);
     if (effR <= 26) return g_origDwOdm(effR, mi);
     float base26 = g_origDwOdm(26, mi);
-    return base26 * powf(1.075f, (float)(effR - 26));
+    return base26 * powf(1.10f, (float)(effR - 26));
 }
 
 // Unified Wave Zombie Count override + exact Loop Mode spawn count continuation (+4.5%/round past R26)
@@ -7442,7 +7681,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         int curR = (G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x220)) ? Rd<int>(G.waves, OFF_W_CURROUND) : 0;
         int cyc = (int)g_loopCycles;
         int effR = curR + cyc * 25;
-        float estHp = (effR <= 26) ? (270.f * powf(1.088f, (float)std::max(0, effR - 1))) : (2385.8f * powf(1.075f, (float)(effR - 26)));
+        float estHp = (effR <= 26) ? (270.f * powf(1.088f, (float)std::max(0, effR - 1))) : (2385.8f * powf(1.10f, (float)(effR - 26)));
         int estCnt = (effR <= 26) ? std::max(5, 5 + effR * 4) : std::min(500, (int)roundf(98.f * powf(1.045f, (float)(effR - 26))));
         FillRound(g, RectF(cx, cy, colW, 146.f), 10.f, Color(255, 24, 27, 38));
         StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 145.f), 10.f, Color(140, 148, 128, 255), 1.2f);
@@ -7593,22 +7832,22 @@ static void DrawMenu(Graphics& g, int w, int h) {
         float rw = (x + mw - 22.f) - rx;
         if (rw > 200.f) {
             float ry = contentTop;
-            FillRound(g, RectF(rx, ry, rw, 198.f), 10.f, Color(255, 24, 27, 38));
-            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, 197.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            FillRound(g, RectF(rx, ry, rw, 236.f), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, 235.f), 10.f, Color(140, 148, 128, 255), 1.2f);
             Text(g, T(L"房主防护 (仅房主生效)", L"房主防護 (僅房主生效)", L"Host Protections"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
-            float pcy = ry + 44.f;
-            Toggle(g, rx + 14.f, pcy, rw - 28.f, T(L"防飞 (禁非房主起飞)", L"防飛 (禁非房主起飛)", L"Anti-Fly (Block Non-Host)"), &C.antiFly); pcy += rowT;
-            Toggle(g, rx + 14.f, pcy, rw - 28.f, T(L"防崩溃 (禁召唤与图2功能)", L"防崩潰 (禁召喚與圖2功能)", L"Anti-Crash (Block Summon/Ctrl)"), &C.antiCrash); pcy += rowT + 4.f;
-            TextWrap(g, T(L"开启后通过 Steam 大厅实时下发：防飞禁用非房主起飞；防崩溃禁用非房主「敌人召唤」及「一击必杀/定住/自动清场/立即清光」。",
-                          L"開啟後透過 Steam 大廳即時下發：防飛禁用非房主起飛；防崩潰禁用非房主「敵人召喚」及「一擊必殺/定住/自動清場/立即清光」。",
-                          L"Broadcasts via Steam Lobby: Anti-Fly locks non-host fly; Anti-Crash locks summon & all 4 enemy controls."),
-                     RectF(rx + 14.f, pcy, rw - 28.f, 64.f), DimC(), g_fontS);
+            float pcy = ry + 42.f;
+            Toggle(g, rx + 14.f, pcy, rw - 28.f, T(L"防飞 (禁非房主起飞)", L"防飛 (禁非房主起飛)", L"Anti-Fly (Block Fly)"), &C.antiFly); pcy += rowT;
+            Toggle(g, rx + 14.f, pcy, rw - 28.f, T(L"防崩溃 (禁召唤/控怪)", L"防崩潰 (禁召喚/控怪)", L"Anti-Crash (Block Abuse)"), &C.antiCrash); pcy += rowT + 2.f;
+            TextWrap(g, T(L"通过 Steam 大厅实时下发：\n• 防飞：禁止非房主使用起飞\n• 防崩溃：禁用非房主「敌人召唤」与「一击必杀 / 定住 / 自动清场 / 立即清光」",
+                          L"透過 Steam 大廳即時下發：\n• 防飛：禁止非房主使用起飛\n• 防崩潰：禁用非房主「敵人召喚」與「一擊必殺 / 定住 / 自動清場 / 立即清光」",
+                          L"Synced via Steam Lobby:\n• Anti-Fly: blocks non-host fly\n• Anti-Crash: locks Summon & One-Hit / Freeze / Auto-Clear / Kill-All"),
+                     RectF(rx + 14.f, pcy, rw - 28.f, 94.f), DimC(), g_fontS);
 
-            // Right column Bottom: Third Person Camera + Distance + FOV + Custom Hotkey
-            float ty = ry + 214.f;
-            FillRound(g, RectF(rx, ty, rw, 274.f), 10.f, Color(255, 24, 27, 38));
-            StrokeRound(g, RectF(rx + 0.5f, ty + 0.5f, rw - 1.f, 273.f), 10.f, Color(140, 148, 128, 255), 1.2f);
-            Text(g, T(L"第三视角", L"第三視角", L"Third Person"), RectF(rx + 14.f, ty + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            // Right column Bottom: Third Person Camera + Local 3D Body + Distance + FOV + Custom Hotkey
+            float ty = ry + 250.f;
+            FillRound(g, RectF(rx, ty, rw, 276.f), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ty + 0.5f, rw - 1.f, 275.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"第三视角 (本地3D模型 + 过肩镜头)", L"第三視角 (本機3D模型 + 過肩鏡頭)", L"Third Person (3D Body + Cam)"), RectF(rx + 14.f, ty + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
             float tcy = ty + 44.f;
             Toggle(g, rx + 14.f, tcy, rw - 28.f, T(L"开启第三视角", L"開啟第三視角", L"Enable Third Person"), &C.thirdPerson); tcy += rowT;
             // Custom Hotkey row (works even when menu is closed)
@@ -8205,7 +8444,7 @@ static DWORD WINAPI Worker(LPVOID) {
     C.antiAim = false;
     RestoreFreeze();
     InterlockedExchange(&g_mtSpeedSync, 1);
-    Sleep(80);
+    Sleep(140);
 
     UninstallMainTickHook();
     Sleep(120);
