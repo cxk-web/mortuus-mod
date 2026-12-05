@@ -97,15 +97,20 @@ struct Game {
     Il2CppClass* cCamera = nullptr;
     Il2CppClass* cWaves = nullptr;
     Il2CppClass* cRogue = nullptr;
-    const MethodInfo* mRogueList = nullptr;   // rhj() -> IReadOnlyList<bmy> (current draft offers)
-    const MethodInfo* mRoguePick = nullptr;   // rhl(int index) -> void (take that offer)
+    const MethodInfo* mRogueList = nullptr;       // DungeonRoguelike.uou() -> IReadOnlyList<bvb>
+    const MethodInfo* mRoguePick = nullptr;       // DungeonRoguelike.uqd(int) -> void
+    const MethodInfo* mRogueApplyStats = nullptr; // DungeonRoguelike.upi() -> void
     Il2CppClass* cDev = nullptr;      // Brutalist.Dungeon.DevCheats
     Il2CppClass* cGun = nullptr;      // Brutalist.Guns.GunDebug
-    Il2CppClass* cScore = nullptr;    // scoring config (obfuscated "bfi")
-    Il2CppClass* cPool = nullptr;       // bnb: card pool, all static
-    Il2CppClass* cBmt = nullptr;        // bmt: element status controller
-    Il2CppClass* cBjw = nullptr;        // bjw: element proc chance (pki)
-    Il2CppClass* cBoj = nullptr;        // boj: elite enemy (sfj, RoundEnemyKind)
+    Il2CppClass* cScore = nullptr;    // scoring config (bnl)
+    Il2CppClass* cPool = nullptr;     // bve: built-in roguelike card pool (static)
+    Il2CppClass* cBmt = nullptr;      // buw: element status controller
+    Il2CppClass* cBjw = nullptr;      // brz: weapon upgrades + element proc chance (ssu)
+    Il2CppClass* cMeleeUpg = nullptr; // bsd: melee upgrades (static)
+    Il2CppClass* cPerks = nullptr;    // btd: perk machines + player stat applicator (static)
+    Il2CppClass* cOpticsCat = nullptr;   // xs: optic catalog (bkhd : xq[])
+    Il2CppClass* cPlayerOptic = nullptr; // Brutalist.Guns.PlayerOptic
+    Il2CppClass* cBoj = nullptr;      // bwl: elite enemy (vlz, RoundEnemyKind)
     Il2CppClass* cBni = nullptr;        // bni: heavy boss enemy
     Il2CppClass* cBvy = nullptr;        // bvy: Drone elite
     Il2CppClass* cBwk = nullptr;        // bwk: Ram elite
@@ -125,10 +130,22 @@ struct Game {
     Il2CppClass* cRenderer = nullptr;   // UnityEngine.Renderer
     const MethodInfo* mColliderBounds = nullptr; // Collider.get_bounds() -> Bounds
     const MethodInfo* mRendererBounds = nullptr; // Renderer.get_bounds() -> Bounds
-    const MethodInfo* mCardApply = nullptr;   // bnb.czq(bmy) -> bool
-    const MethodInfo* mCardRandom = nullptr;  // bnb.riu() -> bmy
-    const MethodInfo* mCardAdd = nullptr;     // bnb.riw(bmy) -> void
-    const MethodInfo* mCardGive = nullptr;    // bnb.crz(string id) -> void: applies the card for real
+    const MethodInfo* mCardCanTake = nullptr;     // bve.uum(bvb) -> bool (true = eligible to take!)
+    const MethodInfo* mCardFind = nullptr;        // bve.ush(string id) -> bvb
+    const MethodInfo* mCardStacks = nullptr;      // bve.Stacks(string id) -> int
+    const MethodInfo* mCardTotalOwned = nullptr;  // bve.uuw() -> int (total owned stacks)
+    const MethodInfo* mCardUnlockElem = nullptr;  // bve.uuo(DungeonElement) -> void
+    const MethodInfo* mCardAddCandy = nullptr;    // bve.uuy(CandyStat) -> void
+    const MethodInfo* mCardAddBoost = nullptr;    // bve.uvc(BoostStat) -> void
+    const MethodInfo* mCardGive = nullptr;        // bve.uuv(string id) -> void (official grant)
+    const MethodInfo* mWpnUpgApply = nullptr;     // brz.ssz(string id, bool free) -> bool
+    const MethodInfo* mWpnUpgCurIdx = nullptr;    // brz.ssn() -> int
+    const MethodInfo* mWpnUpgStacks = nullptr;    // brz.Stacks(int idx, string id) -> int
+    const MethodInfo* mMeleeUpgApply = nullptr;   // bsd.suk(string id, bool free) -> bool
+    const MethodInfo* mPerkGive = nullptr;        // btd.tgm(int id) -> void
+    const MethodInfo* mPerkHas = nullptr;         // btd.tgg(int id) -> bool
+    const MethodInfo* mPerkName = nullptr;        // btd.tgl(int id) -> string
+    const MethodInfo* mOpticEquip = nullptr;      // PlayerOptic.Equip(string id, bool announce, bool dropOld)
     Il2CppClass* cGunState = nullptr;   // ProceduralGuns.ccb: live magazine / reserve
     Il2CppClass* cObj = nullptr;      // UnityEngine.Object
     Il2CppClass* cComp = nullptr;     // UnityEngine.Component
@@ -514,20 +531,48 @@ static bool g_gunFire[9] = {};
 static int  g_gunSel = 0;
 static bool g_gunTake = false;
 static bool g_gunPrev = false, g_gunNext = false;
-static int g_cardPage = 0;
-// persistent fire flags: ApplyKeyboard writes these AFTER Button() ran this frame,
-// so a local bool would be thrown away and keyboard activation would never fire.
-static bool g_cardFire[9] = {};
+enum CardCategory { CARD_CAT_BUILTIN = 0, CARD_CAT_WPN_MELEE = 1, CARD_CAT_EXTRA = 2 };
+enum ExtraCardKind { EX_NONE = 0, EX_WPN_UPG, EX_MELEE_UPG, EX_PERK_MACHINE, EX_CANDY, EX_BOOST, EX_OPTIC };
+struct CardEntry {
+    std::string id;
+    std::string title;
+    std::string desc;
+    std::string prereq;
+    int rarity = 0;       // 0=Common 1=Rare 2=Epic
+    int maxStacks = 0;    // 0=infinite, >0=cap
+    int stacks = 0;       // live stacks from game memory
+    int minRound = 0;
+    int elem = 0;         // 0=None 1=Lightning 2=Mechanical 3=Fire 4=Ice 5=Wind
+    bool isAbility = false;
+    bool canTake = true;
+    ExtraCardKind exKind = EX_NONE;
+    int exVal = 0;
+};
+struct CardSnapshot {
+    std::vector<CardEntry> builtin;   // bve.bxrr (all built-in roguelike upgrade cards)
+    std::vector<CardEntry> wpnMelee;  // brz.buqe (weapon) + bsd.busm (melee) upgrade cards
+    std::vector<CardEntry> extra;     // btd perks + bve candy + bve permanent boosts + xs optics
+    int ownedUnique = 0;              // bve.bxru.Count (official Scoreboard/Draft unique cards)
+    int ownedTotal = 0;               // bve.uuw() (official total stacks)
+    int draftOffers = 0;              // current DungeonRoguelike offers count
+    bool inMatch = false;
+    DWORD stamp = 0;
+};
+static CRITICAL_SECTION g_cardCs;
+static bool g_cardCsInit = false;
+static CardSnapshot g_cardSnap;
+static volatile LONG g_cardSnapDirty = 1;
+static void* volatile g_liveRogue = nullptr;
+static DWORD g_lastMtCardMs = 0;
+
+static int  g_cardCat = 0;
+static int  g_cardPage = 0;
 static int  g_cardSel = 0;
+static bool g_cardCatBtn[3] = {};
+static bool g_cardFire[9] = {};
 static bool g_cardTake = false;
-static std::set<std::string> g_granted;      // ids already handed out by the batch button
-static std::vector<int> g_allQueue;
-static bool CardBlocked(const std::string& id) {
-    (void)id;
-    return false;
-}
-static int  g_allPend = 0;
-static int  g_allIdx = 0;
+static std::vector<std::string> g_allQueue;
+static int  g_allTotal = 0;
 static DWORD g_allNext = 0;
 static bool g_cardPrev = false, g_cardNext = false, g_cardRand = false;
 static bool g_cardDraftTry = false;
@@ -669,6 +714,7 @@ static bool ResolveAll(bool firstTime) {
         G.mRogueList = FindMethod(G.cRogue, "uou", 0);
         G.mRoguePick = FindMethod(G.cRogue, "uqd", 1);
         G.mRogueRoll = FindMethod(G.cRogue, "upz", 1);
+        G.mRogueApplyStats = FindMethod(G.cRogue, "upi", 0);
     }
     G.cDev = FindClass("Brutalist.Dungeon", "DevCheats");
     G.cGun = FindClass("Brutalist.Guns", "GunDebug");
@@ -680,15 +726,44 @@ static bool ResolveAll(bool firstTime) {
     }
     G.cPool = FindClass("", "bve");
     if (G.cPool) {
-        G.mCardApply = FindMethod(G.cPool, "uum", 1);
-        G.mCardRandom = FindMethod(G.cPool, "riu", 0);
-        G.mCardAdd = FindMethod(G.cPool, "riw", 1);
-        G.mCardGive = FindMethod(G.cPool, "uuv", 1);   // THE real "grant card by id"
-        G.mCardPtsMul = FindMethod(G.cPool, "usu", 0); // local points multiplier getter
-        L("resolve card pool bve=%p apply=%p give=%p rlk=%p", (void*)G.cPool, (void*)G.mCardApply, (void*)G.mCardGive, (void*)G.mCardPtsMul);
+        G.mCardCanTake    = FindMethod(G.cPool, "uum", 1);    // bve.uum(bvb) -> bool (CanTake)
+        G.mCardFind       = FindMethod(G.cPool, "ush", 1);    // bve.ush(string) -> bvb
+        G.mCardStacks     = FindMethod(G.cPool, "Stacks", 1); // bve.Stacks(string) -> int
+        G.mCardTotalOwned = FindMethod(G.cPool, "uuw", 0);    // bve.uuw() -> int
+        G.mCardUnlockElem = FindMethod(G.cPool, "uuo", 1);    // bve.uuo(DungeonElement) -> void
+        G.mCardAddCandy   = FindMethod(G.cPool, "uuy", 1);    // bve.uuy(CandyStat) -> void
+        G.mCardAddBoost   = FindMethod(G.cPool, "uvc", 1);    // bve.uvc(BoostStat) -> void
+        G.mCardGive       = FindMethod(G.cPool, "uuv", 1);    // bve.uuv(string) -> void (official grant)
+        G.mCardPtsMul     = FindMethod(G.cPool, "usu", 0);    // local points multiplier getter
+        L("resolve card pool bve=%p canTake=%p find=%p stacks=%p give=%p unlockElem=%p candy=%p boost=%p",
+          (void*)G.cPool, (void*)G.mCardCanTake, (void*)G.mCardFind, (void*)G.mCardStacks,
+          (void*)G.mCardGive, (void*)G.mCardUnlockElem, (void*)G.mCardAddCandy, (void*)G.mCardAddBoost);
     }
     G.cBmt = FindClass("", "buw");
     G.cBjw = FindClass("", "brz");
+    if (G.cBjw) {
+        G.mWpnUpgApply  = FindMethod(G.cBjw, "ssz", 2);
+        G.mWpnUpgCurIdx = FindMethod(G.cBjw, "ssn", 0);
+        G.mWpnUpgStacks = FindMethod(G.cBjw, "Stacks", 2);
+    }
+    G.cMeleeUpg = FindClass("", "bsd");
+    if (G.cMeleeUpg) {
+        G.mMeleeUpgApply = FindMethod(G.cMeleeUpg, "suk", 2);
+    }
+    G.cPerks = FindClass("", "btd");
+    if (G.cPerks) {
+        G.mPerkGive = FindMethod(G.cPerks, "tgm", 1);
+        G.mPerkHas  = FindMethod(G.cPerks, "tgg", 1);
+        G.mPerkName = FindMethod(G.cPerks, "tgl", 1);
+    }
+    G.cOpticsCat = FindClass("", "xs");
+    G.cPlayerOptic = FindClass("Brutalist.Guns", "PlayerOptic");
+    if (G.cPlayerOptic) {
+        G.mOpticEquip = FindMethod(G.cPlayerOptic, "Equip", 3);
+    }
+    L("resolve extra cards wpn=%p(%p) melee=%p(%p) perks=%p(%p) optics=%p(%p)",
+      (void*)G.cBjw, (void*)G.mWpnUpgApply, (void*)G.cMeleeUpg, (void*)G.mMeleeUpgApply,
+      (void*)G.cPerks, (void*)G.mPerkGive, (void*)G.cPlayerOptic, (void*)G.mOpticEquip);
     G.cBoj = FindClass("", "bwl");
     G.cBni = FindClass("", "bvl");
     G.cBvy = FindClass("", "cdy");
@@ -1592,7 +1667,7 @@ static bool g_waveSaved = false;
 static bool g_freezeWasOn = false;
 
 // ---- Main-thread action queue (executed inside hooked Update, zero FindAll/type calls!) ----
-enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN };
+enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_PICK_DRAFT, MT_GIVE_EXTRA_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN };
 static volatile LONG g_loopCycles = 0;
 static void* g_loopWavesPtr = nullptr;
 static int g_loopLastAppliedRound = -1;
@@ -1624,6 +1699,263 @@ static void QueueMtJob(MtJobKind kind, const std::string& str = "", void* ptr = 
 }
 
 static int RogueOffers(void* inst); // forward decl
+
+static std::string ReadIl2CppAscii(void* str, int maxLen = 180) {
+    if (!str || IsBadReadPtr(str, 0x18) || !g_api.string_chars) return "";
+    uint16_t* c = g_api.string_chars((Il2CppString*)str);
+    if (!c || IsBadReadPtr(c, 2)) return "";
+    std::string out;
+    out.reserve(64);
+    for (int k = 0; k < maxLen && c[k]; ++k) {
+        uint16_t ch = c[k];
+        if (ch == '\r') continue;
+        if (ch < 128) out.push_back((char)ch);
+        else out.push_back('?');
+    }
+    return out;
+}
+
+static int QueryCardStacksMT(const std::string& id) {
+    if (id.empty() || !G.mCardStacks || !g_api.string_new) return 0;
+    Il2CppString* sid = g_api.string_new(id.c_str());
+    if (!sid) return 0;
+    void* argv[1] = { sid };
+    Il2CppObject* exc = nullptr;
+    Il2CppObject* r = InvokeObj(G.mCardStacks, nullptr, argv, &exc);
+    if (exc || !r) return 0;
+    return *(int*)((char*)r + 0x10);
+}
+
+static void RefreshCardSnapshotOnMainThread() {
+    if (!g_running || !g_cardCsInit || !G.cPool) return;
+    static DWORD lastMs = 0;
+    DWORD now = GetTickCount();
+    bool dirty = (InterlockedExchange(&g_cardSnapDirty, 0) != 0);
+    if (!dirty && now - lastMs < 400) return;
+    lastMs = now;
+
+    CardSnapshot snap;
+    snap.stamp = now;
+    void* rogue = g_liveRogue;
+    snap.inMatch = (rogue != nullptr && UnityAlive(rogue));
+    if (snap.inMatch) snap.draftOffers = RogueOffers(rogue);
+
+    // 1. Official built-in roguelike card pool: bve.bxrr (dynamically reads all cards)
+    static FieldInfo* fBxrr = nullptr;
+    static FieldInfo* fBxru = nullptr;
+    static FieldInfo* fBxwe = nullptr;
+    static FieldInfo* fBxwg = nullptr;
+    if (!fBxrr) fBxrr = g_api.class_get_field_from_name(G.cPool, "bxrr");
+    if (!fBxru) fBxru = g_api.class_get_field_from_name(G.cPool, "bxru");
+    if (!fBxwe) fBxwe = g_api.class_get_field_from_name(G.cPool, "bxwe");
+    if (!fBxwg) fBxwg = g_api.class_get_field_from_name(G.cPool, "bxwg");
+
+    if (fBxru) {
+        void* ru = nullptr; g_api.field_static_get_value(fBxru, &ru);
+        if (ru && !IsBadReadPtr(ru, 0x20)) snap.ownedUnique = Rd<int>(ru, 0x18);
+    }
+    snap.ownedTotal = 0;
+
+    if (fBxrr) {
+        void* lst = nullptr; g_api.field_static_get_value(fBxrr, &lst);
+        if (lst && !IsBadReadPtr(lst, 0x20)) {
+            void* items = Rd<void*>(lst, 0x10);
+            int sz = Rd<int>(lst, 0x18);
+            if (items && !IsBadReadPtr(items, 0x20) && sz > 0) {
+                int cap = (int)g_api.array_length((Il2CppObject*)items);
+                if (sz > cap) sz = cap;
+                if (sz > 512) sz = 512;
+                snap.builtin.reserve((size_t)sz);
+                for (int i = 0; i < sz; ++i) {
+                    void* card = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                    if (!card || IsBadReadPtr(card, 0x50)) continue;
+                    CardEntry e;
+                    void* sId = Rd<void*>(card, 0x10);
+                    e.id = ReadIl2CppAscii(sId, 96);
+                    if (e.id.empty()) continue;
+                    e.title = ReadIl2CppAscii(Rd<void*>(card, 0x18), 96);
+                    if (e.title.empty()) e.title = e.id;
+                    e.desc = ReadIl2CppAscii(Rd<void*>(card, 0x20), 220);
+                    e.rarity = Rd<int>(card, 0x28);
+                    e.maxStacks = Rd<int>(card, 0x2C);
+                    e.isAbility = (Rd<unsigned char>(card, 0x30) != 0);
+                    e.prereq = ReadIl2CppAscii(Rd<void*>(card, 0x38), 96);
+                    e.elem = (int)Rd<unsigned char>(card, 0x40);
+                    e.minRound = Rd<int>(card, 0x44);
+                    if (G.mCardStacks && sId) {
+                        void* a1[1] = { sId };
+                        Il2CppObject* exc = nullptr;
+                        Il2CppObject* r = InvokeObj(G.mCardStacks, nullptr, a1, &exc);
+                        if (!exc && r) e.stacks = *(int*)((char*)r + 0x10);
+                    }
+                    if (e.stacks > 0) snap.ownedTotal += e.stacks;
+                    if (G.mCardCanTake) {
+                        void* a1[1] = { card };
+                        Il2CppObject* exc = nullptr;
+                        Il2CppObject* r = InvokeObj(G.mCardCanTake, nullptr, a1, &exc);
+                        if (!exc && r) e.canTake = (*(unsigned char*)((char*)r + 0x10) != 0);
+                    }
+                    snap.builtin.push_back(std::move(e));
+                }
+            }
+        }
+    }
+
+    // 2. Weapon & Melee upgrade cards (brz.buqe + bsd.busm)
+    int curGunIdx = -1;
+    if (G.mWpnUpgCurIdx) {
+        Il2CppObject* exc = nullptr;
+        Il2CppObject* r = InvokeObj(G.mWpnUpgCurIdx, nullptr, nullptr, &exc);
+        if (!exc && r) curGunIdx = *(int*)((char*)r + 0x10);
+    }
+    if (G.cBjw) {
+        static FieldInfo* fBuqe = nullptr;
+        if (!fBuqe) fBuqe = g_api.class_get_field_from_name(G.cBjw, "buqe");
+        void* arr = nullptr; if (fBuqe) g_api.field_static_get_value(fBuqe, &arr);
+        if (arr && !IsBadReadPtr(arr, 0x20)) {
+            int len = (int)g_api.array_length((Il2CppObject*)arr);
+            if (len > 64) len = 64;
+            for (int i = 0; i < len; ++i) {
+                void* u = Rd<void*>(arr, 0x20 + (size_t)i * 8);
+                if (!u || IsBadReadPtr(u, 0x30)) continue;
+                CardEntry e;
+                void* sId = Rd<void*>(u, 0x10);
+                e.id = ReadIl2CppAscii(sId, 64);
+                if (e.id.empty()) continue;
+                e.title = "[枪械] " + ReadIl2CppAscii(Rd<void*>(u, 0x18), 64);
+                e.desc = ReadIl2CppAscii(Rd<void*>(u, 0x20), 180);
+                std::string note = ReadIl2CppAscii(Rd<void*>(u, 0x28), 100);
+                if (!note.empty()) { if (!e.desc.empty()) e.desc += "\n"; e.desc += note; }
+                e.rarity = 1;
+                e.exKind = EX_WPN_UPG;
+                if (curGunIdx >= 0 && G.mWpnUpgStacks && sId) {
+                    int idxCopy = curGunIdx;
+                    void* a2[2] = { &idxCopy, sId };
+                    Il2CppObject* exc = nullptr;
+                    Il2CppObject* r = InvokeObj(G.mWpnUpgStacks, nullptr, a2, &exc);
+                    if (!exc && r) e.stacks = *(int*)((char*)r + 0x10);
+                }
+                snap.wpnMelee.push_back(std::move(e));
+            }
+        }
+    }
+    if (G.cMeleeUpg) {
+        static FieldInfo* fBusm = nullptr;
+        if (!fBusm) fBusm = g_api.class_get_field_from_name(G.cMeleeUpg, "busm");
+        void* arr = nullptr; if (fBusm) g_api.field_static_get_value(fBusm, &arr);
+        if (arr && !IsBadReadPtr(arr, 0x20)) {
+            int len = (int)g_api.array_length((Il2CppObject*)arr);
+            if (len > 32) len = 32;
+            for (int i = 0; i < len; ++i) {
+                void* u = Rd<void*>(arr, 0x20 + (size_t)i * 8);
+                if (!u || IsBadReadPtr(u, 0x30)) continue;
+                CardEntry e;
+                e.id = ReadIl2CppAscii(Rd<void*>(u, 0x10), 64);
+                if (e.id.empty()) continue;
+                e.title = "[近战] " + ReadIl2CppAscii(Rd<void*>(u, 0x18), 64);
+                e.desc = ReadIl2CppAscii(Rd<void*>(u, 0x20), 180);
+                std::string note = ReadIl2CppAscii(Rd<void*>(u, 0x28), 100);
+                if (!note.empty()) { if (!e.desc.empty()) e.desc += "\n"; e.desc += note; }
+                e.rarity = 1;
+                e.exKind = EX_MELEE_UPG;
+                snap.wpnMelee.push_back(std::move(e));
+            }
+        }
+    }
+
+    // 3. Extended game upgrades: Perk Machines (btd 0..7), CandyStat (0..5), BoostStat (0..5), Optics (xs.bkhd)
+    if (G.cPerks && G.mPerkGive) {
+        static const char* kPerkTitles[8] = {
+            "特长: 生命上限 125", "特长: 2x 换弹速度", "特长: +20% 射速", "特长: +22% 移速",
+            "特长: 濒死核爆满血", "特长: 倒地自救", "特长: 击杀掉弹药箱", "特长: 倒地保特长"
+        };
+        for (int i = 0; i < 8; ++i) {
+            CardEntry e;
+            char idb[32]; snprintf(idb, sizeof(idb), "perk_%d", i);
+            e.id = idb;
+            e.title = kPerkTitles[i];
+            e.maxStacks = 1;
+            e.rarity = 2;
+            e.exKind = EX_PERK_MACHINE;
+            e.exVal = i;
+            if (G.mPerkName) {
+                int idx = i; void* a1[1] = { &idx };
+                Il2CppObject* exc = nullptr;
+                Il2CppObject* rn = InvokeObj(G.mPerkName, nullptr, a1, &exc);
+                if (!exc && rn) e.desc = ReadIl2CppAscii(rn, 180);
+            }
+            if (G.mPerkHas) {
+                int idx = i; void* a1[1] = { &idx };
+                Il2CppObject* exc = nullptr;
+                Il2CppObject* rh = InvokeObj(G.mPerkHas, nullptr, a1, &exc);
+                if (!exc && rh) e.stacks = (*(unsigned char*)((char*)rh + 0x10) != 0) ? 1 : 0;
+            }
+            e.canTake = (e.stacks == 0);
+            snap.extra.push_back(std::move(e));
+        }
+    }
+    {
+        static const char* kCandyNames[6] = { "糖果: 射速", "糖果: 步速", "糖果: 冲刺", "糖果: 血量", "糖果: 备弹", "糖果: 换弹" };
+        static const char* kCandyIds[6]   = { "candy_firerate", "candy_walk", "candy_sprint", "candy_health", "candy_reserve", "candy_reload" };
+        void* arr = nullptr; if (fBxwe) g_api.field_static_get_value(fBxwe, &arr);
+        int arrLen = (arr && !IsBadReadPtr(arr, 0x20)) ? (int)g_api.array_length((Il2CppObject*)arr) : 0;
+        for (int i = 0; i < 6; ++i) {
+            CardEntry e;
+            e.id = kCandyIds[i]; e.title = kCandyNames[i];
+            e.desc = "自动售货机永久糖果强化 (bve.CandyStat)";
+            e.rarity = 0; e.maxStacks = 0; e.exKind = EX_CANDY; e.exVal = i;
+            if (i < arrLen) e.stacks = Rd<int>(arr, 0x20 + (size_t)i * 4);
+            snap.extra.push_back(std::move(e));
+        }
+    }
+    {
+        static const char* kBoostNames[6] = { "永久加成: 伤害", "永久加成: 射速", "永久加成: 换弹", "永久加成: 移速", "永久加成: 生命上限", "永久加成: 爆头伤害" };
+        static const char* kBoostIds[6]   = { "boost_damage", "boost_firerate", "boost_reload", "boost_move", "boost_maxhp", "boost_headshot" };
+        void* arr = nullptr; if (fBxwg) g_api.field_static_get_value(fBxwg, &arr);
+        int arrLen = (arr && !IsBadReadPtr(arr, 0x20)) ? (int)g_api.array_length((Il2CppObject*)arr) : 0;
+        for (int i = 0; i < 6; ++i) {
+            CardEntry e;
+            e.id = kBoostIds[i]; e.title = kBoostNames[i];
+            e.desc = "永久属性提升 (bve.BoostStat)";
+            e.rarity = 1; e.maxStacks = 0; e.exKind = EX_BOOST; e.exVal = i;
+            if (i < arrLen) e.stacks = Rd<int>(arr, 0x20 + (size_t)i * 4);
+            snap.extra.push_back(std::move(e));
+        }
+    }
+    if (G.cOpticsCat && G.mOpticEquip) {
+        static FieldInfo* fBkhd = nullptr;
+        if (!fBkhd) fBkhd = g_api.class_get_field_from_name(G.cOpticsCat, "bkhd");
+        void* arr = nullptr; if (fBkhd) g_api.field_static_get_value(fBkhd, &arr);
+        if (arr && !IsBadReadPtr(arr, 0x20)) {
+            int len = (int)g_api.array_length((Il2CppObject*)arr);
+            if (len > 32) len = 32;
+            for (int i = 0; i < len; ++i) {
+                void* o = Rd<void*>(arr, 0x20 + (size_t)i * 8);
+                if (!o || IsBadReadPtr(o, 0x30)) continue;
+                CardEntry e;
+                e.id = ReadIl2CppAscii(Rd<void*>(o, 0x10), 64);
+                if (e.id.empty()) continue;
+                e.title = "[瞄具] " + ReadIl2CppAscii(Rd<void*>(o, 0x18), 64);
+                e.desc = "直接为当前武器装配该光学瞄具 (" + ReadIl2CppAscii(Rd<void*>(o, 0x20), 64) + ")";
+                e.rarity = 2; e.maxStacks = 0; e.exKind = EX_OPTIC; e.exVal = i;
+                snap.extra.push_back(std::move(e));
+            }
+        }
+    }
+
+    if (TryEnterCriticalSection(&g_cardCs)) {
+        g_cardSnap = std::move(snap);
+        LeaveCriticalSection(&g_cardCs);
+    }
+}
+
+static bool CopyCardSnapshot(CardSnapshot* out) {
+    if (!out || !g_cardCsInit) return false;
+    EnterCriticalSection(&g_cardCs);
+    *out = g_cardSnap;
+    LeaveCriticalSection(&g_cardCs);
+    return true;
+}
 
 static void SyncBlzFreezeOnMainThread() {
     if (!g_running || !G.waves || !UnityAlive(G.waves)) return;
@@ -1712,29 +2044,177 @@ static void RunMtQueueOneTick() {
             }
             continue;
         }
-        // Only run 1 card/reroll job per main-thread frame
+        // Only run 1 card/reroll/extra job per main-thread frame with pacing guard
         if (killed > 0 || toggled > 0) break;
+        if (job.kind == MT_GIVE_CARD || job.kind == MT_PICK_DRAFT || job.kind == MT_GIVE_EXTRA_CARD) {
+            DWORD nowMs = GetTickCount();
+            if (nowMs - g_lastMtCardMs < 60) break; // keep Unity UI / bva / Scoreboard rebuilds smooth & crash-free
+            g_lastMtCardMs = nowMs;
+        }
         g_mtQueue.erase(g_mtQueue.begin());
         if (job.kind == MT_GIVE_CARD) {
-            if (G.cPool) SetStB(G.cPool, "bxwb", 0); // allow multi-element perks
-            if (G.mCardGive && g_api.string_new) {
-                Il2CppString* sid = g_api.string_new(job.str.c_str());
-                if (sid) {
-                    L("card give [MT]: calling crz('%s')", job.str.c_str());
-                    void* argv[1] = { sid };
+            void* rogue = g_liveRogue;
+            if (!rogue || !UnityAlive(rogue)) {
+                L("card give [MT]: skipped '%s' (no active match)", job.str.c_str());
+                break;
+            }
+            if (!G.cPool || !G.mCardGive || !g_api.string_new) break;
+            Il2CppString* sid = g_api.string_new(job.str.c_str());
+            if (!sid) break;
+
+            // Look up official bvb card object via bve.ush(id)
+            void* card = nullptr;
+            if (G.mCardFind) {
+                void* fa[1] = { sid };
+                Il2CppObject* fexc = nullptr;
+                card = InvokeObj(G.mCardFind, nullptr, fa, &fexc);
+                if (fexc) card = nullptr;
+            }
+            if (!card || IsBadReadPtr(card, 0x50)) {
+                L("card give [MT]: '%s' not found in bve pool, skipped", job.str.c_str());
+                break;
+            }
+
+            int maxS = Rd<int>(card, 0x2C);
+            int curS = QueryCardStacksMT(job.str);
+            if (maxS > 0 && curS >= maxS) {
+                L("card give [MT]: '%s' already at cap (%d/%d), skipped", job.str.c_str(), curS, maxS);
+                InterlockedExchange(&g_cardSnapDirty, 1);
+                break;
+            }
+            if (maxS == 0 && curS >= 99) {
+                L("card give [MT]: '%s' reached safety cap (%d/99), skipped", job.str.c_str(), curS);
+                break;
+            }
+
+            // Auto-grant prerequisite first on its own tick so only 1 bve.uuv runs per frame
+            std::string preId = ReadIl2CppAscii(Rd<void*>(card, 0x38), 96);
+            if (!preId.empty() && QueryCardStacksMT(preId) <= 0) {
+                SetStB(G.cPool, "bxwb", 0);
+                Il2CppString* spre = g_api.string_new(preId.c_str());
+                if (spre) {
+                    void* pa[1] = { spre };
+                    Il2CppObject* pexc = nullptr;
+                    InvokeObj(G.mCardGive, nullptr, pa, &pexc);
+                    int preAfter = QueryCardStacksMT(preId);
+                    L("card give [MT]: auto-prereq '%s' -> stacks=%d exc=%p (re-queuing '%s')",
+                      preId.c_str(), preAfter, (void*)pexc, job.str.c_str());
+                    if (!pexc && preAfter > 0) {
+                        g_mtQueue.insert(g_mtQueue.begin(), job);
+                    }
+                    InterlockedExchange(&g_cardSnapDirty, 1);
+                }
+                break;
+            }
+
+            // Multi-element unlock: clear single-element lock AND register element in bve.bxrt via bve.uuo
+            unsigned char elem = Rd<unsigned char>(card, 0x40);
+            SetStB(G.cPool, "bxwb", 0);
+            if (elem != 0 && G.mCardUnlockElem) {
+                unsigned char el = elem;
+                void* ea[1] = { &el };
+                Il2CppObject* eexc = nullptr;
+                InvokeObj(G.mCardUnlockElem, nullptr, ea, &eexc);
+            }
+
+            void* argv[1] = { sid };
+            Il2CppObject* exc = nullptr;
+            InvokeObj(G.mCardGive, nullptr, argv, &exc);
+            int afterS = QueryCardStacksMT(job.str);
+            int ownedUnique = 0;
+            {
+                static FieldInfo* fRu = nullptr;
+                if (!fRu && G.cPool) fRu = g_api.class_get_field_from_name(G.cPool, "bxru");
+                void* ru = nullptr; if (fRu) g_api.field_static_get_value(fRu, &ru);
+                if (ru && !IsBadReadPtr(ru, 0x20)) ownedUnique = Rd<int>(ru, 0x18);
+            }
+            L("card give [MT]: bve.uuv('%s') stacks %d -> %d (max=%d elem=%d ownedUnique=%d exc=%p)",
+              job.str.c_str(), curS, afterS, maxS, (int)elem, ownedUnique, (void*)exc);
+            InterlockedExchange(&g_cardSnapDirty, 1);
+        } else if (job.kind == MT_PICK_DRAFT) {
+            void* inst = (job.ptr && UnityAlive(job.ptr)) ? job.ptr : g_liveRogue;
+            if (inst && UnityAlive(inst) && !IsBadReadPtr(inst, 0xC0) && G.mRoguePick) {
+                int before = RogueOffers(inst);
+                if (before > 0) {
+                    int idx = job.ival >= 0 ? job.ival : 0;
+                    if (idx >= before) idx = 0;
+                    void* argv[1] = { &idx };
                     Il2CppObject* exc = nullptr;
-                    InvokeObj(G.mCardGive, nullptr, argv, &exc);
-                    L("card give [MT]: crz('%s') exc=%p", job.str.c_str(), (void*)exc);
-                    if (!exc) g_granted.insert(job.str);
+                    InvokeObj(G.mRoguePick, inst, argv, &exc);
+                    int after = RogueOffers(inst);
+                    L("draft pick [MT]: uqd(%d) offers %d -> %d exc=%p", idx, before, after, (void*)exc);
+                    InterlockedExchange(&g_cardSnapDirty, 1);
                 }
             }
+        } else if (job.kind == MT_GIVE_EXTRA_CARD) {
+            void* rogue = g_liveRogue;
+            if (!rogue || !UnityAlive(rogue)) {
+                L("extra card [MT]: skipped '%s' (no active match)", job.str.c_str());
+                break;
+            }
+            ExtraCardKind kind = (ExtraCardKind)job.ival;
+            int val = job.ival2;
+            Il2CppObject* exc = nullptr;
+            if (kind == EX_WPN_UPG && G.mWpnUpgApply && g_api.string_new) {
+                Il2CppString* sid = g_api.string_new(job.str.c_str());
+                unsigned char freeFlag = 1;
+                void* a2[2] = { sid, &freeFlag };
+                Il2CppObject* r = sid ? InvokeObj(G.mWpnUpgApply, nullptr, a2, &exc) : nullptr;
+                int ok = (!exc && r) ? (int)*(unsigned char*)((char*)r + 0x10) : 0;
+                L("extra card [MT]: brz.ssz('%s', free=1) -> ok=%d exc=%p", job.str.c_str(), ok, (void*)exc);
+            } else if (kind == EX_MELEE_UPG && G.mMeleeUpgApply && g_api.string_new) {
+                Il2CppString* sid = g_api.string_new(job.str.c_str());
+                unsigned char freeFlag = 1;
+                void* a2[2] = { sid, &freeFlag };
+                Il2CppObject* r = sid ? InvokeObj(G.mMeleeUpgApply, nullptr, a2, &exc) : nullptr;
+                int ok = (!exc && r) ? (int)*(unsigned char*)((char*)r + 0x10) : 0;
+                L("extra card [MT]: bsd.suk('%s', free=1) -> ok=%d exc=%p", job.str.c_str(), ok, (void*)exc);
+            } else if (kind == EX_PERK_MACHINE && G.mPerkGive) {
+                bool has = false;
+                if (G.mPerkHas) {
+                    int idx = val; void* a1[1] = { &idx };
+                    Il2CppObject* rh = InvokeObj(G.mPerkHas, nullptr, a1, &exc);
+                    if (!exc && rh) has = (*(unsigned char*)((char*)rh + 0x10) != 0);
+                }
+                if (!has) {
+                    int idx = val; void* a1[1] = { &idx }; exc = nullptr;
+                    InvokeObj(G.mPerkGive, nullptr, a1, &exc);
+                    L("extra card [MT]: btd.tgm(%d) exc=%p", val, (void*)exc);
+                } else {
+                    L("extra card [MT]: btd perk %d already owned, skipped", val);
+                }
+            } else if (kind == EX_CANDY && G.mCardAddCandy) {
+                unsigned char st = (unsigned char)val; void* a1[1] = { &st };
+                InvokeObj(G.mCardAddCandy, nullptr, a1, &exc);
+                L("extra card [MT]: bve.uuy(CandyStat=%d) exc=%p", val, (void*)exc);
+            } else if (kind == EX_BOOST && G.mCardAddBoost) {
+                unsigned char st = (unsigned char)val; void* a1[1] = { &st };
+                InvokeObj(G.mCardAddBoost, nullptr, a1, &exc);
+                L("extra card [MT]: bve.uvc(BoostStat=%d) exc=%p", val, (void*)exc);
+            } else if (kind == EX_OPTIC && G.cPlayerOptic && G.mOpticEquip && g_api.string_new) {
+                static FieldInfo* fOptInst = nullptr;
+                if (!fOptInst) fOptInst = g_api.class_get_field_from_name(G.cPlayerOptic, "<bkjv>k__BackingField");
+                void* po = nullptr; if (fOptInst) g_api.field_static_get_value(fOptInst, &po);
+                if (po && UnityAlive(po)) {
+                    Il2CppString* sid = g_api.string_new(job.str.c_str());
+                    unsigned char ann = 1, drop = 0;
+                    void* a3[3] = { sid, &ann, &drop };
+                    if (sid) InvokeObj(G.mOpticEquip, po, a3, &exc);
+                    L("extra card [MT]: PlayerOptic.Equip('%s') exc=%p", job.str.c_str(), (void*)exc);
+                } else {
+                    L("extra card [MT]: PlayerOptic instance unavailable for '%s'", job.str.c_str());
+                }
+            }
+            InterlockedExchange(&g_cardSnapDirty, 1);
         } else if (job.kind == MT_REROLL_DRAFT) {
-            if (job.ptr && !IsBadReadPtr(job.ptr, 0xC0) && G.mRogueRoll) {
+            void* inst = (job.ptr && UnityAlive(job.ptr)) ? job.ptr : g_liveRogue;
+            if (inst && UnityAlive(inst) && !IsBadReadPtr(inst, 0xC0) && G.mRogueRoll) {
                 int cnt = job.ival > 0 ? job.ival : 3;
                 void* argv[1] = { &cnt };
                 Il2CppObject* exc = nullptr;
-                InvokeObj(G.mRogueRoll, job.ptr, argv, &exc);
-                L("draft reroll [MT]: riq(%d) exc=%p offers=%d", cnt, (void*)exc, RogueOffers(job.ptr));
+                InvokeObj(G.mRogueRoll, inst, argv, &exc);
+                L("draft reroll [MT]: upz(%d) exc=%p offers=%d", cnt, (void*)exc, RogueOffers(inst));
+                InterlockedExchange(&g_cardSnapDirty, 1);
             }
         } else if (job.kind == MT_REFRESH_SCORE) {
             if (job.ptr && UnityAlive(job.ptr) && !IsBadReadPtr(job.ptr, 0x68) && G.mScoreSet) {
@@ -2038,6 +2518,7 @@ static void HookMainTick(void* self, const MethodInfo* m) {
     SyncBlzFreezeOnMainThread();
     UpdateVisibilityOnMainThread();
     UpdateEliteBoundsOnMainThread();
+    RefreshCardSnapshotOnMainThread();
     RunMtQueueOneTick();
     if (g_mtOrigTick) ((void(*)(void*, const MethodInfo*))g_mtOrigTick)(self, m);
 }
@@ -3171,167 +3652,86 @@ static const char* RogueOfferName(void* inst, int i) {
 }
 
 static int PickDraftCards(int maxPicks) {
+    if (g_mtTicks <= 0) { L("draft pick: deferred (MT hook not active)"); return 0; }
     void* inst = RogueInst();
-    if (!inst || !G.mRoguePick) return 0;
-    int picked = 0;
-    for (int i = 0; i < maxPicks; ++i) {
-        int before = RogueOffers(inst);
-        if (before <= 0) break;
-        int idx = 0;
-        void* argv[1] = { &idx };
-        Il2CppObject* exc = nullptr;
-        InvokeObj(G.mRoguePick, inst, argv, &exc);
-        int after = RogueOffers(inst);
-        L("card pick: offers %d -> %d exc=%p next='%s'", before, after, (void*)exc, RogueOfferName(inst, 0));
-        ++picked;
-        if (after >= before) break;
-    }
-    return picked;
+    if (!inst || !UnityAlive(inst) || !G.mRoguePick) return 0;
+    int offers = RogueOffers(inst);
+    if (offers <= 0) return 0;
+    int cnt = std::min(maxPicks, offers);
+    // Queue 1 draft pick onto the main thread to avoid Unity UI / DOTween cross-thread crashes
+    QueueMtJob(MT_PICK_DRAFT, "", inst, 0, 0);
+    L("draft pick: queued MT uqd(0) (offers=%d, want=%d)", offers, cnt);
+    return 1;
 }
 
-// ---- card pool: bnb.bror is the full card list (List<bmy> static field) ----
-static void* PoolItems(int* countOut) {
-    if (countOut) *countOut = 0;
-    if (!G.cPool) return nullptr;
-    static FieldInfo* f = nullptr;
-    if (!f) f = g_api.class_get_field_from_name(G.cPool, "bxrr");
-    if (!f) return nullptr;
-    void* lst = nullptr; g_api.field_static_get_value(f, &lst);
-    if (!lst) return nullptr;
-    void* items = nullptr; memcpy(&items, (char*)lst + 0x10, 8);
-    int size = 0; memcpy(&size, (char*)lst + 0x18, 4);
-    if (countOut) *countOut = size;
-    return items;
-}
-
-static void* PoolCard(int i) {
-    int n = 0; void* items = PoolItems(&n);
-    if (!items || i < 0 || i >= n) return nullptr;
-    void* card = nullptr; memcpy(&card, (char*)items + 0x20 + (size_t)i * 8, 8);
-    return card;
-}
-
-static const char* PoolCardField(int i, int off) {
-    static char buf[96]; buf[0] = 0;
-    void* card = PoolCard(i);
-    if (!card) return buf;
-    void* str = nullptr; memcpy(&str, (char*)card + off, 8);
-    if (!str) return buf;
-    uint16_t* c = g_api.string_chars((Il2CppString*)str);
-    if (!c) return buf;
-    int k = 0;
-    while (c[k] && k < 90) { buf[k] = (char)(c[k] < 128 ? c[k] : '?'); ++k; }
-    buf[k] = 0;
-    return buf;
-}
-
-static const char* PoolCardTitle(int i) { return PoolCardField(i, 0x18); }   // "Speed Loader"
-
-static const char* PoolCardName(int i) {
-    static char buf[96]; buf[0] = 0;
-    void* card = PoolCard(i);
-    if (!card) return buf;
-    void* str = nullptr; memcpy(&str, (char*)card + 0x10, 8);
-    if (!str) return buf;
-    uint16_t* c = g_api.string_chars((Il2CppString*)str);
-    if (!c) return buf;
-    int k = 0;
-    while (c[k] && k < 90) { buf[k] = (char)(c[k] < 128 ? c[k] : '?'); ++k; }
-    buf[k] = 0;
-    return buf;
-}
-
-// bnb.crz(string cardId) is the game's own "grant this card" entry:
-// verified live -- crz("mags") raised ccb reloadSpeedMultiplier 1.000 -> 1.080,
-// crz("pockets") raised reserve 80 -> 92. No draft needed, works mid-round.
-static bool GiveCardIndex(int i) {
-    void* card = PoolCard(i);
-    if (!card) { L("card give: index %d out of range", i); return false; }
-    const char* id = PoolCardName(i);
-    const char* title = PoolCardTitle(i);
-    if (!G.mCardGive || !g_api.string_new) { L("card give: crz/string_new missing"); return false; }
-
-    if (g_granted.count(id)) {
-        L("card give: '%s' already granted by us, skipped", id);
+static bool GiveCardEntry(const CardEntry& e) {
+    if (g_mtTicks <= 0) {
+        L("card give: skipped '%s' (MT hook not active -- refusing unsafe off-thread call)", e.id.c_str());
         return false;
     }
-
-    if (G.mCardApply) {
-        void* a1[1] = { card };
-        Il2CppObject* e2 = nullptr;
-        Il2CppObject* r = InvokeObj(G.mCardApply, nullptr, a1, &e2);
-        int owned = 0;
-        if (r) memcpy(&owned, (char*)r + 0x10, 1);
-        if (owned) { L("card give: '%s' already owned (czq=1), skipped", id); return false; }
+    if (!g_liveRogue || !UnityAlive(g_liveRogue)) {
+        L("card give: skipped '%s' (not in an active match)", e.id.c_str());
+        return false;
     }
-
-    if (g_mtTicks > 0) {
-        QueueMtJob(MT_GIVE_CARD, id, nullptr, 0);
-        L("card give: queued '%s' (%s) onto MT", id, title);
+    if (e.exKind == EX_NONE) {
+        if (e.maxStacks > 0 && e.stacks >= e.maxStacks) {
+            L("card give: '%s' already maxed (%d/%d), skipped", e.id.c_str(), e.stacks, e.maxStacks);
+            return false;
+        }
+        QueueMtJob(MT_GIVE_CARD, e.id, nullptr, 0, 0);
+        L("card give: queued built-in '%s' (%s) cur=%d/%d", e.id.c_str(), e.title.c_str(), e.stacks, e.maxStacks);
+        return true;
+    } else {
+        if (e.exKind == EX_PERK_MACHINE && e.stacks > 0) {
+            L("extra card: perk '%s' already owned, skipped", e.id.c_str());
+            return false;
+        }
+        QueueMtJob(MT_GIVE_EXTRA_CARD, e.id, nullptr, (int)e.exKind, e.exVal);
+        L("extra card: queued '%s' kind=%d val=%d", e.id.c_str(), (int)e.exKind, e.exVal);
         return true;
     }
-
-    if (G.cPool) SetStB(G.cPool, "bxwb", 0);
-    Il2CppString* sid = g_api.string_new(id);
-    if (!sid) { L("card give: string_new('%s') failed", id); return false; }
-    L("card give [direct]: crz('%s' / %s)", id, title);
-    void* argv[1] = { sid };
-    Il2CppObject* exc = nullptr;
-    InvokeObj(G.mCardGive, nullptr, argv, &exc);
-    L("card give [direct]: crz('%s') exc=%p", id, (void*)exc);
-    if (!exc) g_granted.insert(id);
-    return exc == nullptr;
 }
 
 static void TryStartDraft() {
+    if (g_mtTicks <= 0) { L("draft reroll: skipped (MT hook not active)"); return; }
     void* inst = RogueInst();
-    if (!inst) { L("draft reroll: no roguelike instance"); return; }
+    if (!inst || !UnityAlive(inst)) { L("draft reroll: no roguelike instance"); return; }
     if (G.mRogueRoll) {
-        if (g_mtTicks > 0) {
-            QueueMtJob(MT_REROLL_DRAFT, "", inst, 3);
-            L("draft reroll: queued riq(3) inst=%p offers=%d", inst, RogueOffers(inst));
-        } else {
-            int cnt = 3; void* a[1] = { &cnt };
-            Il2CppObject* exc = nullptr;
-            InvokeObj(G.mRogueRoll, inst, a, &exc);
-            L("draft reroll [direct]: riq(3) exc=%p offers=%d", (void*)exc, RogueOffers(inst));
-        }
+        QueueMtJob(MT_REROLL_DRAFT, "", inst, 3);
+        L("draft reroll: queued MT upz(3) inst=%p offers=%d", inst, RogueOffers(inst));
         return;
     }
-    L("draft reroll: riq missing");
-}
-
-static int GiveAllCards() {
-    int n = 0; PoolItems(&n);
-    int ok = 0;
-    for (int i = 0; i < n; ++i) if (GiveCardIndex(i)) ++ok;
-    L("card give all: %d/%d applied", ok, n);
-    return ok;
+    L("draft reroll: upz missing");
 }
 
 static void GiveRandomCard() {
-    if (!G.mCardRandom) { L("card random: riu missing"); return; }
-    Il2CppObject* exc = nullptr;
-    Il2CppObject* r = InvokeObj(G.mCardRandom, nullptr, nullptr, &exc);
-    L("card random: riu() -> %p exc=%p", (void*)r, (void*)exc);
-    if (!r) return;
-    void* str = nullptr; memcpy(&str, (char*)r + 0x10, 8);
-    if (!str || !g_api.string_chars) return;
-    uint16_t* c = g_api.string_chars((Il2CppString*)str);
-    char id[96]{};
-    int k = 0; while (c && c[k] && k < 90) { id[k] = (char)(c[k] < 128 ? c[k] : '?'); ++k; }
-    if (!id[0]) return;
-    if (g_mtTicks > 0) {
-        QueueMtJob(MT_GIVE_CARD, id, nullptr, 0);
-        L("card random: queued '%s'", id);
-    } else if (G.mCardGive && g_api.string_new) {
-        Il2CppString* sid = g_api.string_new(id);
-        void* argv[1] = { sid };
-        Il2CppObject* e2 = nullptr;
-        InvokeObj(G.mCardGive, nullptr, argv, &e2);
-        if (!e2) g_granted.insert(id);
-        L("card random [direct]: crz('%s') exc=%p", id, (void*)e2);
+    if (g_mtTicks <= 0 || !g_liveRogue || !UnityAlive(g_liveRogue)) {
+        L("card random: skipped (no active match or MT hook inactive)");
+        return;
     }
+    CardSnapshot snap;
+    if (!CopyCardSnapshot(&snap) || snap.builtin.empty()) {
+        L("card random: pool empty");
+        return;
+    }
+    // Prefer unowned cards first, then any card below its maxStacks cap
+    std::vector<int> pool;
+    for (int i = 0; i < (int)snap.builtin.size(); ++i) {
+        const auto& c = snap.builtin[i];
+        if (c.stacks == 0) pool.push_back(i);
+    }
+    if (pool.empty()) {
+        for (int i = 0; i < (int)snap.builtin.size(); ++i) {
+            const auto& c = snap.builtin[i];
+            if (c.maxStacks == 0 ? (c.stacks < 99) : (c.stacks < c.maxStacks)) pool.push_back(i);
+        }
+    }
+    if (pool.empty()) { L("card random: all cards at cap"); return; }
+    static uint32_t s_rng = 0;
+    if (s_rng == 0) s_rng = GetTickCount() ^ 0x9E3779B9u;
+    s_rng ^= s_rng << 13; s_rng ^= s_rng >> 17; s_rng ^= s_rng << 5;
+    const auto& pick = snap.builtin[pool[s_rng % pool.size()]];
+    GiveCardEntry(pick);
 }
 
 static void* FhInst() {
@@ -3455,42 +3855,58 @@ static bool GiveGunIndex(int i) {
 }
 
 static void FireActions() {
+    g_liveRogue = RogueInst(); // refresh on Worker thread (4 Hz) so MT hook never calls FindAll
     if (C.wantPerks) { L("action: pick draft cards -> %d", PickDraftCards(3)); C.wantPerks = false; }
     if (C.wantAllCards) {
         C.wantAllCards = false;
-        int n = 0; PoolItems(&n);
-        g_allQueue.clear();
-        // Pass 1: base cards without prerequisite (+0x38 == null)
-        // Pass 2: upgrade/prerequisite cards (+0x38 != null)
-        for (int pass = 0; pass < 2; ++pass) {
-            for (int i = 0; i < n; ++i) {
-                void* card = PoolCard(i);
-                if (!card) continue;
-                void* prereq = Rd<void*>(card, 0x38);
-                bool hasPre = (prereq != nullptr);
-                if ((pass == 0 && hasPre) || (pass == 1 && !hasPre)) continue;
-                std::string id = PoolCardName(i);
-                if (CardBlocked(id)) continue;
-                if (!g_granted.count(id)) g_allQueue.push_back(i);
+        if (!g_allQueue.empty()) {
+            g_allQueue.clear();
+            g_allTotal = 0;
+            L("cards: batch queue cancelled by user");
+        } else if (g_mtTicks > 0 && g_liveRogue && UnityAlive(g_liveRogue)) {
+            CardSnapshot snap;
+            if (CopyCardSnapshot(&snap)) {
+                g_allQueue.clear();
+                // 3-stage topological order: (0) base ability cards, (1) other no-prereq cards, (2) prereq-dependent cards
+                // Preserves ALL built-in cards (no blacklist), skips cards already owned (stacks > 0)
+                for (int pass = 0; pass < 3; ++pass) {
+                    for (const auto& c : snap.builtin) {
+                        if (c.stacks > 0) continue;
+                        bool hasPre = !c.prereq.empty();
+                        if (pass == 0 && (hasPre || !c.isAbility)) continue;
+                        if (pass == 1 && (hasPre || c.isAbility)) continue;
+                        if (pass == 2 && !hasPre) continue;
+                        g_allQueue.push_back(c.id);
+                    }
+                }
+                g_allTotal = (int)g_allQueue.size();
+                g_allNext = GetTickCount() - 250;
+                L("cards: queued %d unowned built-in cards across 3 topological passes (pool=%d mtTicks=%ld)",
+                  g_allTotal, (int)snap.builtin.size(), g_mtTicks);
+            }
+        } else {
+            L("cards: batch all skipped (no active match or MT hook not ready)");
+        }
+    }
+    if (!g_allQueue.empty()) {
+        if (!g_liveRogue || !UnityAlive(g_liveRogue) || g_mtTicks <= 0) {
+            L("cards: batch queue auto-cleared (left match)");
+            g_allQueue.clear();
+            g_allTotal = 0;
+        } else if (GetTickCount() - g_allNext >= 220) {
+            g_allNext = GetTickCount();
+            std::string id = g_allQueue.front();
+            g_allQueue.erase(g_allQueue.begin());
+            QueueMtJob(MT_GIVE_CARD, id, nullptr, 0, 0);
+            if (g_allQueue.empty()) {
+                L("cards: batch queue dispatched all %d cards", g_allTotal);
+                g_allTotal = 0;
             }
         }
-        g_allPend = (int)g_allQueue.size();
-        g_allNext = GetTickCount() - 200;
-        L("cards: queued %d cards across 2 passes (mtTicks=%ld)", g_allPend, g_mtTicks);
-    }
-    if (g_allPend > 0 && GetTickCount() - g_allNext >= 150) {
-        g_allNext = GetTickCount();
-        if (!g_allQueue.empty()) {
-            int idx = g_allQueue.front();
-            g_allQueue.erase(g_allQueue.begin());
-            GiveCardIndex(idx);
-        }
-        --g_allPend;
-        if (g_allPend == 0) L("cards: batch queue finished (%d granted total)", (int)g_granted.size());
     }
     if (C.autoPickCards) {
         static DWORD s_lastPick = 0; DWORD tp = GetTickCount();
-        if (tp - s_lastPick > 500) { s_lastPick = tp; PickDraftCards(3); }
+        if (tp - s_lastPick > 650) { s_lastPick = tp; PickDraftCards(1); }
     }
     if (C.wantRefill && G.mRefillAmmo) { InvokeVoid(G.mRefillAmmo, nullptr, nullptr); L("action: RefillAmmo()"); C.wantRefill = false; }
     if (C.wantRevive && G.mReviveAll) { InvokeVoid(G.mReviveAll, nullptr, nullptr); L("action: ReviveAll()"); C.wantRevive = false; }
@@ -4543,76 +4959,127 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Btn(L"复活 / 通电", &C.wantRevive);
         Btn(L"全部门打开", &C.wantDoors);
     } else if (g_tab == 7) {
-        Sec(L"卡牌库");
-        int total = 0; PoolItems(&total);
+        CardSnapshot snap;
+        CopyCardSnapshot(&snap);
+        auto RarityText = [](int r) -> const wchar_t* {
+            switch (r) { case 0: return L"普通"; case 1: return L"稀有"; case 2: return L"史诗"; default: return L"未知"; }
+        };
+        auto ElemText = [](int e) -> const wchar_t* {
+            switch (e) { case 0: return L"无"; case 1: return L"雷电"; case 2: return L"机械"; case 3: return L"火焰"; case 4: return L"寒冰"; case 5: return L"疾风"; default: return L"未知"; }
+        };
+
+        Sec(L"强化牌库 (主线程安全 / 算入自带强化牌)");
+        // 3-category top row
+        float catW = (colW - 12.f) / 3.f;
+        wchar_t catLb[3][48];
+        swprintf(catLb[0], 48, L"%ls内置牌(%d)", g_cardCat == 0 ? L"● " : L"", (int)snap.builtin.size());
+        swprintf(catLb[1], 48, L"%ls枪/近战(%d)", g_cardCat == 1 ? L"● " : L"", (int)snap.wpnMelee.size());
+        swprintf(catLb[2], 48, L"%ls特长/加成(%d)", g_cardCat == 2 ? L"● " : L"", (int)snap.extra.size());
+        for (int c = 0; c < 3; ++c) {
+            Button(g, cx + c * (catW + 6.f), cy, catW, catLb[c], &g_cardCatBtn[c]);
+            if (g_cardCatBtn[c]) { g_cardCatBtn[c] = false; g_cardCat = c; g_cardPage = 0; g_cardSel = 0; }
+        }
+        cy += rowB;
+
+        const std::vector<CardEntry>& list =
+            (g_cardCat == 0) ? snap.builtin : (g_cardCat == 1 ? snap.wpnMelee : snap.extra);
+        int total = (int)list.size();
         const int per = 9;
         int pages = (total + per - 1) / per; if (pages < 1) pages = 1;
         if (g_cardPage >= pages) g_cardPage = 0;
-        static int dbgNames = 0;
-        if (dbgNames < 1) {
-            ++dbgNames;
-            for (int k = 0; k < 4 && k < total; ++k)
-                L("pool card[%d] ptr=%p name='%s'", k, PoolCard(k), PoolCardName(k));
-        }
+        if (g_cardSel >= total) g_cardSel = 0;
+        if (g_cardSel < 0) g_cardSel = 0;
+
         for (int i = 0; i < per; ++i) {
             int idx = g_cardPage * per + i;
             if (idx >= total) break;
-            wchar_t lb[180];
-            swprintf(lb, 180, L"%2d. %ls", idx + 1, Widen(PoolCardTitle(idx)).c_str());
+            const auto& c = list[idx];
+            wchar_t tag[40] = {};
+            if (c.exKind == EX_PERK_MACHINE) {
+                swprintf(tag, 40, c.stacks > 0 ? L"[已有]" : L"[未购]");
+            } else if (c.exKind == EX_OPTIC) {
+                swprintf(tag, 40, L"[装配]");
+            } else if (c.maxStacks > 0) {
+                swprintf(tag, 40, c.stacks >= c.maxStacks ? L"[满 %d/%d]" : L"[%d/%d]", c.stacks, c.maxStacks);
+            } else if (c.stacks > 0) {
+                swprintf(tag, 40, L"[x%d]", c.stacks);
+            } else {
+                swprintf(tag, 40, L"[可叠]");
+            }
+            wchar_t lb[200];
+            swprintf(lb, 200, L"%2d. %ls  %ls", idx + 1, Widen(c.title).c_str(), tag);
             Btn(lb, &g_cardFire[i]);
-            if (g_cardFire[i]) { g_cardFire[i] = false; g_cardSel = idx; GiveCardIndex(idx); }
+            if (g_cardFire[i]) { g_cardFire[i] = false; g_cardSel = idx; GiveCardEntry(c); }
         }
-        { wchar_t pg[64];
-          swprintf(pg, 64, L"第 %d / %d 页  (共 %d 张)", g_cardPage + 1, pages, total);
-          Text(g, pg, RectF(cx, cy + 2, colW, 24.f), DimC(), g_fontS);
-          cy += 28.f; }
-        Btn(L"上一页", &g_cardPrev);
+        {
+            wchar_t pg[96];
+            swprintf(pg, 96, L"第 %d / %d 页 (共 %d 张)  |  自带强化: %d 种 / %d 层",
+                     g_cardPage + 1, pages, total, snap.ownedUnique, snap.ownedTotal);
+            Text(g, pg, RectF(cx, cy + 2, colW, 24.f), DimC(), g_fontS);
+            cy += 28.f;
+        }
+        float halfW = (colW - 8.f) * 0.5f;
+        Button(g, cx, cy, halfW, L"上一页", &g_cardPrev);
         if (g_cardPrev) { g_cardPrev = false; g_cardPage = (g_cardPage + pages - 1) % pages; }
-        Btn(L"下一页", &g_cardNext);
+        Button(g, cx + halfW + 8.f, cy, halfW, L"下一页", &g_cardNext);
         if (g_cardNext) { g_cardNext = false; g_cardPage = (g_cardPage + 1) % pages; }
-        Btn(L"随机拿一张", &g_cardRand);
-        if (g_cardRand) { g_cardRand = false; GiveRandomCard(); }
-        Btn(L"触发/重Roll抽卡", &g_cardDraftTry);
-        if (g_cardDraftTry) { g_cardDraftTry = false; TryStartDraft(); }
-        Btn(L"拿取全部卡牌", &C.wantAllCards);
+        cy += rowB;
 
-        // ---- right hand detail column: what this card actually is ----
+        Button(g, cx, cy, halfW, L"随机拿一张内置牌", &g_cardRand);
+        if (g_cardRand) { g_cardRand = false; GiveRandomCard(); }
+        Button(g, cx + halfW + 8.f, cy, halfW, L"触发/重Roll抽卡", &g_cardDraftTry);
+        if (g_cardDraftTry) { g_cardDraftTry = false; TryStartDraft(); }
+        cy += rowB;
+
+        wchar_t allLb[96];
+        if (!g_allQueue.empty()) swprintf(allLb, 96, L"停止批量发牌 (队列剩 %d 张)", (int)g_allQueue.size());
+        else swprintf(allLb, 96, L"一键拿全卡 (全部 %d 张内置强化牌 / 拓扑安全队列)", (int)snap.builtin.size());
+        Btn(allLb, &C.wantAllCards);
+
+        // ---- right hand detail column ----
         float rx = cx + 522.f;
         float rw = (x + mw - 24.f) - rx;
         if (rw > 120.f) {
-            int total2 = 0; PoolItems(&total2);
-            if (g_cardSel >= total2) g_cardSel = 0;
-            if (g_cardSel < 0) g_cardSel = 0;
             float ry = sy + 18.f;
-            FillRound(g, RectF(rx, ry, rw, 540.f), 10, Color(255, 24, 27, 38));
-            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1, 539.f), 10, Color(140, 148, 128, 255), 1.2f);
+            FillRound(g, RectF(rx, ry, rw, 590.f), 10, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1, 589.f), 10, Color(140, 148, 128, 255), 1.2f);
             Text(g, L"卡牌详情", RectF(rx + 16, ry + 14, rw - 32, 24), SecC(), g_fontSB);
             FillRound(g, RectF(rx + 16, ry + 44, rw - 32, 1), 0.5f, Color(75, 255, 255, 255));
-            std::wstring nm = Widen(PoolCardTitle(g_cardSel));
-            std::string nm8 = PoolCardName(g_cardSel);
-            Text(g, nm.c_str(), RectF(rx + 16, ry + 56, rw - 32, 32), TextC(), g_fontB);
-            Text(g, L"ID", RectF(rx + 16, ry + 96, rw - 32, 20), DimC(), g_fontS);
-            Text(g, Widen(nm8.c_str()).c_str(), RectF(rx + 16, ry + 118, rw - 32, 26), ValueC(), g_fontSB);
-            void* card = PoolCard(g_cardSel);
-            wchar_t info[128]; int rar = -1, mark = -1, elem = -1;
-            if (card) {
-                rar = (int)*(unsigned char*)((char*)card + 0x28);
-                mark = *(int*)((char*)card + 0x2C);
-                elem = *(int*)((char*)card + 0x40);
+            wchar_t info[192];
+            if (total > 0 && g_cardSel < total) {
+                const auto& cur = list[g_cardSel];
+                Text(g, Widen(cur.title).c_str(), RectF(rx + 16, ry + 54, rw - 32, 34), TextC(), g_fontB);
+                swprintf(info, 192, L"ID: %ls", Widen(cur.id).c_str());
+                Text(g, info, RectF(rx + 16, ry + 92, rw - 32, 22), ValueC(), g_fontSB);
+                swprintf(info, 192, L"稀有度: %ls   元素: %ls", RarityText(cur.rarity), ElemText(cur.elem));
+                Text(g, info, RectF(rx + 16, ry + 120, rw - 32, 24), DimC(), g_fontS);
+                if (cur.maxStacks > 0) swprintf(info, 192, L"层数: %d / %d%ls", cur.stacks, cur.maxStacks, cur.isAbility ? L" (能力卡)" : L"");
+                else swprintf(info, 192, L"层数: %d / 无限可叠", cur.stacks);
+                Text(g, info, RectF(rx + 16, ry + 148, rw - 32, 24), ValueC(), g_font);
+                if (!cur.prereq.empty()) {
+                    swprintf(info, 192, L"前置: %ls (拿取时自动补发)", Widen(cur.prereq).c_str());
+                    Text(g, info, RectF(rx + 16, ry + 176, rw - 32, 24), Color(255, 255, 214, 120), g_fontS);
+                } else {
+                    swprintf(info, 192, L"索引: #%d / %d   状态: %ls", g_cardSel + 1, total, snap.inMatch ? L"局内就绪" : L"等待进局");
+                    Text(g, info, RectF(rx + 16, ry + 176, rw - 32, 24), DimC(), g_fontS);
+                }
+                Text(g, L"效果说明", RectF(rx + 16, ry + 208, rw - 32, 20), SecC(), g_fontS);
+                Text(g, Widen(cur.desc).c_str(), RectF(rx + 16, ry + 232, rw - 32, 130), TextC(), g_fontS);
+                Button(g, rx + 16, ry + 372, rw - 32, L"拿取这张牌 (+1)", &g_cardTake);
+                if (g_cardTake) { g_cardTake = false; GiveCardEntry(cur); }
+            } else {
+                Text(g, L"暂无卡牌数据", RectF(rx + 16, ry + 60, rw - 32, 28), DimC(), g_font);
             }
-            swprintf(info, 128, L"稀有度  %d", rar);
-            Text(g, info, RectF(rx + 16, ry + 158, rw - 32, 26), DimC(), g_font);
-            swprintf(info, 128, L"数值    %d", mark);
-            Text(g, info, RectF(rx + 16, ry + 188, rw - 32, 26), DimC(), g_font);
-            swprintf(info, 128, L"元素    %d", elem);
-            Text(g, info, RectF(rx + 16, ry + 218, rw - 32, 26), DimC(), g_font);
-            swprintf(info, 128, L"索引    #%d / %d", g_cardSel + 1, total2);
-            Text(g, info, RectF(rx + 16, ry + 252, rw - 32, 24), DimC(), g_fontS);
-            Button(g, rx + 16, ry + 296, rw - 32, L"拿取这张牌", &g_cardTake);
-            if (g_cardTake) { g_cardTake = false; GiveCardIndex(g_cardSel); }
-            if (g_allPend > 0 || !g_allQueue.empty() || !g_granted.empty()) {
-                swprintf(info, 128, L"已发放 %d / 剩 %d", (int)g_granted.size(), (int)g_allQueue.size());
-                Text(g, info, RectF(rx + 16, ry + 350, rw - 32, 26), ValueC(), g_fontSB);
+            FillRound(g, RectF(rx + 16, ry + 428, rw - 32, 1), 0.5f, Color(65, 255, 255, 255));
+            swprintf(info, 192, L"游戏内自带强化牌: %d 种 / %d 层", snap.ownedUnique, snap.ownedTotal);
+            Text(g, info, RectF(rx + 16, ry + 440, rw - 32, 24), ValueC(), g_fontSB);
+            swprintf(info, 192, L"当前抽卡候选: %d 张  |  MT=%ld", snap.draftOffers, g_mtTicks);
+            Text(g, info, RectF(rx + 16, ry + 468, rw - 32, 22), DimC(), g_fontS);
+            if (!g_allQueue.empty()) {
+                swprintf(info, 192, L"批量发牌进行中: 剩余 %d / %d", (int)g_allQueue.size(), g_allTotal);
+                Text(g, info, RectF(rx + 16, ry + 498, rw - 32, 24), Color(255, 130, 245, 170), g_fontSB);
+            } else {
+                Text(g, L"全流程主线程限速执行，防重复防闪退", RectF(rx + 16, ry + 498, rw - 32, 42), DimC(), g_fontS);
             }
         }
     } else if (g_tab == 8) {
@@ -5286,6 +5753,7 @@ BOOL APIENTRY DllMain(HMODULE h, DWORD reason, LPVOID) {
         InitializeCriticalSection(&g_targLock); g_targLockInit = true;
         InitializeCriticalSection(&g_visLock); g_visLockInit = true;
         InitializeCriticalSection(&g_mtCs); g_mtCsInit = true;
+        InitializeCriticalSection(&g_cardCs); g_cardCsInit = true;
         InitializeCriticalSection(&g_btCs); g_btCsInit = true;
         CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
     }
