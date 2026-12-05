@@ -13,6 +13,7 @@
 #include <string>
 
 #include "../probe/il2cpp_api.h"
+#include "i18n_cards.h"
 
 // ------------------------------------------------------------------ log
 static CRITICAL_SECTION g_logcs;
@@ -335,11 +336,35 @@ struct Config {
     bool fly = false;
     bool noclip = false;
     float flySpeed = 12.f;
+    // UI Language: 0 = Simplified Chinese (default), 1 = Traditional Chinese, 2 = English
+    int uiLang = 0;
 };
 static Config C;
 
+static inline const wchar_t* T(const wchar_t* sc, const wchar_t* tc, const wchar_t* en) {
+    return (C.uiLang == 1) ? tc : ((C.uiLang == 2) ? en : sc);
+}
+
+enum CfgStatusId {
+    CFG_ST_DEFAULT = 0, CFG_ST_SAVE_FAIL, CFG_ST_SAVED, CFG_ST_NOT_FOUND,
+    CFG_ST_LOADED, CFG_ST_NONE_DEL, CFG_ST_DELETED, CFG_ST_DEL_FAIL, CFG_ST_RESET
+};
+static CfgStatusId g_cfgStatusId = CFG_ST_DEFAULT;
+static inline const wchar_t* CfgStatusText() {
+    switch (g_cfgStatusId) {
+        case CFG_ST_SAVE_FAIL: return T(L"保存失败：无法写入配置文件", L"保存失敗：無法寫入設定檔", L"Save failed: unable to write config file");
+        case CFG_ST_SAVED:     return T(L"已保存当前配置到本地", L"已保存目前設定至本機", L"Saved current config to disk");
+        case CFG_ST_NOT_FOUND: return T(L"未找到已保存的配置文件", L"找不到已保存的設定檔", L"No saved config file found");
+        case CFG_ST_LOADED:    return T(L"已从本地读取配置", L"已從本機讀取設定", L"Loaded config from disk");
+        case CFG_ST_NONE_DEL:  return T(L"本地没有配置文件可删除", L"本機沒有設定檔可刪除", L"No config file to delete");
+        case CFG_ST_DELETED:   return T(L"已删除本地配置文件", L"已刪除本機設定檔", L"Deleted local config file");
+        case CFG_ST_DEL_FAIL:  return T(L"删除失败：文件可能正被占用", L"刪除失敗：檔案可能正被佔用", L"Delete failed: file may be in use");
+        case CFG_ST_RESET:     return T(L"已初始化全部配置 (全部开关与倍率已重置)", L"已初始化全部設定 (全部開關與倍率已重置)", L"Reset all settings to defaults");
+        default:               return T(L"默认初始配置", L"預設初始設定", L"Default configuration");
+    }
+}
+
 static bool g_cfgInit = false, g_cfgSave = false, g_cfgLoad = false, g_cfgDel = false;
-static std::wstring g_cfgStatus = L"默认初始配置";
 
 static bool ConfigFilePath(char* out, size_t cap) {
     char base[MAX_PATH]{};
@@ -436,6 +461,7 @@ static const CfgField kCfgFields[] = {
     { "fly",              CF_BOOL,  &C.fly,              0.f, 1.f },
     { "noclip",           CF_BOOL,  &C.noclip,           0.f, 1.f },
     { "flySpeed",         CF_FLOAT, &C.flySpeed,         2.f, 40.f },
+    { "uiLang",           CF_INT,   &C.uiLang,           0.f, 2.f },
 };
 
 static bool SaveConfigFile() {
@@ -443,7 +469,7 @@ static bool SaveConfigFile() {
     ConfigFilePath(path, MAX_PATH);
     FILE* f = fopen(path, "w");
     if (!f) {
-        g_cfgStatus = L"保存失败：无法写入配置文件";
+        g_cfgStatusId = CFG_ST_SAVE_FAIL;
         L("cfg: save failed (%s)", path);
         return false;
     }
@@ -454,7 +480,7 @@ static bool SaveConfigFile() {
         else fprintf(f, "%s=%.4f\n", cf.key, *(float*)cf.ptr);
     }
     fclose(f);
-    g_cfgStatus = L"已保存当前配置到本地";
+    g_cfgStatusId = CFG_ST_SAVED;
     L("cfg: saved -> %s", path);
     return true;
 }
@@ -464,7 +490,7 @@ static bool LoadConfigFile(bool silent) {
     ConfigFilePath(path, MAX_PATH);
     FILE* f = fopen(path, "r");
     if (!f) {
-        if (!silent) g_cfgStatus = L"未找到已保存的配置文件";
+        if (!silent) g_cfgStatusId = CFG_ST_NOT_FOUND;
         L("cfg: load skipped (not found: %s)", path);
         return false;
     }
@@ -496,7 +522,7 @@ static bool LoadConfigFile(bool silent) {
         }
     }
     fclose(f);
-    g_cfgStatus = L"已从本地读取配置";
+    g_cfgStatusId = CFG_ST_LOADED;
     L("cfg: loaded %d keys <- %s", count, path);
     return true;
 }
@@ -505,15 +531,15 @@ static bool DeleteConfigFile() {
     char path[MAX_PATH]{};
     ConfigFilePath(path, MAX_PATH);
     if (!ConfigFileExists()) {
-        g_cfgStatus = L"本地没有配置文件可删除";
+        g_cfgStatusId = CFG_ST_NONE_DEL;
         return false;
     }
     if (DeleteFileA(path)) {
-        g_cfgStatus = L"已删除本地配置文件";
+        g_cfgStatusId = CFG_ST_DELETED;
         L("cfg: deleted %s", path);
         return true;
     }
-    g_cfgStatus = L"删除失败：文件可能正被占用";
+    g_cfgStatusId = CFG_ST_DEL_FAIL;
     L("cfg: delete failed err=%lu (%s)", GetLastError(), path);
     return false;
 }
@@ -525,7 +551,13 @@ static bool g_running = true;
 static HWND g_ov = nullptr, g_game = nullptr;
 static HMODULE g_self = nullptr;
 static int g_tab = 0;
-static const char* kTabs[11] = { "视觉", "自瞄", "子弹追踪", "武器", "敌人", "波次", "玩家", "卡牌", "枪械", "配置", "其它" };
+static const wchar_t* TabLabel(int i) {
+    static const wchar_t* kSC[11] = { L"视觉", L"自瞄", L"子弹追踪", L"武器", L"敌人", L"波次", L"玩家", L"卡牌", L"枪械", L"配置", L"其它" };
+    static const wchar_t* kTC[11] = { L"視覺", L"自瞄", L"子彈追蹤", L"武器", L"敵人", L"波次", L"玩家", L"卡牌", L"槍械", L"設定", L"其它" };
+    static const wchar_t* kEN[11] = { L"Visuals", L"Aimbot", L"Bullet Track", L"Weapon", L"Enemy", L"Waves", L"Player", L"Cards", L"Guns", L"Config", L"Misc" };
+    if (i < 0 || i >= 11) return L"";
+    return (C.uiLang == 1) ? kTC[i] : ((C.uiLang == 2) ? kEN[i] : kSC[i]);
+}
 static int g_gunPage = 0;
 static bool g_gunFire[9] = {};
 static int  g_gunSel = 0;
@@ -1466,17 +1498,17 @@ static int ClassifyEnemy(void* o) {
 
 static const wchar_t* EnemyKindLabel(int kind) {
     switch (kind) {
-        case EK_LOPE:        return L"LOPE [精英]";
-        case EK_SKITTER:     return L"SKITTER [精英]";
-        case EK_BLOATER:     return L"BLOATER [精英]";
+        case EK_LOPE:        return T(L"LOPE [精英]",    L"LOPE [菁英]",    L"LOPE [ELITE]");
+        case EK_SKITTER:     return T(L"SKITTER [精英]", L"SKITTER [菁英]", L"SKITTER [ELITE]");
+        case EK_BLOATER:     return T(L"BLOATER [精英]", L"BLOATER [菁英]", L"BLOATER [ELITE]");
         case EK_BOSS:        return L"BOSS";
-        case EK_DRONE:       return L"DRONE [精英]";
-        case EK_RAM:         return L"RAM [精英]";
-        case EK_SENTRY:      return L"SENTRY [精英]";
-        case EK_BWM:         return L"BWM [精英]";
-        case EK_BWN:         return L"BWN [精英]";
-        case EK_BWO:         return L"BWO [精英]";
-        case EK_ELITE_OTHER: return L"ELITE [精英]";
+        case EK_DRONE:       return T(L"DRONE [精英]",   L"DRONE [菁英]",   L"DRONE [ELITE]");
+        case EK_RAM:         return T(L"RAM [精英]",     L"RAM [菁英]",     L"RAM [ELITE]");
+        case EK_SENTRY:      return T(L"SENTRY [精英]",  L"SENTRY [菁英]",  L"SENTRY [ELITE]");
+        case EK_BWM:         return T(L"BWM [精英]",     L"BWM [菁英]",     L"BWM [ELITE]");
+        case EK_BWN:         return T(L"BWN [精英]",     L"BWN [菁英]",     L"BWN [ELITE]");
+        case EK_BWO:         return T(L"BWO [精英]",     L"BWO [菁英]",     L"BWO [ELITE]");
+        case EK_ELITE_OTHER: return T(L"ELITE [精英]",   L"ELITE [菁英]",   L"ELITE [ELITE]");
         default:             return L"ZOMBIE";
     }
 }
@@ -3803,14 +3835,14 @@ static int GunItemClass(int i) {
 
 static const wchar_t* GunClassLabel(int cls) {
     switch (cls) {
-        case 0: return L"手枪";
-        case 1: return L"冲锋枪";
-        case 2: return L"步枪";
-        case 3: return L"霰弹枪";
-        case 4: return L"狙击枪";
-        case 5: return L"轻机枪";
-        case 6: return L"特殊武器";
-        default: return L"其它";
+        case 0: return T(L"手枪", L"手槍", L"Pistol");
+        case 1: return T(L"冲锋枪", L"衝鋒槍", L"SMG");
+        case 2: return T(L"步枪", L"步槍", L"Rifle");
+        case 3: return T(L"霰弹枪", L"霰彈槍", L"Shotgun");
+        case 4: return T(L"狙击枪", L"狙擊槍", L"Sniper");
+        case 5: return T(L"轻机枪", L"輕機槍", L"LMG");
+        case 6: return T(L"特殊武器", L"特殊武器", L"Special");
+        default: return T(L"其它", L"其它", L"Other");
     }
 }
 
@@ -4297,6 +4329,14 @@ static void Text(Graphics& g, const wchar_t* s, RectF r, Color c, Font* f, bool 
     SolidBrush b(c);
     g.DrawString(s, -1, f, r, &sf, &b);
 }
+static void TextWrap(Graphics& g, const wchar_t* s, RectF r, Color c, Font* f) {
+    StringFormat sf;
+    sf.SetLineAlignment(StringAlignmentNear);
+    sf.SetAlignment(StringAlignmentNear);
+    sf.SetTrimming(StringTrimmingEllipsisWord);
+    SolidBrush b(c);
+    g.DrawString(s, -1, f, r, &sf, &b);
+}
 static void TextOutlined(Graphics& g, const wchar_t* s, RectF r, Color c, Font* f, bool center = false, bool right = false) {
     Text(g, s, RectF(r.X + 1, r.Y + 1, r.Width, r.Height), Color(210, 0, 0, 0), f, center, right);
     Text(g, s, r, c, f, center, right);
@@ -4370,7 +4410,7 @@ static void CancelNumericEdit() {
 static void ApplyKeyboard() {
     if (g_editFloatPtr) return; // typing numeric value consumes navigation keys
     if (KeyOnce(VK_F8)) TryStartDraft();   // debug: probe DungeonRoguelike draft triggers
-    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % (int)(sizeof(kTabs) / sizeof(kTabs[0])); g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; CancelNumericEdit(); L("tab -> %d", g_tab); }
+    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % 11; g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; CancelNumericEdit(); L("tab -> %d", g_tab); }
     int n = (int)g_rows.size();
     if (n <= 0) { g_sel = 0; return; }
     if (g_sel >= n) g_sel = n - 1;
@@ -4440,6 +4480,18 @@ static void Button(Graphics& g, float x, float y, float w, const wchar_t* label,
     Text(g, label, RectF(x + 8, y, w - 16, h), TextC(), g_fontSB, true);
     if (Clicked(x, y, w, h) && fire) { g_sel = row; *fire = true; }
 }
+static void SelectButton(Graphics& g, float x, float y, float w, const wchar_t* label, bool selected, bool* fire) {
+    float h = 38.f;
+    int row = RegisterRow(3, fire, nullptr, 0.f, 0.f);
+    bool hover = MouseIn(x, y, w, h) || (row == g_sel);
+    Color bg = selected ? Color(255, 68, 54, 128) : (hover ? Color(255, 48, 52, 76) : Color(255, 34, 38, 54));
+    Color bd = selected ? Color(255, 198, 178, 255) : (hover ? Color(220, 210, 200, 255) : Color(100, 145, 136, 220));
+    FillRound(g, RectF(x, y, w, h), 8, bg);
+    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, w - 1, h - 1), 8, bd, selected ? 1.8f : (hover ? 1.4f : 1.f));
+    if (selected) FillRound(g, RectF(x + 4.f, y + 7.f, 4.f, h - 14.f), 2.f, ValueC());
+    Text(g, label, RectF(x + 14.f, y, w - 22.f, h), selected ? TextC() : DimC(), selected ? g_fontSB : g_font, false);
+    if (Clicked(x, y, w, h) && fire) { g_sel = row; *fire = true; }
+}
 static void DrawHelpBadge(Graphics& g, float bx, float by, const wchar_t* tip) {
     bool hov = MouseIn(bx, by, 26.f, 26.f);
     FillRound(g, RectF(bx, by, 26.f, 26.f), 13.f, hov ? Accent(255) : Color(255, 46, 50, 74));
@@ -4454,7 +4506,7 @@ static void SliderReset(Graphics& g, float x, float y, float w, const wchar_t* l
     bool hov = MouseIn(rx, y, bw, 48.f);
     FillRound(g, RectF(rx, y, bw, 48.f), 8, hov ? Accent(255) : Color(255, 40, 44, 64));
     StrokeRound(g, RectF(rx + 0.5f, y + 0.5f, bw - 1.f, 47.f), 8, hov ? Color(255, 236, 232, 255) : Color(120, 155, 136, 255), hov ? 1.5f : 1.f);
-    Text(g, L"重置", RectF(rx, y, bw, 48.f), TextC(), g_fontSB, true);
+    Text(g, T(L"重置", L"重置", L"Reset"), RectF(rx, y, bw, 48.f), TextC(), g_fontSB, true);
     if (Clicked(rx, y, bw, 48.f) && v) {
         if (g_editFloatPtr == v) CancelNumericEdit();
         *v = resetVal;
@@ -4508,7 +4560,7 @@ static void NumericInputReset(Graphics& g, float x, float y, float w, const wcha
     bool bhov = MouseIn(bx, y, bw, h);
     FillRound(g, RectF(bx, y, bw, h), 8, bhov ? Accent(255) : Color(255, 40, 44, 64));
     StrokeRound(g, RectF(bx + 0.5f, y + 0.5f, bw - 1.f, h - 1.f), 8, bhov ? Color(255, 236, 232, 255) : Color(120, 155, 136, 255), bhov ? 1.5f : 1.f);
-    Text(g, L"重置", RectF(bx, y, bw, h), TextC(), g_fontSB, true);
+    Text(g, T(L"重置", L"重置", L"Reset"), RectF(bx, y, bw, h), TextC(), g_fontSB, true);
     if (Clicked(bx, y, bw, h) && v) {
         if (g_editFloatPtr == v) CancelNumericEdit();
         *v = resetVal;
@@ -4570,8 +4622,8 @@ static void DrawIsland(Graphics& g, int w, int h) {
     int liveCnt = 0; { TargGuard tg; liveCnt = (int)g_targets.size(); }
     int remTotal = liveCnt + g_waveRemain;
     wchar_t txt[64];
-    if (g_waveRemain > 0) swprintf(txt, 64, L"剩余僵尸 %d (场上 %d)", remTotal, liveCnt);
-    else swprintf(txt, 64, L"剩余僵尸 %d", liveCnt);
+    if (g_waveRemain > 0) swprintf(txt, 64, T(L"剩余僵尸 %d (场上 %d)", L"剩餘殭屍 %d (場上 %d)", L"Zombies %d (Live %d)"), remTotal, liveCnt);
+    else swprintf(txt, 64, T(L"剩余僵尸 %d", L"剩餘殭屍 %d", L"Zombies %d"), liveCnt);
     RectF mb{}; g.MeasureString(txt, -1, g_fontB, PointF(0, 0), &mb);
     float iw = std::max(210.f, mb.Width + 62.f), ih = 44.f;
     float ix = (w - iw) * 0.5f, iy = 14.f;
@@ -4732,9 +4784,40 @@ static void DrawMenu(Graphics& g, int w, int h) {
         g.FillPath(&grad, &p);
     }
     FillRound(g, RectF(x + 1, y + hh - 1, mw - 2, 1), 0.5f, Color(90, 255, 255, 255));
-    Text(g, L"MORTUUS MOD", RectF(x + 24, y + 8, 340, 50), TextC(), g_fontB);
-    wchar_t vbuf[64]; swprintf(vbuf, 64, L"v2.0  |  目标 %d", (int)g_targets.size());
-    Text(g, vbuf, RectF(x + mw - 300, y + 8, 274, 50), TextC(), g_fontSB, false, true);
+    Text(g, L"MORTUUS MOD", RectF(x + 24, y + 8, 280, 50), TextC(), g_fontB);
+
+    // Top segmented language pill: [ 简 | 繁 | EN ] (default 简中)
+    {
+        float lw = 156.f, lh = 36.f;
+        float lx = x + mw - 420.f, ly = y + (hh - lh) * 0.5f;
+        FillRound(g, RectF(lx, ly, lw, lh), 11.f, Color(255, 26, 29, 42));
+        StrokeRound(g, RectF(lx + 0.5f, ly + 0.5f, lw - 1.f, lh - 1.f), 11.f, Color(115, 165, 170, 215), 1.f);
+        static const wchar_t* kLangs[3] = { L"简", L"繁", L"EN" };
+        float pad = 3.f;
+        float swSeg = (lw - pad * 2.f) / 3.f;
+        for (int i = 0; i < 3; ++i) {
+            float sxSeg = lx + pad + i * swSeg;
+            float sySeg = ly + pad;
+            float shSeg = lh - pad * 2.f;
+            bool act = (C.uiLang == i);
+            bool hov = MouseIn(sxSeg, sySeg, swSeg, shSeg);
+            if (act) {
+                FillRound(g, RectF(sxSeg, sySeg, swSeg, shSeg), 8.f, Color(255, 244, 245, 252));
+            } else if (hov) {
+                FillRound(g, RectF(sxSeg, sySeg, swSeg, shSeg), 8.f, Color(90, 150, 156, 200));
+            }
+            Text(g, kLangs[i], RectF(sxSeg, sySeg, swSeg, shSeg),
+                 act ? Color(255, 22, 24, 36) : (hov ? TextC() : Color(255, 176, 182, 208)),
+                 act ? g_fontSB : g_fontS, true);
+            if (Clicked(sxSeg, sySeg, swSeg, shSeg)) {
+                C.uiLang = i;
+                L("ui: lang -> %d", C.uiLang);
+            }
+        }
+    }
+
+    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.0  |  目标 %d", L"v3.0  |  目標 %d", L"v3.0  |  Targets %d"), (int)g_targets.size());
+    Text(g, vbuf, RectF(x + mw - 256, y + 8, 232, 50), TextC(), g_fontSB, false, true);
 
     // sidebar
     float sx = x, sy = y + hh, sw = 184.f, sh = mh - hh;
@@ -4745,7 +4828,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
     SolidBrush div(Color(70, 255, 255, 255));
     g.FillRectangle(&div, (REAL)(sx + sw), (REAL)sy, (REAL)1, (REAL)sh);
 
-    for (int i = 0; i < (int)(sizeof(kTabs) / sizeof(kTabs[0])); ++i) {
+    for (int i = 0; i < 11; ++i) {
         float iy = sy + 16 + i * 50.f;
         bool act = (g_tab == i);
         bool hover = MouseIn(sx + 12, iy, sw - 24, 44);
@@ -4756,16 +4839,16 @@ static void DrawMenu(Graphics& g, int w, int h) {
         } else if (hover) {
             FillRound(g, RectF(sx + 12, iy, sw - 24, 44), 9, Color(255, 34, 37, 52));
         }
-        Text(g, Widen(kTabs[i]).c_str(), RectF(sx + 28, iy, sw - 46, 44), act ? TextC() : DimC(), act ? g_fontSB : g_font);
+        Text(g, TabLabel(i), RectF(sx + 28, iy, sw - 46, 44), act ? TextC() : DimC(), act ? g_fontSB : g_font);
         if (Clicked(sx + 12, iy, sw - 24, 44)) { g_tab = i; g_bindAimKey = false; g_bindBtKey = false; }
     }
     FillRound(g, RectF(sx + 16, sy + sh - 166, sw - 32, 1), 0.5f, Color(70, 255, 255, 255));
-    Text(g, L"INSERT  开关", RectF(sx + 16, sy + sh - 156, sw - 24, 22), Color(255, 235, 238, 255), g_fontS);
-    Text(g, L"END     卸载", RectF(sx + 16, sy + sh - 132, sw - 24, 22), Color(255, 235, 238, 255), g_fontS);
-    Text(g, L"TAB     换页", RectF(sx + 16, sy + sh - 108, sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
-    Text(g, L"↑ ↓     选择", RectF(sx + 16, sy + sh - 84, sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
-    Text(g, L"← →     调值", RectF(sx + 16, sy + sh - 60, sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
-    Text(g, L"SPACE   确认", RectF(sx + 16, sy + sh - 36, sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
+    Text(g, T(L"INSERT  开关", L"INSERT  開關", L"INSERT  Menu"),     RectF(sx + 16, sy + sh - 156, sw - 24, 22), Color(255, 235, 238, 255), g_fontS);
+    Text(g, T(L"END     卸载", L"END     卸載", L"END     Unload"),   RectF(sx + 16, sy + sh - 132, sw - 24, 22), Color(255, 235, 238, 255), g_fontS);
+    Text(g, T(L"TAB     换页", L"TAB     換頁", L"TAB     Next"),     RectF(sx + 16, sy + sh - 108, sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
+    Text(g, T(L"↑ ↓     选择", L"↑ ↓     選擇", L"↑ ↓     Select"),   RectF(sx + 16, sy + sh - 84,  sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
+    Text(g, T(L"← →     调值", L"← →     調值", L"← →     Adjust"),   RectF(sx + 16, sy + sh - 60,  sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
+    Text(g, T(L"SPACE   确认", L"SPACE   確認", L"SPACE   Confirm"),  RectF(sx + 16, sy + sh - 36,  sw - 24, 22), Color(255, 214, 218, 240), g_fontS);
 
     // content: one running cursor per page so nothing can overlap or fall out of the panel
     float cx = x + sw + 28, cy = sy + 18;
@@ -4803,34 +4886,53 @@ static void DrawMenu(Graphics& g, int w, int h) {
         int* pKey = isAim ? &C.aimKey : &C.btKey;
         bool* pBind = isAim ? &g_bindAimKey : &g_bindBtKey;
 
-        Sec(isAim ? L"自瞄" : L"子弹追踪");
-        Tog(isAim ? L"开启自瞄" : L"开启子弹追踪 (静默弹道)", pOn);
-        Tog(L"漏打 (仅在视野/无掩体时启用)", pVis);
-        if (isAim) Tog(L"自动扳机 (无掩体且在范围内开火)", &C.aimTrigger);
-        Tog(L"显示范围圈", pFovDraw);
-        Tog(isAim ? L"自瞄准线 (中心射线指向目标)" : L"子追准线 (中心射线指向目标)", pLineDraw);
-        Sld(L"范围圈大小", pFov, 20.f, 800.f, L"%.0f px");
+        Sec(isAim ? T(L"自瞄", L"自瞄", L"Aimbot") : T(L"子弹追踪", L"子彈追蹤", L"Bullet Track"));
+        Tog(isAim ? T(L"开启自瞄", L"開啟自瞄", L"Enable Aimbot")
+                  : T(L"开启子弹追踪 (静默弹道)", L"開啟子彈追蹤 (靜默彈道)", L"Enable Bullet Track (Silent)"), pOn);
+        Tog(T(L"漏打 (仅在视野/无掩体时启用)", L"漏打 (僅在視野/無掩體時啟用)", L"Visible Only (Line-of-Sight)"), pVis);
+        if (isAim) Tog(T(L"自动扳机 (无掩体且在范围内开火)", L"自動扳機 (無掩體且在範圍內開火)", L"Auto Trigger (Fire When Locked)"), &C.aimTrigger);
+        Tog(T(L"显示范围圈", L"顯示範圍圈", L"Draw FOV Circle"), pFovDraw);
+        Tog(isAim ? T(L"自瞄准线 (中心射线指向目标)", L"自瞄準線 (中心射線指向目標)", L"Aim Snapline (Center to Target)")
+                  : T(L"子追准线 (中心射线指向目标)", L"子追準線 (中心射線指向目標)", L"Track Snapline (Center to Target)"), pLineDraw);
+        Sld(T(L"范围圈大小", L"範圍圈大小", L"FOV Radius"), pFov, 20.f, 800.f, L"%.0f px");
         if (isAim) {
-            SldH(L"自瞄强度", &C.aimStrength, 0.f, 10.f, L"%.1f",
-                 L"自瞄强度：数字越大自瞄强度越大，10.0 时始终保持在指定部位");
+            SldH(T(L"自瞄强度", L"自瞄強度", L"Aim Strength"), &C.aimStrength, 0.f, 10.f, L"%.1f",
+                 T(L"自瞄强度：数字越大自瞄强度越大，10.0 时始终保持在指定部位",
+                   L"自瞄強度：數值越大自瞄強度越大，10.0 時始終鎖定在指定部位",
+                   L"Aim Strength: higher = stronger lock; 10.0 snaps directly to target."));
         } else {
-            SldH(L"子追概率", &C.btChancePct, 0.f, 100.f, L"%.0f%%",
-                 L"子追概率 (0–100)：数字越大触发子弹追踪的概率越大，100% 时每发必中指定部位");
+            SldH(T(L"子追概率", L"子追機率", L"Track Chance"), &C.btChancePct, 0.f, 100.f, L"%.0f%%",
+                 T(L"子追概率 (0–100)：数字越大触发子弹追踪的概率越大，100% 时每发必中指定部位",
+                   L"子追機率 (0–100)：數值越大觸發子彈追蹤的機率越大，100% 時每發必中指定部位",
+                   L"Track Chance (0-100%): probability each shot redirects silently to target."));
         }
 
-        Sec(L"目标判断与部位");
-        const wchar_t* pris[2] = { L"准星最近 (屏幕中心)", L"距离最近 (三维米数)" };
+        Sec(T(L"目标判断与部位", L"目標判斷與部位", L"Target Priority & Hitbox"));
+        const wchar_t* pris[2] = {
+            T(L"准星最近 (屏幕中心)", L"準星最近 (螢幕中心)", L"Closest to Crosshair"),
+            T(L"距离最近 (三维米数)", L"距離最近 (三維公尺)", L"Closest Distance (3D)")
+        };
         SegmentedRow(g, cx, cy, colW - 34.f, pris, 2, pPri, 36.f);
         DrawHelpBadge(g, cx + colW - 26.f, cy + 5.f,
-                      L"判断依据参考：准星最近以屏幕中心准星为基准（建议开启无后坐力防止连射准星上抬偏离）；距离最近以角色实际三维距离为准。");
+                      T(L"判断依据参考：准星最近以屏幕中心准星为基准（建议开启无后坐力防止连射准星上抬偏离）；距离最近以角色实际三维距离为准。",
+                        L"判斷依據參考：準星最近以螢幕中心準星為基準（建議開啟無後座力防止連射準星上抬偏離）；距離最近以角色實際三維距離為準。",
+                        L"Priority: Crosshair picks nearest to screen center; Distance picks closest 3D enemy."));
         cy += 42.f;
 
-        const wchar_t* parts[3] = { L"头部", L"胸部", L"腿部" };
+        const wchar_t* parts[3] = {
+            T(L"头部", L"頭部", L"Head"),
+            T(L"胸部", L"胸部", L"Chest"),
+            T(L"腿部", L"腿部", L"Legs")
+        };
         SegmentedRow(g, cx, cy, colW, parts, 3, pPart, 36.f);
         cy += 42.f;
 
-        Sec(L"触发条件 (按住生效)");
-        const wchar_t* modes1[3] = { L"开火", L"开镜", L"开火/开镜同时" };
+        Sec(T(L"触发条件 (按住生效)", L"觸發條件 (按住生效)", L"Trigger Condition (Hold)"));
+        const wchar_t* modes1[3] = {
+            T(L"开火", L"開火", L"Fire"),
+            T(L"开镜", L"開鏡", L"ADS"),
+            T(L"开火/开镜同时", L"開火/開鏡同時", L"Fire + ADS")
+        };
         SegmentedRow(g, cx, cy, colW, modes1, 3, pMode, 36.f);
         cy += 42.f;
 
@@ -4843,13 +4945,14 @@ static void DrawMenu(Graphics& g, int w, int h) {
             bool hov = MouseIn(bx, cy, bw3, 36.f);
             FillRound(g, RectF(bx, cy, bw3, 36.f), 8, act ? Accent(255) : (hov ? Color(255, 52, 56, 80) : Color(255, 36, 40, 58)));
             StrokeRound(g, RectF(bx + 0.5f, cy + 0.5f, bw3 - 1.f, 35.f), 8, act ? TextC(230) : Color(100, 145, 150, 185), act ? 1.5f : 1.f);
-            Text(g, i == 0 ? L"任何 (常驻)" : L"指定按键", RectF(bx + 4.f, cy, bw3 - 8.f, 36.f), TextC(), g_fontS, true);
+            Text(g, i == 0 ? T(L"任何 (常驻)", L"任何 (常駐)", L"Always On") : T(L"指定按键", L"指定按鍵", L"Custom Key"),
+                 RectF(bx + 4.f, cy, bw3 - 8.f, 36.f), TextC(), g_fontS, true);
             if (Clicked(bx, cy, bw3, 36.f)) *pMode = mv;
         }
         float kx = cx + 2.f * (bw3 + 8.f), kw = colW - 2.f * (bw3 + 8.f);
         wchar_t kbuf[48];
-        if (*pBind) swprintf(kbuf, 48, L"请按下按键... (ESC取消)");
-        else swprintf(kbuf, 48, L"按键: %ls", VkDisplayName(*pKey));
+        if (*pBind) swprintf(kbuf, 48, T(L"请按下按键... (ESC取消)", L"請按下按鍵... (ESC取消)", L"Press key... (ESC cancel)"));
+        else swprintf(kbuf, 48, T(L"按键: %ls", L"按鍵: %ls", L"Key: %ls"), VkDisplayName(*pKey));
         bool khov = MouseIn(kx, cy, kw, 36.f);
         FillRound(g, RectF(kx, cy, kw, 36.f), 8, *pBind ? Color(255, 190, 95, 45) : (khov ? Color(255, 58, 62, 88) : Color(255, 36, 40, 58)));
         StrokeRound(g, RectF(kx + 0.5f, cy + 0.5f, kw - 1.f, 35.f), 8, *pBind ? ValueC() : Color(140, 145, 165, 220), 1.2f);
@@ -4865,59 +4968,59 @@ static void DrawMenu(Graphics& g, int w, int h) {
 
     if (g_tab == 0) {
         Sec(L"ESP");
-        Tog(L"开启 ESP", &C.esp);
-        Tog(L"方框", &C.espBox);
-        Tog(L"掩体变色 (可见绿 / 掩体红)", &C.espVisColor);
-        Tog(L"名称", &C.espName);
-        Tog(L"距离", &C.espDist);
-        Tog(L"血量文本", &C.espHpText);
-        Tog(L"血条", &C.espHp);
-        Tog(L"头部标记", &C.espHead);
-        Sec(L"灵动岛与射线");
-        Tog(L"灵动岛 (剩余僵尸)", &C.espIsland);
-        Tog(L"射线 (灵动岛底部出发)", &C.espRays);
+        Tog(T(L"开启 ESP", L"開啟 ESP", L"Enable ESP"), &C.esp);
+        Tog(T(L"方框", L"方框", L"2D Box"), &C.espBox);
+        Tog(T(L"掩体变色 (可见绿 / 掩体红)", L"掩體變色 (可見綠 / 掩體紅)", L"Visibility Color (Green / Red)"), &C.espVisColor);
+        Tog(T(L"名称", L"名稱", L"Name"), &C.espName);
+        Tog(T(L"距离", L"距離", L"Distance"), &C.espDist);
+        Tog(T(L"血量文本", L"血量文字", L"Health Text"), &C.espHpText);
+        Tog(T(L"血条", L"血條", L"Health Bar"), &C.espHp);
+        Tog(T(L"头部标记", L"頭部標記", L"Head Dot"), &C.espHead);
+        Sec(T(L"灵动岛与射线", L"靈動島與射線", L"Dynamic Island & Snaplines"));
+        Tog(T(L"灵动岛 (剩余僵尸)", L"靈動島 (剩餘殭屍)", L"Dynamic Island (Zombies Left)"), &C.espIsland);
+        Tog(T(L"射线 (灵动岛底部出发)", L"射線 (靈動島底部出發)", L"Snaplines (From Island)"), &C.espRays);
     } else if (g_tab == 1) {
         DrawLockTab(true);
     } else if (g_tab == 2) {
         DrawLockTab(false);
     } else if (g_tab == 3) {
-        Sec(L"弹药");
-        Tog(L"无限弹夹", &C.infMag);
-        Tog(L"无限备弹", &C.infReserve);
-        Sec(L"手感");
-        Tog(L"无后坐力", &C.noRecoil);
-        Tog(L"无扩散", &C.noSpread);
-        SldR(L"伤害倍率", &C.weaponDamage, 0.1f, 50.f, L"x%.2f");
-        SldR(L"射速倍率", &C.weaponFireRate, 0.2f, 10.f, L"x%.2f");
-        SldR(L"换弹速度", &C.weaponReload, 0.2f, 10.f, L"x%.2f");
-        Btn(L"立即补满弹药", &C.wantRefill);
-        Sec(L"元素");
-        Tog(L"覆盖元素触发概率", &C.elemOverride);
-        Sld(L"元素触发概率", &C.elemChancePct, 0.f, 100.f, L"%.0f%%");
+        Sec(T(L"弹药", L"彈藥", L"Ammo"));
+        Tog(T(L"无限弹夹", L"無限彈匣", L"Infinite Magazine"), &C.infMag);
+        Tog(T(L"无限备弹", L"無限備彈", L"Infinite Reserve"), &C.infReserve);
+        Sec(T(L"手感", L"手感", L"Weapon Tuning"));
+        Tog(T(L"无后坐力", L"無後座力", L"No Recoil"), &C.noRecoil);
+        Tog(T(L"无扩散", L"無擴散", L"No Spread"), &C.noSpread);
+        SldR(T(L"伤害倍率", L"傷害倍率", L"Damage Multiplier"), &C.weaponDamage, 0.1f, 50.f, L"x%.2f");
+        SldR(T(L"射速倍率", L"射速倍率", L"Fire Rate Multiplier"), &C.weaponFireRate, 0.2f, 10.f, L"x%.2f");
+        SldR(T(L"换弹速度", L"換彈速度", L"Reload Speed"), &C.weaponReload, 0.2f, 10.f, L"x%.2f");
+        Btn(T(L"立即补满弹药", L"立即補滿彈藥", L"Refill Ammo Now"), &C.wantRefill);
+        Sec(T(L"元素", L"元素", L"Elements"));
+        Tog(T(L"覆盖元素触发概率", L"覆蓋元素觸發機率", L"Override Element Proc Chance"), &C.elemOverride);
+        Sld(T(L"元素触发概率", L"元素觸發機率", L"Element Proc Chance"), &C.elemChancePct, 0.f, 100.f, L"%.0f%%");
     } else if (g_tab == 4) {
-        Sec(L"敌人属性");
-        NumRE(L"僵尸血量倍率 (上限9999999)", &C.zombieHpMul, 0.1f, 9999999.f, 1.f);
-        SldR(L"僵尸移速倍率", &C.zombieSpeedMul, 0.1f, 5.f, L"x%.2f");
-        Sec(L"行为");
-        Tog(L"一击必杀", &C.oneHitKill);
-        Tog(L"定住僵尸 (冻结AI/可解除)", &C.freezeZombies);
-        Tog(L"自动清场 (每 3 秒)", &C.autoClear);
-        Btn(L"立即清光本回合僵尸", &C.killAll);
-        Sec(L"战利品");
-        Tog(L"覆盖僵尸 Buff 掉落概率", &C.buffDropOverride);
-        Sld(L"Buff 掉落概率", &C.buffDropPct, 0.f, 100.f, L"%.0f%%");
+        Sec(T(L"敌人属性", L"敵人屬性", L"Enemy Stats"));
+        NumRE(T(L"僵尸血量倍率 (上限9999999)", L"殭屍血量倍率 (上限9999999)", L"Zombie HP Mul (Max 9999999)"), &C.zombieHpMul, 0.1f, 9999999.f, 1.f);
+        SldR(T(L"僵尸移速倍率", L"殭屍移速倍率", L"Zombie Speed Multiplier"), &C.zombieSpeedMul, 0.1f, 5.f, L"x%.2f");
+        Sec(T(L"行为", L"行為", L"Control"));
+        Tog(T(L"一击必杀", L"一擊必殺", L"One-Hit Kill"), &C.oneHitKill);
+        Tog(T(L"定住僵尸 (冻结AI/可解除)", L"定住殭屍 (凍結AI/可解除)", L"Freeze Zombies (Reversible)"), &C.freezeZombies);
+        Tog(T(L"自动清场 (每 3 秒)", L"自動清場 (每 3 秒)", L"Auto Clear Wave (Every 3s)"), &C.autoClear);
+        Btn(T(L"立即清光本回合僵尸", L"立即清光本回合殭屍", L"Kill All Zombies Now"), &C.killAll);
+        Sec(T(L"战利品", L"戰利品", L"Drops"));
+        Tog(T(L"覆盖僵尸 Buff 掉落概率", L"覆蓋殭屍 Buff 掉落機率", L"Override Power-Up Drop Rate"), &C.buffDropOverride);
+        Sld(T(L"Buff 掉落概率", L"Buff 掉落機率", L"Power-Up Drop Chance"), &C.buffDropPct, 0.f, 100.f, L"%.0f%%");
     } else if (g_tab == 5) {
-        Sec(L"波次");
-        Tog(L"覆盖波次参数", &C.waveCapOn);
-        Sld(L"并发上限 (HardCap)", &C.waveHardCap, 10.f, 2000.f, L"%.0f");
-        Sld(L"并发比例", &C.waveConcurrent, 0.05f, 3.f, L"%.2f");
-        Sld(L"每多人生成速率", &C.waveSpawnRate, 0.05f, 3.f, L"%.2f");
-        Tog(L"覆盖每波僵尸数量", &C.waveCountOn);
-        Sld(L"每波僵尸数量", &C.waveZombieCount, 1.f, 500.f, L"%.0f");
-        Tog(L"覆盖精英怪数量", &C.eliteCountOn);
-        Sld(L"精英怪数量 (boj)", &C.eliteCount, 0.f, 50.f, L"%.0f");
-        Sld(L"跳到回合", &C.jumpRound, 1.f, 100.f, L"%.0f");
-        Btn(L"执行跳关", &g_jumpRoundFire);
+        Sec(T(L"波次", L"波次", L"Wave Settings"));
+        Tog(T(L"覆盖波次参数", L"覆蓋波次參數", L"Override Wave Caps"), &C.waveCapOn);
+        Sld(T(L"并发上限 (HardCap)", L"並發上限 (HardCap)", L"Concurrent HardCap"), &C.waveHardCap, 10.f, 2000.f, L"%.0f");
+        Sld(T(L"并发比例", L"並發比例", L"Concurrent Fraction"), &C.waveConcurrent, 0.05f, 3.f, L"%.2f");
+        Sld(T(L"每多人生成速率", L"每多人生成速率", L"Spawn Rate / Extra Player"), &C.waveSpawnRate, 0.05f, 3.f, L"%.2f");
+        Tog(T(L"覆盖每波僵尸数量", L"覆蓋每波殭屍數量", L"Override Wave Zombie Count"), &C.waveCountOn);
+        Sld(T(L"每波僵尸数量", L"每波殭屍數量", L"Zombies Per Wave"), &C.waveZombieCount, 1.f, 500.f, L"%.0f");
+        Tog(T(L"覆盖精英怪数量", L"覆蓋菁英怪數量", L"Override Elite Count"), &C.eliteCountOn);
+        Sld(T(L"精英怪数量 (boj)", L"菁英怪數量 (boj)", L"Elite Count (boj)"), &C.eliteCount, 0.f, 50.f, L"%.0f");
+        Sld(T(L"跳到回合", L"跳到回合", L"Jump to Round"), &C.jumpRound, 1.f, 100.f, L"%.0f");
+        Btn(T(L"执行跳关", L"執行跳關", L"Apply Round Jump"), &g_jumpRoundFire);
         if (g_jumpRoundFire) {
             g_jumpRoundFire = false;
             int r = std::max(1, std::min(100, (int)roundf(C.jumpRound)));
@@ -4936,45 +5039,68 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 }
             }
         }
-        Sec(L"回血");
-        Tog(L"回血开启", &C.regenOn);
-        Sld(L"回血延迟 (秒)", &C.regenDelay, 0.f, 20.f, L"%.1f");
-        Sld(L"回血速度 (点/秒)", &C.regenPerSec, 1.f, 500.f, L"%.0f");
+        Sec(T(L"回血", L"回血", L"Health Regen"));
+        Tog(T(L"回血开启", L"回血開啟", L"Enable Health Regen"), &C.regenOn);
+        Sld(T(L"回血延迟 (秒)", L"回血延遲 (秒)", L"Regen Delay (s)"), &C.regenDelay, 0.f, 20.f, L"%.1f");
+        Sld(T(L"回血速度 (点/秒)", L"回血速度 (點/秒)", L"Regen Rate (HP/s)"), &C.regenPerSec, 1.f, 500.f, L"%.0f");
     } else if (g_tab == 6) {
-        Sec(L"状态");
-        Tog(L"无敌", &C.god);
-        SldR(L"伤害倍率", &C.dmgMul, 0.1f, 50.f, L"x%.2f");
-        SldR(L"本人点数倍率 (仅自己)", &C.selfPointsMul, 0.1f, 100.f, L"x%.1f");
-        SldR(L"全体点数倍率 (联机全员)", &C.pointsMul, 0.1f, 100.f, L"x%.1f");
-        Tog(L"免费购买", &C.freeBuy);
-        Sec(L"点数");
-        Tog(L"无限点数 (HUD 显示无限)", &C.scoreBoost);
-        SldR(L"命中得分", &C.scoreHit, 0.f, 5000.f, L"%.0f", 10.f);
-        SldR(L"击杀得分", &C.scoreKill, 0.f, 50000.f, L"%.0f", 60.f);
-        SldR(L"爆头击杀得分", &C.scoreHead, 0.f, 50000.f, L"%.0f", 100.f);
-        Sec(L"强化牌");
-        Tog(L"自动拿牌 (候选一出现就拿)", &C.autoPickCards);
-        Btn(L"立刻拿取当前候选牌", &C.wantPerks);
-        Sec(L"行动");
-        Btn(L"复活 / 通电", &C.wantRevive);
-        Btn(L"全部门打开", &C.wantDoors);
+        Sec(T(L"状态", L"狀態", L"Player State"));
+        Tog(T(L"无敌", L"無敵", L"God Mode"), &C.god);
+        SldR(T(L"伤害倍率", L"傷害倍率", L"Damage Multiplier"), &C.dmgMul, 0.1f, 50.f, L"x%.2f");
+        SldR(T(L"本人点数倍率 (仅自己)", L"本人點數倍率 (僅自己)", L"Self Points Mul (Local)"), &C.selfPointsMul, 0.1f, 100.f, L"x%.1f");
+        SldR(T(L"全体点数倍率 (联机全员)", L"全體點數倍率 (連線全員)", L"Global Points Mul (All)"), &C.pointsMul, 0.1f, 100.f, L"x%.1f");
+        Tog(T(L"免费购买", L"免費購買", L"Free Purchases"), &C.freeBuy);
+        Sec(T(L"点数", L"點數", L"Scoring"));
+        Tog(T(L"无限点数 (HUD 显示无限)", L"無限點數 (HUD 顯示無限)", L"Infinite Points (HUD)"), &C.scoreBoost);
+        SldR(T(L"命中得分", L"命中得分", L"Points Per Hit"), &C.scoreHit, 0.f, 5000.f, L"%.0f", 10.f);
+        SldR(T(L"击杀得分", L"擊殺得分", L"Points Per Kill"), &C.scoreKill, 0.f, 50000.f, L"%.0f", 60.f);
+        SldR(T(L"爆头击杀得分", L"爆頭擊殺得分", L"Headshot Kill Points"), &C.scoreHead, 0.f, 50000.f, L"%.0f", 100.f);
+        Sec(T(L"强化牌", L"強化牌", L"Draft Cards"));
+        Tog(T(L"自动拿牌 (候选一出现就拿)", L"自動拿牌 (候選一出現就拿)", L"Auto Pick Draft Offers"), &C.autoPickCards);
+        Btn(T(L"立刻拿取当前候选牌", L"立刻拿取目前候選牌", L"Pick Current Draft Now"), &C.wantPerks);
+        Sec(T(L"行动", L"行動", L"Actions"));
+        Btn(T(L"复活 / 通电", L"復活 / 通電", L"Revive / Power On"), &C.wantRevive);
+        Btn(T(L"全部门打开", L"全部門打開", L"Open All Doors"), &C.wantDoors);
     } else if (g_tab == 7) {
         CardSnapshot snap;
         CopyCardSnapshot(&snap);
         auto RarityText = [](int r) -> const wchar_t* {
-            switch (r) { case 0: return L"普通"; case 1: return L"稀有"; case 2: return L"史诗"; default: return L"未知"; }
+            switch (r) {
+                case 0: return T(L"普通", L"普通", L"Common");
+                case 1: return T(L"稀有", L"稀有", L"Rare");
+                case 2: return T(L"史诗", L"史詩", L"Epic");
+                default: return T(L"未知", L"未知", L"Unknown");
+            }
         };
         auto ElemText = [](int e) -> const wchar_t* {
-            switch (e) { case 0: return L"无"; case 1: return L"雷电"; case 2: return L"机械"; case 3: return L"火焰"; case 4: return L"寒冰"; case 5: return L"疾风"; default: return L"未知"; }
+            switch (e) {
+                case 0: return T(L"无", L"無", L"None");
+                case 1: return T(L"雷电", L"雷電", L"Lightning");
+                case 2: return T(L"机械", L"機械", L"Mechanical");
+                case 3: return T(L"火焰", L"火焰", L"Fire");
+                case 4: return T(L"寒冰", L"寒冰", L"Ice");
+                case 5: return T(L"疾风", L"疾風", L"Wind");
+                default: return T(L"未知", L"未知", L"Unknown");
+            }
+        };
+        auto CardLocKind = [](const CardEntry& e) -> int {
+            if (e.exKind == EX_NONE) return 0;
+            if (e.exKind == EX_WPN_UPG) return 1;
+            if (e.exKind == EX_MELEE_UPG) return 2;
+            if (e.exKind == EX_PERK_MACHINE) return 3;
+            if (e.exKind == EX_CANDY) return 4;
+            if (e.exKind == EX_BOOST) return 5;
+            if (e.exKind == EX_OPTIC) return 6;
+            return 0;
         };
 
-        Sec(L"强化牌库 (主线程安全 / 算入自带强化牌)");
+        Sec(T(L"强化牌库 (点击预览 / 右侧确认拿取)", L"強化牌庫 (點擊預覽 / 右側確認拿取)", L"Card Pool (Select to Preview, Confirm Right)"));
         // 3-category top row
         float catW = (colW - 12.f) / 3.f;
         wchar_t catLb[3][48];
-        swprintf(catLb[0], 48, L"%ls内置牌(%d)", g_cardCat == 0 ? L"● " : L"", (int)snap.builtin.size());
-        swprintf(catLb[1], 48, L"%ls枪/近战(%d)", g_cardCat == 1 ? L"● " : L"", (int)snap.wpnMelee.size());
-        swprintf(catLb[2], 48, L"%ls特长/加成(%d)", g_cardCat == 2 ? L"● " : L"", (int)snap.extra.size());
+        swprintf(catLb[0], 48, T(L"%ls内置牌(%d)", L"%ls內置牌(%d)", L"%lsBuilt-in(%d)"), g_cardCat == 0 ? L"● " : L"", (int)snap.builtin.size());
+        swprintf(catLb[1], 48, T(L"%ls枪/近战(%d)", L"%ls槍/近戰(%d)", L"%lsGun/Melee(%d)"), g_cardCat == 1 ? L"● " : L"", (int)snap.wpnMelee.size());
+        swprintf(catLb[2], 48, T(L"%ls特长/加成(%d)", L"%ls特長/加成(%d)", L"%lsPerks/Etc(%d)"), g_cardCat == 2 ? L"● " : L"", (int)snap.extra.size());
         for (int c = 0; c < 3; ++c) {
             Button(g, cx + c * (catW + 6.f), cy, catW, catLb[c], &g_cardCatBtn[c]);
             if (g_cardCatBtn[c]) { g_cardCatBtn[c] = false; g_cardCat = c; g_cardPage = 0; g_cardSel = 0; }
@@ -4994,46 +5120,52 @@ static void DrawMenu(Graphics& g, int w, int h) {
             int idx = g_cardPage * per + i;
             if (idx >= total) break;
             const auto& c = list[idx];
+            bool isSel = (idx == g_cardSel);
+            std::wstring locTitle = LocCardTitle(CardLocKind(c), c.id, Widen(c.title), C.uiLang);
             wchar_t tag[40] = {};
             if (c.exKind == EX_PERK_MACHINE) {
-                swprintf(tag, 40, c.stacks > 0 ? L"[已有]" : L"[未购]");
+                swprintf(tag, 40, c.stacks > 0 ? T(L"[已有]", L"[已有]", L"[Owned]") : T(L"[未购]", L"[未購]", L"[New]"));
             } else if (c.exKind == EX_OPTIC) {
-                swprintf(tag, 40, L"[装配]");
+                swprintf(tag, 40, T(L"[装配]", L"[裝配]", L"[Equip]"));
             } else if (c.maxStacks > 0) {
-                swprintf(tag, 40, c.stacks >= c.maxStacks ? L"[满 %d/%d]" : L"[%d/%d]", c.stacks, c.maxStacks);
+                swprintf(tag, 40, c.stacks >= c.maxStacks ? T(L"[满 %d/%d]", L"[滿 %d/%d]", L"[MAX %d/%d]") : L"[%d/%d]", c.stacks, c.maxStacks);
             } else if (c.stacks > 0) {
                 swprintf(tag, 40, L"[x%d]", c.stacks);
             } else {
-                swprintf(tag, 40, L"[可叠]");
+                swprintf(tag, 40, T(L"[可叠]", L"[可疊]", L"[Stack]"));
             }
-            wchar_t lb[200];
-            swprintf(lb, 200, L"%2d. %ls  %ls", idx + 1, Widen(c.title).c_str(), tag);
-            Btn(lb, &g_cardFire[i]);
-            if (g_cardFire[i]) { g_cardFire[i] = false; g_cardSel = idx; GiveCardEntry(c); }
+            wchar_t lb[220];
+            swprintf(lb, 220, L"%ls%2d. %ls  %ls", isSel ? L"▸ " : L"", idx + 1, locTitle.c_str(), tag);
+            SelectButton(g, cx, cy, colW, lb, isSel, &g_cardFire[i]);
+            cy += rowB;
+            // Click ONLY selects card for preview — never directly grants (prevents misclicks!)
+            if (g_cardFire[i]) { g_cardFire[i] = false; g_cardSel = idx; }
         }
         {
-            wchar_t pg[96];
-            swprintf(pg, 96, L"第 %d / %d 页 (共 %d 张)  |  自带强化: %d 种 / %d 层",
+            wchar_t pg[112];
+            swprintf(pg, 112, T(L"第 %d / %d 页 (共 %d 张)  |  自带强化: %d 种 / %d 层",
+                                L"第 %d / %d 頁 (共 %d 張)  |  自帶強化: %d 種 / %d 層",
+                                L"Page %d / %d (%d)  |  Owned: %d / %d stacks"),
                      g_cardPage + 1, pages, total, snap.ownedUnique, snap.ownedTotal);
             Text(g, pg, RectF(cx, cy + 2, colW, 24.f), DimC(), g_fontS);
             cy += 28.f;
         }
         float halfW = (colW - 8.f) * 0.5f;
-        Button(g, cx, cy, halfW, L"上一页", &g_cardPrev);
+        Button(g, cx, cy, halfW, T(L"上一页", L"上一頁", L"Prev Page"), &g_cardPrev);
         if (g_cardPrev) { g_cardPrev = false; g_cardPage = (g_cardPage + pages - 1) % pages; }
-        Button(g, cx + halfW + 8.f, cy, halfW, L"下一页", &g_cardNext);
+        Button(g, cx + halfW + 8.f, cy, halfW, T(L"下一页", L"下一頁", L"Next Page"), &g_cardNext);
         if (g_cardNext) { g_cardNext = false; g_cardPage = (g_cardPage + 1) % pages; }
         cy += rowB;
 
-        Button(g, cx, cy, halfW, L"随机拿一张内置牌", &g_cardRand);
+        Button(g, cx, cy, halfW, T(L"随机拿一张内置牌", L"隨機拿一張內置牌", L"Give Random Card"), &g_cardRand);
         if (g_cardRand) { g_cardRand = false; GiveRandomCard(); }
-        Button(g, cx + halfW + 8.f, cy, halfW, L"触发/重Roll抽卡", &g_cardDraftTry);
+        Button(g, cx + halfW + 8.f, cy, halfW, T(L"触发/重Roll抽卡", L"觸發/重Roll抽卡", L"Trigger / Reroll Draft"), &g_cardDraftTry);
         if (g_cardDraftTry) { g_cardDraftTry = false; TryStartDraft(); }
         cy += rowB;
 
-        wchar_t allLb[96];
-        if (!g_allQueue.empty()) swprintf(allLb, 96, L"停止批量发牌 (队列剩 %d 张)", (int)g_allQueue.size());
-        else swprintf(allLb, 96, L"一键拿全卡 (全部 %d 张内置强化牌 / 拓扑安全队列)", (int)snap.builtin.size());
+        wchar_t allLb[112];
+        if (!g_allQueue.empty()) swprintf(allLb, 112, T(L"停止批量发牌 (队列剩 %d 张)", L"停止批量發牌 (佇列剩 %d 張)", L"Stop Batch Grant (%d Left)"), (int)g_allQueue.size());
+        else swprintf(allLb, 112, T(L"一键拿全卡 (全部 %d 张内置强化牌 / 拓扑安全队列)", L"一鍵拿全卡 (全部 %d 張內置強化牌 / 拓撲安全佇列)", L"Give All %d Built-in Cards (Safe Queue)"), (int)snap.builtin.size());
         Btn(allLb, &C.wantAllCards);
 
         // ---- right hand detail column ----
@@ -5041,49 +5173,62 @@ static void DrawMenu(Graphics& g, int w, int h) {
         float rw = (x + mw - 24.f) - rx;
         if (rw > 120.f) {
             float ry = sy + 18.f;
-            FillRound(g, RectF(rx, ry, rw, 590.f), 10, Color(255, 24, 27, 38));
-            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1, 589.f), 10, Color(140, 148, 128, 255), 1.2f);
-            Text(g, L"卡牌详情", RectF(rx + 16, ry + 14, rw - 32, 24), SecC(), g_fontSB);
+            FillRound(g, RectF(rx, ry, rw, 610.f), 10, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1, 609.f), 10, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"卡牌详情", L"卡牌詳情", L"Card Details"), RectF(rx + 16, ry + 14, rw - 32, 24), SecC(), g_fontSB);
             FillRound(g, RectF(rx + 16, ry + 44, rw - 32, 1), 0.5f, Color(75, 255, 255, 255));
-            wchar_t info[192];
+            wchar_t info[220];
             if (total > 0 && g_cardSel < total) {
                 const auto& cur = list[g_cardSel];
-                Text(g, Widen(cur.title).c_str(), RectF(rx + 16, ry + 54, rw - 32, 34), TextC(), g_fontB);
-                swprintf(info, 192, L"ID: %ls", Widen(cur.id).c_str());
+                int lk = CardLocKind(cur);
+                std::wstring locTitle = LocCardTitle(lk, cur.id, Widen(cur.title), C.uiLang);
+                std::wstring locDesc  = LocCardDesc(lk, cur.id, Widen(cur.desc), C.uiLang);
+                Text(g, locTitle.c_str(), RectF(rx + 16, ry + 54, rw - 32, 34), TextC(), g_fontB);
+                swprintf(info, 220, L"ID: %ls", Widen(cur.id).c_str());
                 Text(g, info, RectF(rx + 16, ry + 92, rw - 32, 22), ValueC(), g_fontSB);
-                swprintf(info, 192, L"稀有度: %ls   元素: %ls", RarityText(cur.rarity), ElemText(cur.elem));
+                swprintf(info, 220, T(L"稀有度: %ls   元素: %ls", L"稀有度: %ls   元素: %ls", L"Rarity: %ls   Elem: %ls"),
+                         RarityText(cur.rarity), ElemText(cur.elem));
                 Text(g, info, RectF(rx + 16, ry + 120, rw - 32, 24), DimC(), g_fontS);
-                if (cur.maxStacks > 0) swprintf(info, 192, L"层数: %d / %d%ls", cur.stacks, cur.maxStacks, cur.isAbility ? L" (能力卡)" : L"");
-                else swprintf(info, 192, L"层数: %d / 无限可叠", cur.stacks);
+                if (cur.maxStacks > 0) swprintf(info, 220, T(L"层数: %d / %d%ls", L"層數: %d / %d%ls", L"Stacks: %d / %d%ls"),
+                    cur.stacks, cur.maxStacks, cur.isAbility ? T(L" (能力卡)", L" (能力卡)", L" (Ability)") : L"");
+                else swprintf(info, 220, T(L"层数: %d / 无限可叠", L"層數: %d / 無限可疊", L"Stacks: %d / Unlimited"), cur.stacks);
                 Text(g, info, RectF(rx + 16, ry + 148, rw - 32, 24), ValueC(), g_font);
                 if (!cur.prereq.empty()) {
-                    swprintf(info, 192, L"前置: %ls (拿取时自动补发)", Widen(cur.prereq).c_str());
+                    std::wstring preTitle = LocCardTitle(0, cur.prereq, Widen(cur.prereq), C.uiLang);
+                    swprintf(info, 220, T(L"前置: %ls (拿取自动补发)", L"前置: %ls (拿取自動補發)", L"Requires: %ls (Auto-granted)"), preTitle.c_str());
                     Text(g, info, RectF(rx + 16, ry + 176, rw - 32, 24), Color(255, 255, 214, 120), g_fontS);
                 } else {
-                    swprintf(info, 192, L"索引: #%d / %d   状态: %ls", g_cardSel + 1, total, snap.inMatch ? L"局内就绪" : L"等待进局");
+                    swprintf(info, 220, T(L"索引: #%d / %d   状态: %ls", L"索引: #%d / %d   狀態: %ls", L"Index: #%d / %d   %ls"),
+                             g_cardSel + 1, total, snap.inMatch ? T(L"局内就绪", L"局內就緒", L"In-Match Ready") : T(L"等待进局", L"等待進局", L"Lobby"));
                     Text(g, info, RectF(rx + 16, ry + 176, rw - 32, 24), DimC(), g_fontS);
                 }
-                Text(g, L"效果说明", RectF(rx + 16, ry + 208, rw - 32, 20), SecC(), g_fontS);
-                Text(g, Widen(cur.desc).c_str(), RectF(rx + 16, ry + 232, rw - 32, 130), TextC(), g_fontS);
-                Button(g, rx + 16, ry + 372, rw - 32, L"拿取这张牌 (+1)", &g_cardTake);
+                Text(g, T(L"效果说明", L"效果說明", L"Effect"), RectF(rx + 16, ry + 208, rw - 32, 20), SecC(), g_fontS);
+                TextWrap(g, locDesc.c_str(), RectF(rx + 16, ry + 234, rw - 32, 130), TextC(), g_fontS);
+                Button(g, rx + 16, ry + 372, rw - 32, T(L"拿取这张牌 (+1)", L"拿取這張牌 (+1)", L"Take This Card (+1)"), &g_cardTake);
                 if (g_cardTake) { g_cardTake = false; GiveCardEntry(cur); }
+                Text(g, T(L"点击左侧仅预览，点上方按钮确认拿取", L"點擊左側僅預覽，點上方按鈕確認拿取", L"List clicks preview only; click above to take"),
+                     RectF(rx + 16, ry + 414, rw - 32, 20), Color(255, 168, 174, 202), g_fontS, true);
             } else {
-                Text(g, L"暂无卡牌数据", RectF(rx + 16, ry + 60, rw - 32, 28), DimC(), g_font);
+                Text(g, T(L"暂无卡牌数据", L"暫無卡牌資料", L"No card data"), RectF(rx + 16, ry + 60, rw - 32, 28), DimC(), g_font);
             }
-            FillRound(g, RectF(rx + 16, ry + 428, rw - 32, 1), 0.5f, Color(65, 255, 255, 255));
-            swprintf(info, 192, L"游戏内自带强化牌: %d 种 / %d 层", snap.ownedUnique, snap.ownedTotal);
-            Text(g, info, RectF(rx + 16, ry + 440, rw - 32, 24), ValueC(), g_fontSB);
-            swprintf(info, 192, L"当前抽卡候选: %d 张  |  MT=%ld", snap.draftOffers, g_mtTicks);
-            Text(g, info, RectF(rx + 16, ry + 468, rw - 32, 22), DimC(), g_fontS);
+            FillRound(g, RectF(rx + 16, ry + 444, rw - 32, 1), 0.5f, Color(65, 255, 255, 255));
+            swprintf(info, 220, T(L"游戏内自带强化牌: %d 种 / %d 层", L"遊戲內自帶強化牌: %d 種 / %d 層", L"Built-in Upgrades: %d types / %d stacks"),
+                     snap.ownedUnique, snap.ownedTotal);
+            Text(g, info, RectF(rx + 16, ry + 456, rw - 32, 24), ValueC(), g_fontSB);
+            swprintf(info, 220, T(L"当前抽卡候选: %d 张  |  MT=%ld", L"目前抽卡候選: %d 張  |  MT=%ld", L"Draft Offers: %d  |  MT=%ld"),
+                     snap.draftOffers, g_mtTicks);
+            Text(g, info, RectF(rx + 16, ry + 484, rw - 32, 22), DimC(), g_fontS);
             if (!g_allQueue.empty()) {
-                swprintf(info, 192, L"批量发牌进行中: 剩余 %d / %d", (int)g_allQueue.size(), g_allTotal);
-                Text(g, info, RectF(rx + 16, ry + 498, rw - 32, 24), Color(255, 130, 245, 170), g_fontSB);
+                swprintf(info, 220, T(L"批量发牌进行中: 剩余 %d / %d", L"批量發牌進行中: 剩餘 %d / %d", L"Batch Granting: %d / %d left"),
+                         (int)g_allQueue.size(), g_allTotal);
+                Text(g, info, RectF(rx + 16, ry + 514, rw - 32, 24), Color(255, 130, 245, 170), g_fontSB);
             } else {
-                Text(g, L"全流程主线程限速执行，防重复防闪退", RectF(rx + 16, ry + 498, rw - 32, 42), DimC(), g_fontS);
+                TextWrap(g, T(L"全流程主线程限速执行，防重复防闪退", L"全流程主執行緒限速執行，防重複防閃退", L"Main-thread paced execution, duplicate & crash safe"),
+                         RectF(rx + 16, ry + 514, rw - 32, 46), DimC(), g_fontS);
             }
         }
     } else if (g_tab == 8) {
-        Sec(L"枪械库");
+        Sec(T(L"枪械库", L"槍械庫", L"Weapons"));
         int gtotal = 0; GunPoolItems(&gtotal);
         static int lastGunTabLog = -1;
         if (lastGunTabLog != gtotal) {
@@ -5104,12 +5249,12 @@ static void DrawMenu(Graphics& g, int w, int h) {
             if (g_gunFire[i]) { g_gunFire[i] = false; g_gunSel = idx; GiveGunIndex(idx); }
         }
         { wchar_t pg[64];
-          swprintf(pg, 64, L"第 %d / %d 页  (共 %d 把)", g_gunPage + 1, gpages, gtotal);
+          swprintf(pg, 64, T(L"第 %d / %d 页  (共 %d 把)", L"第 %d / %d 頁  (共 %d 把)", L"Page %d / %d  (%d Guns)"), g_gunPage + 1, gpages, gtotal);
           Text(g, pg, RectF(cx, cy + 2, colW, 24.f), DimC(), g_fontS);
           cy += 28.f; }
-        Btn(L"上一页", &g_gunPrev);
+        Btn(T(L"上一页", L"上一頁", L"Prev Page"), &g_gunPrev);
         if (g_gunPrev) { g_gunPrev = false; g_gunPage = (g_gunPage + gpages - 1) % gpages; }
-        Btn(L"下一页", &g_gunNext);
+        Btn(T(L"下一页", L"下一頁", L"Next Page"), &g_gunNext);
         if (g_gunNext) { g_gunNext = false; g_gunPage = (g_gunPage + 1) % gpages; }
 
         float rx = cx + 522.f;
@@ -5120,39 +5265,41 @@ static void DrawMenu(Graphics& g, int w, int h) {
             float ry = sy + 18.f;
             FillRound(g, RectF(rx, ry, rw, 390.f), 10, Color(255, 24, 27, 38));
             StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1, 389.f), 10, Color(140, 148, 128, 255), 1.2f);
-            Text(g, L"枪械详情", RectF(rx + 16, ry + 14, rw - 32, 24), SecC(), g_fontSB);
+            Text(g, T(L"枪械详情", L"槍械詳情", L"Weapon Details"), RectF(rx + 16, ry + 14, rw - 32, 24), SecC(), g_fontSB);
             FillRound(g, RectF(rx + 16, ry + 44, rw - 32, 1), 0.5f, Color(75, 255, 255, 255));
             std::string gname = GunItemStr(g_gunSel, 0x20);
             std::string gfam = GunItemStr(g_gunSel, 0x30);
             int gcls = GunItemClass(g_gunSel);
             Text(g, Widen(gname.c_str()).c_str(), RectF(rx + 16, ry + 56, rw - 32, 32), TextC(), g_fontB);
-            Text(g, L"家族 / 系列", RectF(rx + 16, ry + 96, rw - 32, 20), DimC(), g_fontS);
+            Text(g, T(L"家族 / 系列", L"家族 / 系列", L"Family / Series"), RectF(rx + 16, ry + 96, rw - 32, 20), DimC(), g_fontS);
             Text(g, Widen(gfam.empty() ? "-" : gfam.c_str()).c_str(), RectF(rx + 16, ry + 118, rw - 32, 26), ValueC(), g_fontSB);
             wchar_t info[128];
-            swprintf(info, 128, L"类型    %ls (%d)", GunClassLabel(gcls), gcls);
+            swprintf(info, 128, T(L"类型    %ls (%d)", L"類型    %ls (%d)", L"Type    %ls (%d)"), GunClassLabel(gcls), gcls);
             Text(g, info, RectF(rx + 16, ry + 158, rw - 32, 26), DimC(), g_font);
-            swprintf(info, 128, L"索引    #%d / %d", g_gunSel + 1, gtotal);
+            swprintf(info, 128, T(L"索引    #%d / %d", L"索引    #%d / %d", L"Index   #%d / %d"), g_gunSel + 1, gtotal);
             Text(g, info, RectF(rx + 16, ry + 190, rw - 32, 24), DimC(), g_fontS);
-            Button(g, rx + 16, ry + 240, rw - 32, L"拿取这把枪", &g_gunTake);
+            Button(g, rx + 16, ry + 240, rw - 32, T(L"拿取这把枪", L"拿取這把槍", L"Equip This Gun"), &g_gunTake);
             if (g_gunTake) { g_gunTake = false; GiveGunIndex(g_gunSel); }
         }
     } else if (g_tab == 9) {
-        Sec(L"配置管理");
-        Btn(L"初始化配置", &g_cfgInit);
+        Sec(T(L"配置管理", L"設定管理", L"Config Manager"));
+        Btn(T(L"初始化配置", L"初始化設定", L"Reset Defaults"), &g_cfgInit);
         if (g_cfgInit) {
             g_cfgInit = false;
+            int keepLang = C.uiLang;
             C = Config{};
+            C.uiLang = keepLang;
             g_bindAimKey = false;
             g_bindBtKey = false;
             g_dragRow = -1;
-            g_cfgStatus = L"已初始化全部配置 (全部开关与倍率已重置)";
+            g_cfgStatusId = CFG_ST_RESET;
             L("cfg: reset all to defaults");
         }
-        Btn(L"保存配置", &g_cfgSave);
+        Btn(T(L"保存配置", L"保存設定", L"Save Config"), &g_cfgSave);
         if (g_cfgSave) { g_cfgSave = false; SaveConfigFile(); }
-        Btn(L"读取配置", &g_cfgLoad);
+        Btn(T(L"读取配置", L"讀取設定", L"Load Config"), &g_cfgLoad);
         if (g_cfgLoad) { g_cfgLoad = false; LoadConfigFile(false); }
-        Btn(L"删除配置", &g_cfgDel);
+        Btn(T(L"删除配置", L"刪除設定", L"Delete Config"), &g_cfgDel);
         if (g_cfgDel) { g_cfgDel = false; DeleteConfigFile(); }
 
         cy += 12.f;
@@ -5161,33 +5308,39 @@ static void DrawMenu(Graphics& g, int w, int h) {
         bool exists = ConfigFileExists();
         FillRound(g, RectF(cx, cy, colW, 130.f), 10.f, Color(255, 24, 27, 38));
         StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 129.f), 10.f, Color(140, 148, 128, 255), 1.2f);
-        Text(g, L"配置状态", RectF(cx + 16.f, cy + 12.f, colW - 32.f, 24.f), SecC(), g_fontSB);
-        Text(g, exists ? L"本地文件: 已存在" : L"本地文件: 未创建 (使用默认初始配置)",
+        Text(g, T(L"配置状态", L"設定狀態", L"Config Status"), RectF(cx + 16.f, cy + 12.f, colW - 32.f, 24.f), SecC(), g_fontSB);
+        Text(g, exists ? T(L"本地文件: 已存在", L"本機檔案: 已存在", L"Local File: Exists")
+                       : T(L"本地文件: 未创建 (使用默认初始配置)", L"本機檔案: 未建立 (使用預設初始設定)", L"Local File: Not created (defaults)"),
              RectF(cx + 16.f, cy + 40.f, colW - 32.f, 24.f), exists ? ValueC() : DimC(), g_font);
-        Text(g, g_cfgStatus.c_str(), RectF(cx + 16.f, cy + 68.f, colW - 32.f, 24.f), TextC(), g_fontS);
+        Text(g, CfgStatusText(), RectF(cx + 16.f, cy + 68.f, colW - 32.f, 24.f), TextC(), g_fontS);
         Text(g, Widen(cpath).c_str(), RectF(cx + 16.f, cy + 94.f, colW - 32.f, 24.f), DimC(), g_fontS);
     } else if (g_tab == 10) {
-        Sec(L"循环模式");
-        Tog(L"循环模式 (第25回合后跳回第1回合)", &C.loopMode);
+        Sec(T(L"循环模式", L"循環模式", L"Endless Loop Mode"));
+        Tog(T(L"循环模式 (第25回合后跳回第1回合)", L"循環模式 (第25回合後跳回第1回合)", L"Loop Mode (Wrap Round 25 -> 1)"), &C.loopMode);
         cy += 12.f;
         int curR = (G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x220)) ? Rd<int>(G.waves, OFF_W_CURROUND) : 0;
         int cyc = (int)g_loopCycles;
         int effR = curR + cyc * 25;
         FillRound(g, RectF(cx, cy, colW, 130.f), 10.f, Color(255, 24, 27, 38));
         StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 129.f), 10.f, Color(140, 148, 128, 255), 1.2f);
-        Text(g, L"循环状态", RectF(cx + 16.f, cy + 12.f, colW - 32.f, 24.f), SecC(), g_fontSB);
-        Text(g, C.loopMode ? L"当前状态: 已开启 (无限循环)" : L"当前状态: 未开启",
+        Text(g, T(L"循环状态", L"循環狀態", L"Loop Status"), RectF(cx + 16.f, cy + 12.f, colW - 32.f, 24.f), SecC(), g_fontSB);
+        Text(g, C.loopMode ? T(L"当前状态: 已开启 (无限循环)", L"目前狀態: 已開啟 (無限循環)", L"Status: Active (Endless Loop)")
+                           : T(L"当前状态: 未开启", L"目前狀態: 未開啟", L"Status: Off"),
              RectF(cx + 16.f, cy + 40.f, colW - 32.f, 24.f), C.loopMode ? ValueC() : DimC(), g_font);
         wchar_t lbuf[128];
-        swprintf(lbuf, 128, L"第 %d 回合  |  已循环 %d 轮 (等效第 %d 回合)", curR, cyc, effR);
+        swprintf(lbuf, 128, T(L"第 %d 回合  |  已循环 %d 轮 (等效第 %d 回合)",
+                              L"第 %d 回合  |  已循環 %d 輪 (等效第 %d 回合)",
+                              L"Round %d  |  Cycles %d (Effective R%d)"), curR, cyc, effR);
         Text(g, lbuf, RectF(cx + 16.f, cy + 68.f, colW - 32.f, 24.f), TextC(), g_fontS);
-        Text(g, L"打完第 25 回合自动跳回第 1 回合，继承刷怪逻辑与当前配装。",
+        Text(g, T(L"打完第 25 回合自动跳回第 1 回合，继承刷怪逻辑与当前配装。",
+                  L"打完第 25 回合自動跳回第 1 回合，繼承刷怪邏輯與目前配裝。",
+                  L"Wraps from Round 25 to Round 1 keeping loadout & scaling."),
              RectF(cx + 16.f, cy + 94.f, colW - 32.f, 24.f), DimC(), g_fontS);
         cy += 144.f;
-        Sec(L"飞天与穿墙");
-        Tog(L"飞天 (PgUp 上飞 / PgDn 下飞)", &C.fly);
-        Tog(L"穿墙 (无视墙壁碰撞)", &C.noclip);
-        SldR(L"飞天速度", &C.flySpeed, 2.f, 40.f, L"%.0f", 12.f);
+        Sec(T(L"飞天与穿墙", L"飛天與穿牆", L"Fly & Noclip"));
+        Tog(T(L"飞天 (PgUp 上飞 / PgDn 下飞)", L"飛天 (PgUp 上飛 / PgDn 下飛)", L"Fly (PgUp Up / PgDn Down)"), &C.fly);
+        Tog(T(L"穿墙 (无视墙壁碰撞)", L"穿牆 (無視牆壁碰撞)", L"Noclip (Ignore Wall Collisions)"), &C.noclip);
+        SldR(T(L"飞天速度", L"飛天速度", L"Fly Speed"), &C.flySpeed, 2.f, 40.f, L"%.0f", 12.f);
     }
     if (!g_tooltipText.empty()) {
         float tw = 310.f, th = 78.f;
