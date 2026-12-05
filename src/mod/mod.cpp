@@ -154,7 +154,11 @@ struct Game {
     Il2CppClass* cTr = nullptr;       // UnityEngine.Transform
     Il2CppClass* cBlb = nullptr;      // pooled normal zombie subclass of bvz
     Il2CppClass* cPlayer = nullptr;   // blq
-    Il2CppClass* cBvv = nullptr;      // player damageable (Game.Logic)
+    Il2CppClass* cBvv = nullptr;      // player damageable (Game.Logic: cdv)
+    Il2CppClass* cPower = nullptr;    // bnm: map power state & OnPowerOn event
+    Il2CppClass* cNetPower = nullptr; // bbx: multiplayer power-on RPC
+    Il2CppClass* cDowned = nullptr;   // bsk: player LifeState (Up/Downed/BledOut)
+    FieldInfo*   fDownedInst = nullptr; // bsk.buvr static instance
     Il2CppClass* cScreen = nullptr;   // UnityEngine.Screen
     Il2CppClass* cCursor = nullptr;   // UnityEngine.Cursor
     int scrW = 0, scrH = 0;
@@ -208,6 +212,14 @@ struct Game {
     const MethodInfo* mGiveAllPerks = nullptr;
     const MethodInfo* mReviveAll = nullptr;
     const MethodInfo* mTurnPowerOn = nullptr;
+    const MethodInfo* mPowerIsOn = nullptr;      // bnm.raf() -> bool
+    const MethodInfo* mPowerTurnOn = nullptr;    // bnm.raj() -> void
+    const MethodInfo* mNetPowerOn = nullptr;     // bbx.lqz() -> bool
+    const MethodInfo* mDownedState = nullptr;    // bsk.svv() -> LifeState (byte)
+    const MethodInfo* mDownedSet = nullptr;      // bsk.sww(LifeState) -> void
+    const MethodInfo* mBvvReviveGrace = nullptr; // cdv.ynl(float) -> void
+    const MethodInfo* mBvvRevive = nullptr;      // cdv.Revive() -> void
+    const MethodInfo* mBvvHeal = nullptr;        // cdv.Heal(float) -> void
     const MethodInfo* mOpenAllDoors = nullptr;
     const MethodInfo* mRefillAmmo = nullptr;
     const MethodInfo* mGiveGun = nullptr;
@@ -269,6 +281,7 @@ enum : size_t {
     OFF_BVV_MAXHP = 0x20,
     OFF_BVV_INVULN = 0x48,
     OFF_BVV_HP = 0x58,
+    OFF_BVV_DEAD = 0x5C,
     OFF_BVV_HP2 = 0x80,
     OFF_BVV_HP3 = 0x84,
 };
@@ -456,7 +469,6 @@ static const CfgField kCfgFields[] = {
     { "pointsMul",        CF_FLOAT, &C.pointsMul,        0.1f, 100.f },
     { "selfPointsMul",    CF_FLOAT, &C.selfPointsMul,    0.1f, 100.f },
     { "freeBuy",          CF_BOOL,  &C.freeBuy,          0.f, 1.f },
-    { "autoPickCards",    CF_BOOL,  &C.autoPickCards,    0.f, 1.f },
     { "loopMode",         CF_BOOL,  &C.loopMode,         0.f, 1.f },
     { "fly",              CF_BOOL,  &C.fly,              0.f, 1.f },
     { "noclip",           CF_BOOL,  &C.noclip,           0.f, 1.f },
@@ -880,6 +892,33 @@ static bool ResolveAll(bool firstTime) {
     L("resolve score class bnl=%p", (void*)G.cScore);
     G.cPlayer = FindClass("", "bts");
     G.cBvv = FindClass("", "cdv");
+    G.cPower = FindClass("", "bnm");
+    G.cNetPower = FindClass("", "bbx");
+    G.cDowned = FindClass("", "bsk");
+    if (G.cPower) {
+        G.mPowerIsOn = FindMethod(G.cPower, "raf", 0);
+        G.mPowerTurnOn = FindMethod(G.cPower, "raj", 0);
+    }
+    if (G.cNetPower) {
+        G.mNetPowerOn = FindMethod(G.cNetPower, "lqz", 0);
+    }
+    if (G.cDowned) {
+        G.fDownedInst = FindField(G.cDowned, "buvr");
+        G.mDownedState = FindMethod(G.cDowned, "svv", 0);
+        G.mDownedSet = FindMethod(G.cDowned, "sww", 1);
+    }
+    if (G.cBvv) {
+        G.mBvvReviveGrace = FindMethod(G.cBvv, "ynl", 1);
+        G.mBvvRevive = FindMethod(G.cBvv, "Revive", 0);
+        G.mBvvHeal = FindMethod(G.cBvv, "Heal", 1);
+    }
+    if (firstTime) {
+        L("resolve revive/power: bnm=%p(raf=%p,raj=%p) bbx=%p(lqz=%p) bsk=%p(buvr=%p,svv=%p,sww=%p) cdv=%p(ynl=%p,rev=%p,heal=%p)",
+          (void*)G.cPower, (void*)G.mPowerIsOn, (void*)G.mPowerTurnOn,
+          (void*)G.cNetPower, (void*)G.mNetPowerOn,
+          (void*)G.cDowned, (void*)G.fDownedInst, (void*)G.mDownedState, (void*)G.mDownedSet,
+          (void*)G.cBvv, (void*)G.mBvvReviveGrace, (void*)G.mBvvRevive, (void*)G.mBvvHeal);
+    }
     G.cScreen = FindClass("UnityEngine", "Screen");
     if (G.cScreen) {
         const MethodInfo* mw = FindMethod(G.cScreen, "get_width", 0);
@@ -1699,7 +1738,7 @@ static bool g_waveSaved = false;
 static bool g_freezeWasOn = false;
 
 // ---- Main-thread action queue (executed inside hooked Update, zero FindAll/type calls!) ----
-enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_PICK_DRAFT, MT_GIVE_EXTRA_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN };
+enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_PICK_DRAFT, MT_GIVE_EXTRA_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN, MT_REVIVE, MT_POWER_ON };
 static volatile LONG g_loopCycles = 0;
 static void* g_loopWavesPtr = nullptr;
 static int g_loopLastAppliedRound = -1;
@@ -2317,6 +2356,79 @@ static void RunMtQueueOneTick() {
                 }
                 L("gun give [MT]: '%s' idx=%d -> ok=%d exc=%p", job.str.c_str(), job.ival, ok ? 1 : 0, (void*)exc);
             }
+        } else if (job.kind == MT_REVIVE) {
+            void* bvv = G.bvv;
+            if (G.cBvv) {
+                FieldInfo* f = FindField(G.cBvv, "<cbfj>k__BackingField");
+                if (f) {
+                    void* v = nullptr;
+                    g_api.field_static_get_value(f, &v);
+                    if (v && UnityAlive(v)) { bvv = v; G.bvv = (Il2CppObject*)v; }
+                }
+            }
+            int lifeBefore = -1, lifeAfter = -1;
+            if (G.mDownedState) {
+                Il2CppObject* e = nullptr;
+                Il2CppObject* r = InvokeObj(G.mDownedState, nullptr, nullptr, &e);
+                if (!e && r) lifeBefore = (int)(*(unsigned char*)((char*)r + 0x10));
+            }
+            void* bskInst = nullptr;
+            if (G.fDownedInst) g_api.field_static_get_value(G.fDownedInst, &bskInst);
+            int deadBefore = (bvv && UnityAlive(bvv) && !IsBadReadPtr(bvv, 0x60)) ? (int)Rd<unsigned char>(bvv, OFF_BVV_DEAD) : -1;
+            float hpBefore = (bvv && UnityAlive(bvv) && !IsBadReadPtr(bvv, 0x60)) ? Rd<float>(bvv, OFF_BVV_HP) : -1.f;
+            Il2CppObject *excCdv = nullptr, *excBsk = nullptr;
+            if (bvv && UnityAlive(bvv) && !IsBadReadPtr(bvv, 0x88)) {
+                if (deadBefore != 0) {
+                    if (G.mBvvReviveGrace) {
+                        float grace = 2.5f;
+                        void* argv[1] = { &grace };
+                        InvokeObj(G.mBvvReviveGrace, bvv, argv, &excCdv);
+                    } else if (G.mBvvRevive) {
+                        InvokeObj(G.mBvvRevive, bvv, nullptr, &excCdv);
+                    }
+                } else if (G.mBvvHeal) {
+                    float healAmt = 99999.f;
+                    void* argv[1] = { &healAmt };
+                    InvokeObj(G.mBvvHeal, bvv, argv, &excCdv);
+                }
+            }
+            if (bskInst && UnityAlive(bskInst) && G.mDownedSet && lifeBefore > 0) {
+                unsigned char upState = 0; // bsk.LifeState.Up
+                void* argv[1] = { &upState };
+                InvokeObj(G.mDownedSet, bskInst, argv, &excBsk);
+            }
+            if (G.mDownedState) {
+                Il2CppObject* e = nullptr;
+                Il2CppObject* r = InvokeObj(G.mDownedState, nullptr, nullptr, &e);
+                if (!e && r) lifeAfter = (int)(*(unsigned char*)((char*)r + 0x10));
+            }
+            int deadAfter = (bvv && UnityAlive(bvv) && !IsBadReadPtr(bvv, 0x60)) ? (int)Rd<unsigned char>(bvv, OFF_BVV_DEAD) : -1;
+            float hpAfter = (bvv && UnityAlive(bvv) && !IsBadReadPtr(bvv, 0x60)) ? Rd<float>(bvv, OFF_BVV_HP) : -1.f;
+            L("revive [MT]: bvv=%p bsk=%p dead=%d->%d hp=%.1f->%.1f life=%d->%d exc=(%p,%p)",
+              bvv, bskInst, deadBefore, deadAfter, hpBefore, hpAfter, lifeBefore, lifeAfter,
+              (void*)excCdv, (void*)excBsk);
+        } else if (job.kind == MT_POWER_ON) {
+            int before = -1, after = -1;
+            if (G.mPowerIsOn) {
+                Il2CppObject* e = nullptr;
+                Il2CppObject* r = InvokeObj(G.mPowerIsOn, nullptr, nullptr, &e);
+                if (!e && r) before = (int)(*(unsigned char*)((char*)r + 0x10));
+            }
+            bool netSent = false;
+            Il2CppObject *excNet = nullptr, *excPow = nullptr;
+            if (G.mNetPowerOn) {
+                Il2CppObject* r = InvokeObj(G.mNetPowerOn, nullptr, nullptr, &excNet);
+                if (!excNet && r) netSent = (*(unsigned char*)((char*)r + 0x10) != 0);
+            }
+            if (!netSent && G.mPowerTurnOn) {
+                InvokeObj(G.mPowerTurnOn, nullptr, nullptr, &excPow);
+            }
+            if (G.mPowerIsOn) {
+                Il2CppObject* e = nullptr;
+                Il2CppObject* r = InvokeObj(G.mPowerIsOn, nullptr, nullptr, &e);
+                if (!e && r) after = (int)(*(unsigned char*)((char*)r + 0x10));
+            }
+            L("power [MT]: bnm.raf %d->%d netRpc=%d exc=(%p,%p)", before, after, netSent ? 1 : 0, (void*)excNet, (void*)excPow);
         }
         break;
     }
@@ -3888,7 +4000,6 @@ static bool GiveGunIndex(int i) {
 
 static void FireActions() {
     g_liveRogue = RogueInst(); // refresh on Worker thread (4 Hz) so MT hook never calls FindAll
-    if (C.wantPerks) { L("action: pick draft cards -> %d", PickDraftCards(3)); C.wantPerks = false; }
     if (C.wantAllCards) {
         C.wantAllCards = false;
         if (!g_allQueue.empty()) {
@@ -3936,16 +4047,20 @@ static void FireActions() {
             }
         }
     }
-    if (C.autoPickCards) {
-        static DWORD s_lastPick = 0; DWORD tp = GetTickCount();
-        if (tp - s_lastPick > 650) { s_lastPick = tp; PickDraftCards(1); }
-    }
     if (C.wantRefill && G.mRefillAmmo) { InvokeVoid(G.mRefillAmmo, nullptr, nullptr); L("action: RefillAmmo()"); C.wantRefill = false; }
-    if (C.wantRevive && G.mReviveAll) { InvokeVoid(G.mReviveAll, nullptr, nullptr); L("action: ReviveAll()"); C.wantRevive = false; }
-    if (C.wantPower && G.mTurnPowerOn) { InvokeVoid(G.mTurnPowerOn, nullptr, nullptr); L("action: TurnPowerOn()"); C.wantPower = false; }
+    if (C.wantRevive) {
+        C.wantRevive = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_REVIVE);
+        else L("action: revive skipped (MT hook not ready)");
+    }
+    if (C.wantPower) {
+        C.wantPower = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_POWER_ON);
+        else L("action: power skipped (MT hook not ready)");
+    }
     if (C.wantDoors) {
         C.wantDoors = false;
-        if (G.mTurnPowerOn) InvokeVoid(G.mTurnPowerOn, nullptr, nullptr);
+        if (g_mtTicks > 0) QueueMtJob(MT_POWER_ON);
         int queued = 0;
         if (G.cGate) {
             auto gates = FindAll(G.cGate);
@@ -4816,7 +4931,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         }
     }
 
-    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.0  |  目标 %d", L"v3.0  |  目標 %d", L"v3.0  |  Targets %d"), (int)g_targets.size());
+    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.2  |  目标 %d", L"v3.2  |  目標 %d", L"v3.2  |  Targets %d"), (int)g_targets.size());
     Text(g, vbuf, RectF(x + mw - 256, y + 8, 232, 50), TextC(), g_fontSB, false, true);
 
     // sidebar
@@ -5055,11 +5170,9 @@ static void DrawMenu(Graphics& g, int w, int h) {
         SldR(T(L"命中得分", L"命中得分", L"Points Per Hit"), &C.scoreHit, 0.f, 5000.f, L"%.0f", 10.f);
         SldR(T(L"击杀得分", L"擊殺得分", L"Points Per Kill"), &C.scoreKill, 0.f, 50000.f, L"%.0f", 60.f);
         SldR(T(L"爆头击杀得分", L"爆頭擊殺得分", L"Headshot Kill Points"), &C.scoreHead, 0.f, 50000.f, L"%.0f", 100.f);
-        Sec(T(L"强化牌", L"強化牌", L"Draft Cards"));
-        Tog(T(L"自动拿牌 (候选一出现就拿)", L"自動拿牌 (候選一出現就拿)", L"Auto Pick Draft Offers"), &C.autoPickCards);
-        Btn(T(L"立刻拿取当前候选牌", L"立刻拿取目前候選牌", L"Pick Current Draft Now"), &C.wantPerks);
         Sec(T(L"行动", L"行動", L"Actions"));
-        Btn(T(L"复活 / 通电", L"復活 / 通電", L"Revive / Power On"), &C.wantRevive);
+        Btn(T(L"立即复活 / 回满血", L"立即復活 / 回滿血", L"Revive / Full Heal"), &C.wantRevive);
+        Btn(T(L"全图通电", L"全圖通電", L"Turn Power On"), &C.wantPower);
         Btn(T(L"全部门打开", L"全部門打開", L"Open All Doors"), &C.wantDoors);
     } else if (g_tab == 7) {
         CardSnapshot snap;
@@ -5636,10 +5749,10 @@ static DWORD WINAPI Worker(LPVOID) {
     // GDI+
     GdiplusStartupInput si; GdiplusStartup(&g_gdiplus, &si, nullptr);
     g_ff = new FontFamily(L"Microsoft YaHei");
-    g_font = new Font(g_ff, 16.5f, FontStyleRegular, UnitPixel);
-    g_fontB = new Font(g_ff, 23.f, FontStyleBold, UnitPixel);
-    g_fontSB = new Font(g_ff, 15.f, FontStyleBold, UnitPixel);
-    g_fontS = new Font(g_ff, 14.f, FontStyleRegular, UnitPixel);
+    g_font = new Font(g_ff, 16.5f, FontStyleBold, UnitPixel);
+    g_fontB = new Font(g_ff, 23.5f, FontStyleBold, UnitPixel);
+    g_fontSB = new Font(g_ff, 15.5f, FontStyleBold, UnitPixel);
+    g_fontS = new Font(g_ff, 14.5f, FontStyleBold, UnitPixel);
 
     // overlay window
     {   // make this thread per-monitor DPI aware so overlay pixels == physical pixels
