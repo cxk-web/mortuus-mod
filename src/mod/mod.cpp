@@ -37,6 +37,12 @@ static void L(const char* fmt, ...) {
 
 // ------------------------------------------------------------------ il2cpp binding
 Il2CppApi g_api{};
+typedef uint32_t(__cdecl* FnGcHandleNew)(Il2CppObject*, bool);
+typedef Il2CppObject*(__cdecl* FnGcHandleGet)(uint32_t);
+typedef void(__cdecl* FnGcHandleFree)(uint32_t);
+static FnGcHandleNew  g_gcNew  = nullptr;
+static FnGcHandleGet  g_gcGet  = nullptr;
+static FnGcHandleFree g_gcFree = nullptr;
 static int g_bindMissing = 0;
 template <typename T> static bool BindFn(T& fn, const char* name) {
     HMODULE ga = GetModuleHandleA("GameAssembly.dll");
@@ -63,6 +69,9 @@ bool Il2CppBind() {
     BIND(field_static_get_value); BIND(field_static_set_value);
     BIND(field_get_value); BIND(field_set_value);
     BIND(array_length); BIND(class_get_type); BIND(type_get_object);
+    BindFn(g_gcNew,  "il2cpp_gchandle_new");
+    BindFn(g_gcGet,  "il2cpp_gchandle_get_target");
+    BindFn(g_gcFree, "il2cpp_gchandle_free");
     return g_bindMissing == 0;
 }
 
@@ -777,6 +786,11 @@ static volatile LONG g_hostPolicyAntiFly = 0;  // enforced on non-host when host
 static volatile LONG g_hostPolicyAntiCrash = 0;// enforced on non-host when host enables antiCrash
 static volatile LONG g_hostPolicyFreeze = 0;   // enforced on non-host when host freezes all players
 static volatile LONG g_mpFreezeAll = 0;        // host-side freeze toggle
+static DWORD g_nonHostWarnUntil = 0;           // toast timer when non-host clicks Anti-Fly / Anti-Crash
+static int   g_nonHostWarnKind = 0;            // 1 = Anti-Fly, 2 = Anti-Crash
+static DWORD g_greyClickStartMs = 0;           // 10s rolling window start for clicking grey Anti-Crash buttons
+static int   g_greyClickCount = 0;             // click count inside 10s window
+static DWORD g_greyPenaltyToastUntil = 0;      // toast timer after -20 HP surprise triggers
 struct MpPlayerInfo {
     std::string name;
     uint64_t steamId = 0;
@@ -2145,7 +2159,7 @@ static bool g_waveSaved = false;
 static bool g_freezeWasOn = false;
 
 // ---- Main-thread action queue (executed inside hooked Update, zero FindAll/type calls!) ----
-enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_PICK_DRAFT, MT_GIVE_EXTRA_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN, MT_GIVE_MOD_GUN, MT_REVIVE, MT_POWER_ON, MT_REFILL_AMMO, MT_SUMMON_ENEMY, MT_MP_TP_ALL, MT_MP_FREEZE_ALL, MT_MP_UNFREEZE_ALL, MT_MP_KILL_ALL };
+enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_PICK_DRAFT, MT_GIVE_EXTRA_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN, MT_GIVE_MOD_GUN, MT_REVIVE, MT_POWER_ON, MT_REFILL_AMMO, MT_SUMMON_ENEMY, MT_MP_TP_ALL, MT_MP_FREEZE_ALL, MT_MP_UNFREEZE_ALL, MT_MP_KILL_ALL, MT_SELF_PENALTY_DMG };
 static void* volatile g_liveFh = nullptr;
 
 struct GunEntry {
@@ -3247,6 +3261,10 @@ static void RunMtQueueOneTick() {
                 L("summon [MT]: cat=%d kind=%d req=%d spawned=%d curR=%d exc=%p", cat, kind, count, spawned, curR, (void*)lastExc);
             }
         } else if (job.kind == MT_MP_TP_ALL || job.kind == MT_MP_FREEZE_ALL || job.kind == MT_MP_UNFREEZE_ALL || job.kind == MT_MP_KILL_ALL) {
+            if (!g_mpIsHost && g_hostPolicyAntiCrash) {
+                L("mp [MT]: action=%d blocked by host anti-crash policy", (int)job.kind);
+                break;
+            }
             void* npAll = nullptr; void* npLocal = nullptr;
             if (G.fNetPlayerAll) g_api.field_static_get_value(G.fNetPlayerAll, &npAll);
             if (G.fNetPlayerLocal) g_api.field_static_get_value(G.fNetPlayerLocal, &npLocal);
@@ -3303,6 +3321,26 @@ static void RunMtQueueOneTick() {
                     }
                 }
                 L("mp [MT]: action=%d affected=%d", (int)job.kind, affected);
+            }
+        } else if (job.kind == MT_SELF_PENALTY_DMG) {
+            // Host is strictly immune; only deducts 20 HP from non-host who spammed greyed-out Anti-Crash buttons
+            if (!g_mpIsHost && g_hostPolicyAntiCrash) {
+                RefreshPlayerBvv();
+                if (G.bvv && UnityAlive(G.bvv) && !IsBadReadPtr(G.bvv, 0x60)) {
+                    float curHp = Rd<float>(G.bvv, OFF_BVV_HP);
+                    float nextHp = std::max(0.f, curHp - 20.f);
+                    Wr<float>(G.bvv, OFF_BVV_HP, nextHp);
+                    if (nextHp <= 0.01f && !C.god && G.fNetPlayerLocal && G.mNpDamage) {
+                        void* npLoc = nullptr;
+                        g_api.field_static_get_value(G.fNetPlayerLocal, &npLoc);
+                        if (npLoc && UnityAlive(npLoc)) {
+                            float dmg = 20.f; V3 dir{ 0.f, -1.f, 0.f };
+                            void* av[2] = { &dmg, &dir }; Il2CppObject* e = nullptr;
+                            InvokeObj(G.mNpDamage, npLoc, av, &e);
+                        }
+                    }
+                    L("anticrash penalty [MT]: deducted 20 HP (%.1f -> %.1f)", curHp, nextHp);
+                }
             }
         }
         break;
@@ -3620,6 +3658,7 @@ static void TickPlayerSpeedOnMainThread() {
 }
 
 static void SetViewmodelHiddenOnMainThread(bool hide) {
+    if (!G.bz || !UnityAlive(G.bz) || !G.bvv || !UnityAlive(G.bvv)) return;
     if (!G.cFh || !G.mFhDya || !G.cRenderer || !G.mCompGetCh) return;
     if (!G.mRndForceOff && !G.mRndSetEnabled) return;
     Il2CppObject* e = nullptr;
@@ -3661,9 +3700,9 @@ static void TickThirdPersonOnMainThread() {
     static bool s_wasTp = false;
     static void* s_lastCa = nullptr;
     static void* s_lastBz = nullptr;
-    static Il2CppObject* s_tpBodyGo = nullptr;
-    static Il2CppObject* s_tpBodyTr = nullptr;
-    static Il2CppObject* s_tpAvatar = nullptr;
+    static uint32_t s_tpGoGc = 0;       // GC-pinned GameObject("MortuusModTPBody")
+    static uint32_t s_tpTrGc = 0;       // GC-pinned Transform
+    static uint32_t s_tpAvatarGc = 0;   // GC-pinned bcy managed avatar (prevents Boehm GC UAF crash!)
     static std::string s_tpLastGun;
     static V3 s_tpPrevPos{};
     static bool s_tpHavePrev = false;
@@ -3673,19 +3712,33 @@ static void TickThirdPersonOnMainThread() {
     static float s_tpAaYaw = 0.f;
     static float s_tpAaDir = 1.f;
 
-    auto destroyLocalBody = [&]() {
-        if (s_tpAvatar && G.mBcyDestroy) {
-            Il2CppObject* e = nullptr;
-            InvokeObj(G.mBcyDestroy, s_tpAvatar, nullptr, &e);
-        }
-        if (s_tpBodyGo && UnityAlive(s_tpBodyGo) && G.mObjDestroy) {
-            void* av[1] = { s_tpBodyGo };
+    auto getPinned = [](uint32_t h) -> Il2CppObject* {
+        return (h && g_gcGet) ? g_gcGet(h) : nullptr;
+    };
+    auto releaseHandlesOnly = [&]() {
+        // Safe during scene unload / returning to Main Menu: NEVER invoke Unity/bcy methods on torn-down scene!
+        if (s_tpAvatarGc && g_gcFree) { g_gcFree(s_tpAvatarGc); s_tpAvatarGc = 0; }
+        if (s_tpTrGc     && g_gcFree) { g_gcFree(s_tpTrGc);     s_tpTrGc     = 0; }
+        if (s_tpGoGc     && g_gcFree) { g_gcFree(s_tpGoGc);     s_tpGoGc     = 0; }
+        s_lastBz = nullptr;
+        s_lastCa = nullptr;
+        s_wasTp = false;
+        s_tpVmHidden = false;
+        s_tpHavePrev = false;
+        s_tpLastGun.clear();
+        S.haveTpBase = false;
+    };
+    auto destroyLocalBodyInMatch = [&]() {
+        // Safe ONLY while still inside a live gameplay scene (toggling TP off or END unload in-match)
+        Il2CppObject* go = getPinned(s_tpGoGc);
+        if (go && UnityAlive(go) && G.mObjDestroy) {
+            void* av[1] = { go };
             Il2CppObject* e = nullptr;
             InvokeObj(G.mObjDestroy, nullptr, av, &e);
         }
-        s_tpAvatar = nullptr;
-        s_tpBodyGo = nullptr;
-        s_tpBodyTr = nullptr;
+        if (s_tpAvatarGc && g_gcFree) { g_gcFree(s_tpAvatarGc); s_tpAvatarGc = 0; }
+        if (s_tpTrGc     && g_gcFree) { g_gcFree(s_tpTrGc);     s_tpTrGc     = 0; }
+        if (s_tpGoGc     && g_gcFree) { g_gcFree(s_tpGoGc);     s_tpGoGc     = 0; }
         s_lastBz = nullptr;
         s_tpLastGun.clear();
         s_tpHavePrev = false;
@@ -3695,19 +3748,25 @@ static void TickThirdPersonOnMainThread() {
         }
     };
 
-    if (!G.bz || !UnityAlive(G.bz) || IsBadReadPtr(G.bz, 0x80)) {
-        if (s_tpAvatar || s_tpBodyGo || s_tpVmHidden) destroyLocalBody();
-        s_wasTp = false;
+    // Strict live-match check: if leaving match -> Main Menu (bz/ca/bvv/waves torn down), ONLY drop GC pins!
+    bool bzAlive = (G.bz && UnityAlive(G.bz) && !IsBadReadPtr(G.bz, 0x80));
+    void* ca = bzAlive ? Rd<void*>(G.bz, 0x28) : nullptr;
+    bool caAlive = (ca && UnityAlive(ca) && !IsBadReadPtr(ca, 0xB8));
+    bool matchAlive = bzAlive && caAlive && (G.bvv && UnityAlive(G.bvv)) && (G.waves && UnityAlive(G.waves));
+    if (!matchAlive) {
+        if (s_wasTp || s_tpAvatarGc || s_tpGoGc || s_tpVmHidden || S.haveTpBase) {
+            L("thirdPerson [MT]: scene ended -> releasing GC handles safely (no scene calls)");
+            releaseHandlesOnly();
+        }
         return;
     }
-    void* ca = Rd<void*>(G.bz, 0x28);
-    if (!ca || !UnityAlive(ca) || IsBadReadPtr(ca, 0xB8)) {
-        if (s_tpAvatar || s_tpBodyGo || s_tpVmHidden) destroyLocalBody();
-        s_wasTp = false;
-        return;
-    }
+
     void* ucam = Rd<void*>(ca, 0x20);
     if (!ucam || !UnityAlive(ucam)) ucam = G.cam;
+    if (!ucam || !UnityAlive(ucam)) {
+        if (s_wasTp || s_tpAvatarGc || s_tpGoGc) releaseHandlesOnly();
+        return;
+    }
     if (!S.haveTpBase || ca != s_lastCa) {
         S.caDef       = Rd<float>(ca, 0x34);
         S.caMin       = Rd<float>(ca, 0x38);
@@ -3717,7 +3776,7 @@ static void TickThirdPersonOnMainThread() {
         S.caFrmX      = Rd<float>(ca, 0x28);
         S.caFrmY      = Rd<float>(ca, 0x2C);
         S.caBcko      = Rd<unsigned char>(ca, 0xA0);
-        if (ucam && UnityAlive(ucam) && G.mCamGetFov) {
+        if (G.mCamGetFov) {
             Il2CppObject* e = nullptr;
             Il2CppObject* r = InvokeObj(G.mCamGetFov, ucam, nullptr, &e);
             if (!e && r) {
@@ -3736,46 +3795,54 @@ static void TickThirdPersonOnMainThread() {
         Wr<float>(ca, 0x38, 0.5f);      // MinDistance
         Wr<float>(ca, 0x3C, 15.0f);     // MaxDistance
         Wr<float>(ca, 0x34, dist);      // DefaultDistance
-        Wr<float>(ca, 0x44, 18.0f);     // DistanceMovementSharpness (ensure smooth responsive pull-back)
-        Wr<int>(ca, 0x68, 1);           // ObstructionLayers = Layer 0 (Default walls only; never hit player/body/triggers)
+        Wr<float>(ca, 0x44, 18.0f);     // DistanceMovementSharpness
+        Wr<int>(ca, 0x68, 1);           // ObstructionLayers = Layer 0 (Default walls only)
         Wr<unsigned char>(ca, 0xA0, 0); // bcko = 0 (unlock distance)
         Wr<float>(ca, 0x9C, dist);      // TargetDistance
-        if (!s_wasTp) Wr<float>(ca, 0xA4, dist); // snap initial CurrentDistance so toggle works even while paused
-        Wr<float>(ca, 0x28, 0.45f);     // FollowPointFraming.x (over-shoulder so body never blocks crosshair)
+        if (!s_wasTp) Wr<float>(ca, 0xA4, dist);
+        Wr<float>(ca, 0x28, 0.45f);     // FollowPointFraming.x (over-shoulder)
         Wr<float>(ca, 0x2C, 0.16f);     // FollowPointFraming.y
-        if (ucam && UnityAlive(ucam) && G.mCamSetFov) {
+        if (G.mCamSetFov) {
             float fv = fov; void* av[1] = { &fv }; Il2CppObject* e = nullptr;
             InvokeObj(G.mCamSetFov, ucam, av, &e);
         }
 
-        // 2) Spawn official 3D articulated player avatar (bcy) right at local bz world position (works in Solo + Co-op!)
-        if (s_lastBz != G.bz || !s_tpBodyGo || !UnityAlive(s_tpBodyGo) || !s_tpBodyTr || !UnityAlive(s_tpBodyTr) || !s_tpAvatar) {
-            destroyLocalBody();
-            if (G.cBcy && G.mBcyCreate && G.cGameObject && G.mGoCtor && G.mGoGetTr && g_api.object_new && g_api.string_new) {
+        // 2) Spawn GC-pinned official 3D player avatar (bcy) at local bz world position
+        Il2CppObject* curGo = getPinned(s_tpGoGc);
+        Il2CppObject* curTr = getPinned(s_tpTrGc);
+        Il2CppObject* curAv = getPinned(s_tpAvatarGc);
+        bool avTreeAlive = (curGo && UnityAlive(curGo) && curTr && UnityAlive(curTr) && curAv && !IsBadReadPtr(curAv, 0x1D0));
+        if (avTreeAlive) {
+            void* rootTr = Rd<void*>(curAv, 0x1C0);
+            if (!rootTr || !UnityAlive(rootTr)) avTreeAlive = false;
+        }
+        if (s_lastBz != G.bz || !avTreeAlive) {
+            destroyLocalBodyInMatch();
+            if (g_gcNew && g_gcGet && g_gcFree && G.cBcy && G.mBcyCreate && G.cGameObject && G.mGoCtor && G.mGoGetTr && g_api.object_new && g_api.string_new) {
                 Il2CppObject* go = g_api.object_new(G.cGameObject);
                 Il2CppString* nm = g_api.string_new("MortuusModTPBody");
                 void* cav[1] = { nm }; Il2CppObject* e = nullptr;
                 if (go) InvokeObj(G.mGoCtor, go, cav, &e);
-                Il2CppObject* tr = (!e && go) ? InvokeObj(G.mGoGetTr, go, nullptr, &e) : nullptr;
-                if (!e && tr) {
+                Il2CppObject* tr = (!e && go && UnityAlive(go)) ? InvokeObj(G.mGoGetTr, go, nullptr, &e) : nullptr;
+                if (!e && tr && UnityAlive(tr)) {
                     int slot = 0;
-                    int look = 5; // bcy.Look.ReconBlocky (official Mortuus player avatar)
+                    int look = 5; // bcy.Look.ReconBlocky
                     void* bav[3] = { tr, &slot, &look }; e = nullptr;
                     Il2CppObject* av = InvokeObj(G.mBcyCreate, nullptr, bav, &e);
                     if (!e && av) {
-                        s_tpBodyGo = go;
-                        s_tpBodyTr = tr;
-                        s_tpAvatar = av;
+                        s_tpGoGc     = g_gcNew(go, false);
+                        s_tpTrGc     = g_gcNew(tr, false);
+                        s_tpAvatarGc = g_gcNew(av, false);
                         s_lastBz = G.bz;
                         s_tpLastGun.clear();
-                        // Clear floating overhead nameplate on our own local avatar
+                        curGo = go; curTr = tr; curAv = av; avTreeAlive = true;
                         if (G.mBcySetTag) {
                             Il2CppString* emptyTag = g_api.string_new("");
                             void* tav[1] = { emptyTag }; Il2CppObject* te = nullptr;
                             InvokeObj(G.mBcySetTag, av, tav, &te);
                         }
-                        L("thirdPerson [MT]: spawned local 3D body bcy=%p go=%p", (void*)av, (void*)go);
-                    } else if (go && G.mObjDestroy) {
+                        L("thirdPerson [MT]: spawned GC-pinned local 3D body bcy=%p go=%p", (void*)av, (void*)go);
+                    } else if (go && UnityAlive(go) && G.mObjDestroy) {
                         void* dav[1] = { go }; Il2CppObject* de = nullptr;
                         InvokeObj(G.mObjDestroy, nullptr, dav, &de);
                     }
@@ -3783,7 +3850,7 @@ static void TickThirdPersonOnMainThread() {
             }
         }
 
-        // 3) Hide floating camera-attached FPS arms & gun renderers (keeps shooting/ADS/recoil 100% intact)
+        // 3) Hide floating camera-attached FPS arms & gun renderers
         bool gunChanged = false;
         std::string curGunStr;
         if (G.mNpCurGun) {
@@ -3794,10 +3861,10 @@ static void TickThirdPersonOnMainThread() {
         if (!curGunStr.empty() && curGunStr != s_tpLastGun) {
             gunChanged = true;
             s_tpLastGun = curGunStr;
-            if (s_tpAvatar && G.mBcySetGun && g_api.string_new) {
+            if (avTreeAlive && curAv && G.mBcySetGun && g_api.string_new) {
                 Il2CppString* s = g_api.string_new(curGunStr.c_str());
                 void* gav[1] = { s }; Il2CppObject* ge = nullptr;
-                InvokeObj(G.mBcySetGun, s_tpAvatar, gav, &ge);
+                InvokeObj(G.mBcySetGun, curAv, gav, &ge);
             }
         }
         if (!s_tpVmHidden || gunChanged || (++s_tpVmTick >= 15)) {
@@ -3806,8 +3873,8 @@ static void TickThirdPersonOnMainThread() {
             s_tpVmHidden = true;
         }
 
-        // 4) Sync local 3D body position, facing yaw, and full procedural walk/sprint/crouch/aim animation
-        if (s_tpBodyTr && UnityAlive(s_tpBodyTr) && s_tpAvatar && G.mGetTransform && G.mGetPosition && G.mSetPosition) {
+        // 4) Sync local 3D body position, facing yaw, and procedural walk/sprint/crouch/aim animation
+        if (avTreeAlive && curTr && UnityAlive(curTr) && curAv && G.mGetTransform && G.mGetPosition && G.mSetPosition) {
             Il2CppObject* bzTr = InvokeObj(G.mGetTransform, G.bz, nullptr, nullptr);
             V3 bzPos{};
             if (bzTr && UnityAlive(bzTr) && GetV3(G.mGetPosition, bzTr, &bzPos)) {
@@ -3825,9 +3892,8 @@ static void TickThirdPersonOnMainThread() {
                 s_tpPrevPos = bzPos;
                 s_tpHavePrev = true;
 
-                // Camera aim yaw & pitch
                 float bodyYaw = 0.f, bodyPitch = 0.f;
-                if (ucam && UnityAlive(ucam) && G.mTrGetFwd) {
+                if (G.mTrGetFwd) {
                     Il2CppObject* camTr = InvokeObj(G.mGetTransform, ucam, nullptr, nullptr);
                     V3 fwd{};
                     if (camTr && UnityAlive(camTr) && GetV3(G.mTrGetFwd, camTr, &fwd)) {
@@ -3836,7 +3902,6 @@ static void TickThirdPersonOnMainThread() {
                         bodyPitch = asinf(fy) * 57.2957795f;
                     }
                 }
-                // If Anti-Aim is also active, let the local 3D body visually show the Anti-Aim spin & head-down pitch!
                 if (C.antiAim) {
                     float mn = std::min(C.aaMinYaw, C.aaMaxYaw);
                     float mx = std::max(C.aaMinYaw, C.aaMaxYaw);
@@ -3856,20 +3921,18 @@ static void TickThirdPersonOnMainThread() {
                     bodyPitch = std::max(-90.f, std::min(90.f, C.aaPitch));
                 }
 
-                // Write exact body world position & facing rotation
                 void* pav[1] = { &bzPos }; Il2CppObject* pe = nullptr;
-                InvokeObj(G.mSetPosition, s_tpBodyTr, pav, &pe);
+                InvokeObj(G.mSetPosition, curTr, pav, &pe);
                 if (G.mTrSetRot && G.mQuatEuler) {
                     float rx = 0.f, ry = bodyYaw, rz = 0.f;
                     void* eav[3] = { &rx, &ry, &rz }; Il2CppObject* qe = nullptr;
                     Il2CppObject* qBox = InvokeObj(G.mQuatEuler, nullptr, eav, &qe);
                     if (!qe && qBox) {
                         void* rav[1] = { (char*)qBox + 0x10 };
-                        InvokeObj(G.mTrSetRot, s_tpBodyTr, rav, &qe);
+                        InvokeObj(G.mTrSetRot, curTr, rav, &qe);
                     }
                 }
 
-                // Drive full procedural movement/aiming animation
                 if (G.mBcyAnimate) {
                     float crouchT = Rd<float>(G.bz, 0x74);
                     unsigned char crouched = (crouchT > 0.35f) ? 1 : 0;
@@ -3884,18 +3947,18 @@ static void TickThirdPersonOnMainThread() {
                     unsigned char paused = 0;
                     void* aav[8] = { &vel, &moveByte, &crouched, &bodyPitch, &life, &rev, &paused, &dt };
                     Il2CppObject* ae = nullptr;
-                    InvokeObj(G.mBcyAnimate, s_tpAvatar, aav, &ae);
+                    InvokeObj(G.mBcyAnimate, curAv, aav, &ae);
                 }
             }
         }
 
         if (!s_wasTp) {
             s_wasTp = true;
-            L("thirdPerson [MT]: ON dist=%.1f fov=%.0f ca=%p ucam=%p avatar=%p", dist, fov, ca, ucam, (void*)s_tpAvatar);
+            L("thirdPerson [MT]: ON dist=%.1f fov=%.0f ca=%p ucam=%p", dist, fov, ca, ucam);
         }
-    } else if (s_wasTp || s_tpAvatar || s_tpBodyGo || s_tpVmHidden) {
+    } else if (s_wasTp || s_tpAvatarGc || s_tpGoGc || s_tpVmHidden) {
         s_wasTp = false;
-        destroyLocalBody();
+        destroyLocalBodyInMatch();
         Wr<float>(ca, 0x38, S.caMin);
         Wr<float>(ca, 0x3C, S.caMax);
         Wr<float>(ca, 0x34, S.caDef);
@@ -3906,7 +3969,7 @@ static void TickThirdPersonOnMainThread() {
         Wr<float>(ca, 0xA4, S.caDef);
         Wr<float>(ca, 0x28, S.caFrmX);
         Wr<float>(ca, 0x2C, S.caFrmY);
-        if (ucam && UnityAlive(ucam) && G.mCamSetFov) {
+        if (G.mCamSetFov) {
             float fv = S.camBaseFov; void* av[1] = { &fv }; Il2CppObject* e = nullptr;
             InvokeObj(G.mCamSetFov, ucam, av, &e);
         }
@@ -5786,10 +5849,26 @@ static void FireActions() {
             QueueMtJob(MT_SUMMON_ENEMY, cbuf, nullptr, C.summonCat, C.summonType);
         }
     }
-    if (g_mpTpAllFire)       { g_mpTpAllFire = false;       if (g_mtTicks > 0) QueueMtJob(MT_MP_TP_ALL); }
-    if (g_mpFreezeAllFire)   { g_mpFreezeAllFire = false;   if (g_mtTicks > 0) QueueMtJob(MT_MP_FREEZE_ALL); }
-    if (g_mpUnfreezeAllFire) { g_mpUnfreezeAllFire = false; if (g_mtTicks > 0) QueueMtJob(MT_MP_UNFREEZE_ALL); }
-    if (g_mpKillAllFire)     { g_mpKillAllFire = false;     if (g_mtTicks > 0) QueueMtJob(MT_MP_KILL_ALL); }
+    if (g_mpTpAllFire) {
+        g_mpTpAllFire = false;
+        if (!g_mpIsHost && g_hostPolicyAntiCrash) L("mp: tpAll blocked by host anti-crash");
+        else if (g_mtTicks > 0) QueueMtJob(MT_MP_TP_ALL);
+    }
+    if (g_mpFreezeAllFire) {
+        g_mpFreezeAllFire = false;
+        if (!g_mpIsHost && g_hostPolicyAntiCrash) L("mp: freezeAll blocked by host anti-crash");
+        else if (g_mtTicks > 0) QueueMtJob(MT_MP_FREEZE_ALL);
+    }
+    if (g_mpUnfreezeAllFire) {
+        g_mpUnfreezeAllFire = false;
+        if (!g_mpIsHost && g_hostPolicyAntiCrash) L("mp: unfreezeAll blocked by host anti-crash");
+        else if (g_mtTicks > 0) QueueMtJob(MT_MP_UNFREEZE_ALL);
+    }
+    if (g_mpKillAllFire) {
+        g_mpKillAllFire = false;
+        if (!g_mpIsHost && g_hostPolicyAntiCrash) L("mp: killAll blocked by host anti-crash");
+        else if (g_mtTicks > 0) QueueMtJob(MT_MP_KILL_ALL);
+    }
     if (C.wantDoors) {
         C.wantDoors = false;
         if (g_mtTicks > 0) QueueMtJob(MT_POWER_ON);
@@ -6365,6 +6444,64 @@ static void DrawHelpBadge(Graphics& g, float bx, float by, const wchar_t* tip) {
     StrokeRound(g, RectF(bx + 0.5f, by + 0.5f, 25.f, 25.f), 13.f, hov ? TextC(240) : Color(160, 178, 160, 255), 1.2f);
     Text(g, L"?", RectF(bx, by, 26.f, 26.f), TextC(), g_fontSB, true);
     if (hov && tip) { g_tooltipText = tip; g_tooltipX = bx + 34.f; g_tooltipY = by - 4.f; }
+}
+static void OnGreyAntiCrashClicked() {
+    // Host is NEVER affected; only non-host clicking greyed-out Anti-Crash buttons counts!
+    if (g_mpIsHost || !g_hostPolicyAntiCrash) return;
+    DWORD now = GetTickCount();
+    if (g_greyClickCount == 0 || (now - g_greyClickStartMs) > 10000) {
+        g_greyClickStartMs = now;
+        g_greyClickCount = 1;
+    } else {
+        ++g_greyClickCount;
+    }
+    L("anticrash: grey button clicked count=%d (window=%lums)", g_greyClickCount, (unsigned long)(now - g_greyClickStartMs));
+    if (g_greyClickCount > 3) {
+        g_greyClickCount = 0;
+        g_greyClickStartMs = 0;
+        g_greyPenaltyToastUntil = now + 4000;
+        if (g_mtTicks > 0) QueueMtJob(MT_SELF_PENALTY_DMG);
+    }
+}
+static void DrawAntiCrashNotice(Graphics& g, float x, float y, float w) {
+    bool penalized = (g_greyPenaltyToastUntil > GetTickCount());
+    FillRound(g, RectF(x, y, w, 36.f), 8.f, penalized ? Color(255, 88, 28, 32) : Color(255, 46, 44, 52));
+    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, w - 1.f, 35.f), 8.f, penalized ? Color(240, 255, 110, 90) : Color(150, 160, 164, 178), 1.2f);
+    const wchar_t* msg = penalized
+        ? T(L"惊喜触发！10秒内连点灰色按钮超过3次，已扣除 20 点血量！",
+            L"驚喜觸發！10秒內連點灰色按鈕超過3次，已扣除 20 點血量！",
+            L"Surprise! Clicked grey buttons >3 times in 10s: -20 HP!")
+        : T(L"房主打开了防崩溃功能（以下功能已变灰禁用）",
+            L"房主打開了防崩潰功能（以下功能已變灰停用）",
+            L"Host enabled Anti-Crash (controls greyed out)");
+    Text(g, msg, RectF(x + 12.f, y, w - 24.f, 36.f), penalized ? Color(255, 255, 200, 175) : Color(255, 198, 202, 214), g_fontS, true);
+}
+static void LockedToggle(Graphics& g, float x, float y, float w, const wchar_t* label) {
+    float h = 40.f;
+    float bw = w - 34.f;
+    bool hov = MouseIn(x, y, bw, h);
+    FillRound(g, RectF(x, y, bw, h), 8.f, hov ? Color(255, 46, 48, 54) : Color(255, 36, 38, 44));
+    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, bw - 1.f, h - 1.f), 8.f, Color(110, 125, 130, 140), 1.f);
+    Text(g, label, RectF(x + 14.f, y, bw - 82.f, h), Color(255, 128, 132, 144), g_font);
+    float px = x + bw - 56.f, py = y + 9.f;
+    FillRound(g, RectF(px, py, 44.f, 22.f), 11.f, Color(255, 58, 60, 68));
+    StrokeRound(g, RectF(px, py, 44.f, 22.f), 11.f, Color(100, 120, 124, 134), 1.f);
+    SolidBrush kb(Color(255, 140, 144, 154));
+    g.FillEllipse(&kb, (REAL)(px + 3.f), (REAL)(py + 3.f), (REAL)16.f, (REAL)16.f);
+    if (Clicked(x, y, bw, h)) OnGreyAntiCrashClicked();
+    DrawHelpBadge(g, x + bw + 8.f, y + (h - 26.f) * 0.5f,
+                  T(L"连续点击灰色按钮3次有惊喜!!!", L"連續點擊灰色按鈕3次有驚喜!!!", L"Click grey button 3+ times for a surprise!!!"));
+}
+static void LockedButton(Graphics& g, float x, float y, float w, const wchar_t* label) {
+    float h = 38.f;
+    float bw = w - 34.f;
+    bool hov = MouseIn(x, y, bw, h);
+    FillRound(g, RectF(x, y, bw, h), 8.f, hov ? Color(255, 48, 50, 56) : Color(255, 38, 40, 46));
+    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, bw - 1.f, h - 1.f), 8.f, Color(115, 128, 134, 144), 1.f);
+    Text(g, label, RectF(x + 10.f, y, bw - 20.f, h), Color(255, 132, 136, 148), g_fontSB, true);
+    if (Clicked(x, y, bw, h)) OnGreyAntiCrashClicked();
+    DrawHelpBadge(g, x + bw + 8.f, y + (h - 26.f) * 0.5f,
+                  T(L"连续点击灰色按钮3次有惊喜!!!", L"連續點擊灰色按鈕3次有驚喜!!!", L"Click grey button 3+ times for a surprise!!!"));
 }
 static void SliderReset(Graphics& g, float x, float y, float w, const wchar_t* label, float* v, float lo, float hi, const wchar_t* fmt, float resetVal = 1.f) {
     const float bw = 64.f;
@@ -7111,11 +7248,11 @@ static void DrawMenu(Graphics& g, int w, int h) {
         bool lockedCtrl = (!g_mpIsHost && g_hostPolicyAntiCrash);
         if (lockedCtrl) {
             C.oneHitKill = false; C.freezeZombies = false; C.autoClear = false; C.killAll = false;
-            FillRound(g, RectF(cx, cy, colW, 38.f), 8.f, Color(255, 62, 26, 30));
-            StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 37.f), 8.f, Color(220, 255, 110, 110), 1.2f);
-            Text(g, T(L"房主已开启「防崩溃」：此区域 4 项行为功能已禁用", L"房主已開啟「防崩潰」：此區域 4 項行為功能已禁用", L"Host Anti-Crash active: all 4 enemy controls locked"),
-                 RectF(cx + 12.f, cy, colW - 24.f, 38.f), Color(255, 255, 170, 170), g_fontS, true);
-            cy += 44.f;
+            DrawAntiCrashNotice(g, cx, cy, colW); cy += 42.f;
+            LockedToggle(g, cx, cy, colW, T(L"一击必杀", L"一擊必殺", L"One-Hit Kill")); cy += rowT;
+            LockedToggle(g, cx, cy, colW, T(L"定住僵尸 (冻结AI/可解除)", L"定住殭屍 (凍結AI/可解除)", L"Freeze Zombies (Reversible)")); cy += rowT;
+            LockedToggle(g, cx, cy, colW, T(L"自动清场 (每 3 秒)", L"自動清場 (每 3 秒)", L"Auto Clear Wave (Every 3s)")); cy += rowT;
+            LockedButton(g, cx, cy, colW, T(L"立即清光本回合僵尸", L"立即清光本回合殭屍", L"Kill All Zombies Now")); cy += rowB;
         } else {
             Tog(T(L"一击必杀", L"一擊必殺", L"One-Hit Kill"), &C.oneHitKill);
             Tog(T(L"定住僵尸 (冻结AI/可解除)", L"定住殭屍 (凍結AI/可解除)", L"Freeze Zombies (Reversible)"), &C.freezeZombies);
@@ -7742,8 +7879,9 @@ static void DrawMenu(Graphics& g, int w, int h) {
         float rw = (x + mw - 22.f) - rx;
         if (rw > 200.f) {
             float ry = contentTop;
-            FillRound(g, RectF(rx, ry, rw, 290.f), 10.f, Color(255, 24, 27, 38));
-            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, 289.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            bool lockedSum = (!g_mpIsHost && g_hostPolicyAntiCrash);
+            FillRound(g, RectF(rx, ry, rw, lockedSum ? 336.f : 290.f), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, (lockedSum ? 335.f : 289.f)), 10.f, Color(140, 148, 128, 255), 1.2f);
             Text(g, T(L"召唤配置", L"召喚設定", L"Summon Settings"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
             const wchar_t* selName = (C.summonCat == 0) ? T(kNormSC[C.summonType], kNormTC[C.summonType], kNormEN[C.summonType])
                                                         : T(kElSC[C.summonType], kElTC[C.summonType], kElEN[C.summonType]);
@@ -7754,26 +7892,33 @@ static void DrawMenu(Graphics& g, int w, int h) {
                               (C.summonCat == 0) ? T(L"召唤数量 (1-50)", L"召喚數量 (1-50)", L"Count (1-50)")
                                                  : T(L"召唤数量 (1-20)", L"召喚數量 (1-20)", L"Count (1-20)"),
                               &C.summonCount, 1.f, maxQty, 1.f, L"");
-            if (!g_mpIsHost && g_hostPolicyAntiCrash) {
-                FillRound(g, RectF(rx + 14.f, ry + 146.f, rw - 28.f, 44.f), 8.f, Color(255, 62, 26, 30));
-                StrokeRound(g, RectF(rx + 14.5f, ry + 146.5f, rw - 29.f, 43.f), 8.f, Color(220, 255, 110, 110), 1.2f);
-                Text(g, T(L"房主已开启防崩溃，禁止召唤", L"房主已開啟防崩潰，禁止召喚", L"Locked by Host Anti-Crash"),
-                     RectF(rx + 20.f, ry + 146.f, rw - 40.f, 44.f), Color(255, 255, 170, 170), g_fontS, true);
+            if (lockedSum) {
+                DrawAntiCrashNotice(g, rx + 14.f, ry + 142.f, rw - 28.f);
+                LockedButton(g, rx + 14.f, ry + 186.f, rw - 28.f, T(L"立即召唤到面前", L"立即召喚到面前", L"Summon In Front"));
             } else {
                 Button(g, rx + 14.f, ry + 146.f, rw - 28.f, T(L"立即召唤到面前", L"立即召喚到面前", L"Summon In Front"), &g_summonFire);
             }
             TextWrap(g, T(L"怪物会在玩家正前方 5–8 米扇形位置安全生成（严格主线程执行），不会覆盖波次精英种类选项。",
                           L"怪物會在玩家正前方 5–8 公尺扇形位置安全生成（嚴格主執行緒執行），不會覆蓋波次菁英種類選項。",
                           L"Spawns safely 5-8m ahead of you on the main thread without altering wave elite settings."),
-                     RectF(rx + 14.f, ry + 202.f, rw - 28.f, 76.f), DimC(), g_fontS);
+                     RectF(rx + 14.f, ry + (lockedSum ? 236.f : 202.f), rw - 28.f, 82.f), DimC(), g_fontS);
         }
     } else if (g_tab == 13) {
         // ---- Tab 13: Multiplayer -> Players (Image 1 Left 4 buttons + Live MOD Detection List) ----
         Sec(T(L"玩家批量控制 (联机)", L"玩家批次控制 (連線)", L"Player Controls (Co-op)"));
-        Btn(T(L"所有人传送到我", L"所有人傳送到我", L"Teleport All Players To Me"), &g_mpTpAllFire);
-        Btn(T(L"冻结所有玩家",   L"凍結所有玩家",   L"Freeze All Players"),         &g_mpFreezeAllFire);
-        Btn(T(L"解冻所有玩家",   L"解凍所有玩家",   L"Unfreeze All Players"),       &g_mpUnfreezeAllFire);
-        Btn(T(L"杀死所有玩家",   L"殺死所有玩家",   L"Kill All Players"),           &g_mpKillAllFire);
+        bool lockedMp = (!g_mpIsHost && g_hostPolicyAntiCrash);
+        if (lockedMp) {
+            DrawAntiCrashNotice(g, cx, cy, colW); cy += 42.f;
+            LockedButton(g, cx, cy, colW, T(L"所有人传送到我", L"所有人傳送到我", L"Teleport All Players To Me")); cy += rowB;
+            LockedButton(g, cx, cy, colW, T(L"冻结所有玩家",   L"凍結所有玩家",   L"Freeze All Players"));         cy += rowB;
+            LockedButton(g, cx, cy, colW, T(L"解冻所有玩家",   L"解凍所有玩家",   L"Unfreeze All Players"));       cy += rowB;
+            LockedButton(g, cx, cy, colW, T(L"杀死所有玩家",   L"殺死所有玩家",   L"Kill All Players"));           cy += rowB;
+        } else {
+            Btn(T(L"所有人传送到我", L"所有人傳送到我", L"Teleport All Players To Me"), &g_mpTpAllFire);
+            Btn(T(L"冻结所有玩家",   L"凍結所有玩家",   L"Freeze All Players"),         &g_mpFreezeAllFire);
+            Btn(T(L"解冻所有玩家",   L"解凍所有玩家",   L"Unfreeze All Players"),       &g_mpUnfreezeAllFire);
+            Btn(T(L"杀死所有玩家",   L"殺死所有玩家",   L"Kill All Players"),           &g_mpKillAllFire);
+        }
 
         // Right column: Live Room Player List + MOD Detection
         MpSnapshot ms; CopyMpSnapshot(&ms);
@@ -7832,19 +7977,37 @@ static void DrawMenu(Graphics& g, int w, int h) {
         float rw = (x + mw - 22.f) - rx;
         if (rw > 200.f) {
             float ry = contentTop;
-            FillRound(g, RectF(rx, ry, rw, 236.f), 10.f, Color(255, 24, 27, 38));
-            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, 235.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            bool showNonHostWarn = (!g_mpIsHost && g_nonHostWarnUntil > GetTickCount());
+            float hpCardH = showNonHostWarn ? 284.f : 244.f;
+            FillRound(g, RectF(rx, ry, rw, hpCardH), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, hpCardH - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
             Text(g, T(L"房主防护 (仅房主生效)", L"房主防護 (僅房主生效)", L"Host Protections"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
             float pcy = ry + 42.f;
+            bool prevAf = C.antiFly, prevAc = C.antiCrash;
             Toggle(g, rx + 14.f, pcy, rw - 28.f, T(L"防飞 (禁非房主起飞)", L"防飛 (禁非房主起飛)", L"Anti-Fly (Block Fly)"), &C.antiFly); pcy += rowT;
-            Toggle(g, rx + 14.f, pcy, rw - 28.f, T(L"防崩溃 (禁召唤/控怪)", L"防崩潰 (禁召喚/控怪)", L"Anti-Crash (Block Abuse)"), &C.antiCrash); pcy += rowT + 2.f;
-            TextWrap(g, T(L"通过 Steam 大厅实时下发：\n• 防飞：禁止非房主使用起飞\n• 防崩溃：禁用非房主「敌人召唤」与「一击必杀 / 定住 / 自动清场 / 立即清光」",
-                          L"透過 Steam 大廳即時下發：\n• 防飛：禁止非房主使用起飛\n• 防崩潰：禁用非房主「敵人召喚」與「一擊必殺 / 定住 / 自動清場 / 立即清光」",
-                          L"Synced via Steam Lobby:\n• Anti-Fly: blocks non-host fly\n• Anti-Crash: locks Summon & One-Hit / Freeze / Auto-Clear / Kill-All"),
-                     RectF(rx + 14.f, pcy, rw - 28.f, 94.f), DimC(), g_fontS);
+            Toggle(g, rx + 14.f, pcy, rw - 28.f, T(L"防崩溃 (禁召唤/控怪/玩家)", L"防崩潰 (禁召喚/控怪/玩家)", L"Anti-Crash (Block Abuse)"), &C.antiCrash); pcy += rowT + 2.f;
+            if (!g_mpIsHost) {
+                if (C.antiFly && !prevAf)   { C.antiFly = false;   g_nonHostWarnKind = 1; g_nonHostWarnUntil = GetTickCount() + 5000; showNonHostWarn = true; }
+                if (C.antiCrash && !prevAc) { C.antiCrash = false; g_nonHostWarnKind = 2; g_nonHostWarnUntil = GetTickCount() + 5000; showNonHostWarn = true; }
+                if (C.antiFly)   C.antiFly = false;
+                if (C.antiCrash) C.antiCrash = false;
+            }
+            if (showNonHostWarn) {
+                FillRound(g, RectF(rx + 14.f, pcy, rw - 28.f, 34.f), 7.f, Color(255, 76, 30, 34));
+                StrokeRound(g, RectF(rx + 14.5f, pcy + 0.5f, rw - 29.f, 33.f), 7.f, Color(230, 255, 118, 108), 1.1f);
+                const wchar_t* wmsg = (g_nonHostWarnKind == 1)
+                    ? T(L"检测到非房主：开启「防飞」无效果", L"偵測到非房主：開啟「防飛」無效果", L"Non-Host: Anti-Fly has no effect")
+                    : T(L"检测到非房主：开启「防崩溃」无效果", L"偵測到非房主：開啟「防崩潰」無效果", L"Non-Host: Anti-Crash has no effect");
+                Text(g, wmsg, RectF(rx + 20.f, pcy, rw - 40.f, 34.f), Color(255, 255, 195, 180), g_fontS, true);
+                pcy += 40.f;
+            }
+            TextWrap(g, T(L"通过 Steam 大厅实时下发：\n• 防飞：禁止非房主使用起飞\n• 防崩溃：灰化禁用非房主「敌人召唤」「一击必杀/定住/自动清场/立即清光」及「玩家页」全部功能",
+                          L"透過 Steam 大廳即時下發：\n• 防飛：禁止非房主使用起飛\n• 防崩潰：灰化停用非房主「敵人召喚」「一擊必殺/定住/自動清場/立即清光」及「玩家頁」全部功能",
+                          L"Synced via Steam Lobby:\n• Anti-Fly: blocks non-host fly\n• Anti-Crash: greys out Summon, Enemy Controls & all Players tab actions"),
+                     RectF(rx + 14.f, pcy, rw - 28.f, 100.f), DimC(), g_fontS);
 
             // Right column Bottom: Third Person Camera + Local 3D Body + Distance + FOV + Custom Hotkey
-            float ty = ry + 250.f;
+            float ty = ry + hpCardH + 14.f;
             FillRound(g, RectF(rx, ty, rw, 276.f), 10.f, Color(255, 24, 27, 38));
             StrokeRound(g, RectF(rx + 0.5f, ty + 0.5f, rw - 1.f, 275.f), 10.f, Color(140, 148, 128, 255), 1.2f);
             Text(g, T(L"第三视角 (本地3D模型 + 过肩镜头)", L"第三視角 (本機3D模型 + 過肩鏡頭)", L"Third Person (3D Body + Cam)"), RectF(rx + 14.f, ty + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
