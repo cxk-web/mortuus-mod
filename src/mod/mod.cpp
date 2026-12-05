@@ -144,6 +144,8 @@ struct Game {
     const MethodInfo* mFindAllByType = nullptr;
     const MethodInfo* mCamMain = nullptr;
     const MethodInfo* mW2S = nullptr;
+    const MethodInfo* mCamW2C = nullptr;
+    const MethodInfo* mCamProj = nullptr;
     const MethodInfo* mPixelW = nullptr;
     const MethodInfo* mPixelH = nullptr;
     const MethodInfo* mCamTargetTex = nullptr;   // Camera.get_targetTexture()
@@ -216,26 +218,26 @@ enum : size_t {
     OFF_ZOMBIE_STATS = 0x20,
     OFF_STATS_MOVESPEED = 0x3C,
     OFF_STATS_HEALTH = 0x1C,
-    OFF_W_HARDCAP = 0x12C,
-    OFF_W_CONCURRENT = 0x130,
-    OFF_W_SPAWNRATE = 0x11C,
-    OFF_W_REGEN_ON = 0x150,
-    OFF_W_REGEN_DELAY = 0x154,
-    OFF_W_REGEN_PER_SEC = 0x158,
-    OFF_W_ROUND = 0x114,
-    OFF_W_WALK = 0x13C,
-    OFF_W_RUN = 0x140,
-    OFF_W_SPRINT = 0x144,
-    OFF_W_RUNWAVES = 0x110,
-    OFF_W_PLAYERS = 0x118,
-    OFF_W_PHASE = 0x164,
-    OFF_W_CURROUND = 0x168,
-    OFF_W_BNI_LEFT = 0x16C,
-    OFF_W_BOJ_LEFT = 0x174,
-    OFF_W_BLZ = 0x1D0,
-    OFF_W_TOTAL_Z  = 0x1E0,
-    OFF_W_INTERM = 0x1F0,
-    OFF_W_BZ = 0x200,
+    OFF_W_HARDCAP = 0x13C,
+    OFF_W_CONCURRENT = 0x140,
+    OFF_W_SPAWNRATE = 0x12C,
+    OFF_W_REGEN_ON = 0x160,
+    OFF_W_REGEN_DELAY = 0x164,
+    OFF_W_REGEN_PER_SEC = 0x168,
+    OFF_W_ROUND = 0x124,
+    OFF_W_WALK = 0x14C,
+    OFF_W_RUN = 0x150,
+    OFF_W_SPRINT = 0x154,
+    OFF_W_RUNWAVES = 0x120,
+    OFF_W_PLAYERS = 0x128,
+    OFF_W_PHASE = 0x174,
+    OFF_W_CURROUND = 0x178,
+    OFF_W_BNI_LEFT = 0x17C,
+    OFF_W_BOJ_LEFT = 0x184,
+    OFF_W_BLZ = 0x1E0,
+    OFF_W_TOTAL_Z  = 0x1F0,
+    OFF_W_INTERM = 0x200,
+    OFF_W_BZ = 0x210,
     OFF_BLZ_SPEEDSCALE = 0x878,
     OFF_BZ_MOTOR = 0x20,
     OFF_BZ_GRAVITY = 0x90,
@@ -657,80 +659,81 @@ static bool ResolveAll(bool firstTime) {
     G.cComp = FindClass("UnityEngine", "Component");
     G.cGameObject = FindClass("UnityEngine", "GameObject");
     G.cTr = FindClass("UnityEngine", "Transform");
-    G.cZombie = FindClass("", "bvz");
-    G.cBlb = FindClass("", "blb");
-    G.cStats = FindClass("Game.Shared", "EnemyStats");
+    G.cZombie = FindClass("", "cdz");
+    G.cBlb = FindClass("", "bte");
+    G.cStats = FindClass("", "EnemyStats");
+    if (!G.cStats) G.cStats = FindClass("Game.Shared", "EnemyStats");
     G.cWaves = FindClass("Brutalist.Dungeon", "DungeonWaves");
     G.cRogue = FindClass("Brutalist.Dungeon", "DungeonRoguelike");
     if (G.cRogue) {
-        G.mRogueList = FindMethod(G.cRogue, "rhj", 0);
-        G.mRoguePick = FindMethod(G.cRogue, "rhl", 1);
-        G.mRogueRoll = FindMethod(G.cRogue, "riq", 1);
+        G.mRogueList = FindMethod(G.cRogue, "uou", 0);
+        G.mRoguePick = FindMethod(G.cRogue, "uqd", 1);
+        G.mRogueRoll = FindMethod(G.cRogue, "upz", 1);
     }
     G.cDev = FindClass("Brutalist.Dungeon", "DevCheats");
     G.cGun = FindClass("Brutalist.Guns", "GunDebug");
-    G.cScore = FindClass("", "bfi");
+    G.cScore = FindClass("", "bnl");
     if (G.cScore) {
-        G.mScoreSet = FindMethod(G.cScore, "nqb", 2);
-        G.mScoreEie = FindMethod(G.cScore, "eie", 1);
-        G.mScoreNqf = FindMethod(G.cScore, "nqf", 1);
+        G.mScoreSet = FindMethod(G.cScore, "qzw", 2);
+        G.mScoreEie = FindMethod(G.cScore, "Add", 1);
+        G.mScoreNqf = FindMethod(G.cScore, "dpm", 1);
     }
-    G.cPool = FindClass("", "bnb");
+    G.cPool = FindClass("", "bve");
     if (G.cPool) {
-        G.mCardApply = FindMethod(G.cPool, "czq", 1);
+        G.mCardApply = FindMethod(G.cPool, "uum", 1);
         G.mCardRandom = FindMethod(G.cPool, "riu", 0);
         G.mCardAdd = FindMethod(G.cPool, "riw", 1);
-        G.mCardGive = FindMethod(G.cPool, "crz", 1);   // THE real "grant card by id"
-        G.mCardPtsMul = FindMethod(G.cPool, "rlk", 0); // local points multiplier getter
-        L("resolve card pool bnb=%p apply=%p random=%p rlk=%p", (void*)G.cPool, (void*)G.mCardApply, (void*)G.mCardRandom, (void*)G.mCardPtsMul);
+        G.mCardGive = FindMethod(G.cPool, "uuv", 1);   // THE real "grant card by id"
+        G.mCardPtsMul = FindMethod(G.cPool, "usu", 0); // local points multiplier getter
+        L("resolve card pool bve=%p apply=%p give=%p rlk=%p", (void*)G.cPool, (void*)G.mCardApply, (void*)G.mCardGive, (void*)G.mCardPtsMul);
     }
-    G.cBmt = FindClass("", "bmt");
-    G.cBjw = FindClass("", "bjw");
-    G.cBoj = FindClass("", "boj");
-    G.cBni = FindClass("", "bni");
-    G.cBvy = FindClass("", "bvy");
-    G.cBwk = FindClass("", "bwk");
-    G.cBwl = FindClass("", "bwl");
-    G.cBwm = FindClass("", "bwm");
-    G.cBwn = FindClass("", "bwn");
-    G.cBwo = FindClass("", "bwo");
-    G.cBnh = FindClass("", "bnh");
-    G.cBmq = FindClass("", "bmq");
+    G.cBmt = FindClass("", "buw");
+    G.cBjw = FindClass("", "brz");
+    G.cBoj = FindClass("", "bwl");
+    G.cBni = FindClass("", "bvl");
+    G.cBvy = FindClass("", "cdy");
+    G.cBwk = FindClass("", "cek");
+    G.cBwl = FindClass("", "cel");
+    G.cBwm = FindClass("", "cem");
+    G.cBwn = FindClass("", "cen");
+    G.cBwo = FindClass("", "ceo");
+    G.cBnh = FindClass("", "bvk");
+    G.cBmq = FindClass("", "but");
     G.cCq = FindClass("", "cq");
     G.cBz = FindClass("", "bz");
     G.cGate = FindClass("Brutalist.Dungeon", "DungeonGate");
     if (G.cGate) G.mGateOpen = FindMethod(G.cGate, "Open", 0);
-    G.cFh = FindClass("", "fh");
+    G.cFh = FindClass("", "xl");
     if (G.cFh) {
-        G.mFhDya = FindMethod(G.cFh, "dya", 0);
-        G.mGunGiveDzg = FindMethod(G.cFh, "dzg", 2);
-        G.mGunGiveDza = FindMethod(G.cFh, "dza", 1);
-        G.mGunGiveDzv = FindMethod(G.cFh, "dzv", 2);
+        G.mFhDya = FindMethod(G.cFh, "jix", 0);
+        G.mGunGiveDzg = FindMethod(G.cFh, "jke", 2);
+        G.mGunGiveDza = FindMethod(G.cFh, "jjx", 1);
+        G.mGunGiveDzv = FindMethod(G.cFh, "Equip", 2);
     }
     G.cPhysics = FindClass("UnityEngine", "Physics");
     G.cCollider = FindClass("UnityEngine", "Collider");
     G.cRenderer = FindClass("UnityEngine", "Renderer");
     if (G.cCollider) G.mColliderBounds = FindMethod(G.cCollider, "get_bounds", 0);
     if (G.cRenderer) G.mRendererBounds = FindMethod(G.cRenderer, "get_bounds", 0);
-    G.cGunState = FindClass("ProceduralGuns", "ccb");
-    if (!G.cGunState) G.cGunState = FindClass("", "ccb");
-    G.cCamRig = FindClass("ProceduralGuns", "cbf");
-    if (!G.cCamRig) G.cCamRig = FindClass("", "cbf");
-    L("resolve gun state ccb=%p camRig=%p", (void*)G.cGunState, (void*)G.cCamRig);
+    G.cGunState = FindClass("ProceduralGuns", "cjy");
+    if (!G.cGunState) G.cGunState = FindClass("", "cjy");
+    G.cCamRig = FindClass("ProceduralGuns", "cjc");
+    if (!G.cCamRig) G.cCamRig = FindClass("", "cjc");
+    L("resolve gun state cjy=%p camRig=%p", (void*)G.cGunState, (void*)G.cCamRig);
     if (G.cWaves) {
-        G.mWaveLcy = FindMethod(G.cWaves, "lcy", 2);
-        G.mWaveLct = FindMethod(G.cWaves, "lct", 1);
+        G.mWaveLcy = FindMethod(G.cWaves, "odj", 2);
+        G.mWaveLct = FindMethod(G.cWaves, "ode", 1);
         G.mWaveKillAll = FindMethod(G.cWaves, "KillAll", 0);
         G.mWaveBeginRound = FindMethod(G.cWaves, "BeginRound", 1);
     }
-    if (G.cCq) G.mCqCzl = FindMethod(G.cCq, "czl", 1);
-    if (G.cBjw) G.mElemPki = FindMethod(G.cBjw, "pki", 3);
-    if (G.cBoj) G.mEliteSfj = FindMethod(G.cBoj, "sfj", 4);
-    if (G.cBnh) G.mBnhDrop = FindMethod(G.cBnh, "rph", 1);
-    if (G.cBmq) G.mBmqDrop = FindMethod(G.cBmq, "reo", 1);
+    if (G.cCq) G.mCqCzl = FindMethod(G.cCq, "dhd", 1);
+    if (G.cBjw) G.mElemPki = FindMethod(G.cBjw, "ssu", 3);
+    if (G.cBoj) G.mEliteSfj = FindMethod(G.cBoj, "vlz", 4);
+    if (G.cBnh) G.mBnhDrop = FindMethod(G.cBnh, "uwn", 1);
+    if (G.cBmq) G.mBmqDrop = FindMethod(G.cBmq, "umc", 1);
     if (G.cGunState) {
-        G.mGunXvm = FindMethod(G.cGunState, "xvm", 0);
-        G.mGunXvn = FindMethod(G.cGunState, "xvn", 3);
+        G.mGunXvm = FindMethod(G.cGunState, "baxf", 0);
+        G.mGunXvn = FindMethod(G.cGunState, "baxg", 3);
         FieldInfo* fm = FindField(G.cGunState, "ShotThroughLayers");
         if (fm) { int msk = 0; g_api.field_static_get_value(fm, &msk); G.shotThroughMask = msk; }
     }
@@ -750,8 +753,8 @@ static bool ResolveAll(bool firstTime) {
         }
     }
     if (G.cCamRig) {
-        G.mCamRecoil = FindMethod(G.cCamRig, "xol", 3);
-        G.mCamPunch = FindMethod(G.cCamRig, "xop", 3);
+        G.mCamRecoil = FindMethod(G.cCamRig, "baqd", 3);
+        G.mCamPunch = FindMethod(G.cCamRig, "Shake", 3);
     }
     if (firstTime) {
         L("resolve p2: bmt=%p bjw=%p boj=%p bni=%p elites=(%p,%p,%p,%p,%p,%p) bnh=%p rph=%p bmq=%p reo=%p xvm=%p xvn=%p phys=%p lc4=%p col=%p(%p) rnd=%p(%p) mask=0x%X riq=%p lcy=%p pki=%p sfj=%p xol=%p xop=%p",
@@ -767,9 +770,9 @@ static bool ResolveAll(bool firstTime) {
           (void*)G.cCq, (void*)G.mCqCzl, (void*)G.mWaveLct, (void*)G.mWaveKillAll, (void*)G.mWaveBeginRound,
           (void*)G.cBz, (void*)G.cGate, (void*)G.mGateOpen, (void*)G.cFh, (void*)G.mGunGiveDzg, (void*)G.mGunGiveDza);
     }
-    L("resolve score class bfi=%p", (void*)G.cScore);
-    G.cPlayer = FindClass("", "blq");
-    G.cBvv = FindClass("", "bvv");
+    L("resolve score class bnl=%p", (void*)G.cScore);
+    G.cPlayer = FindClass("", "bts");
+    G.cBvv = FindClass("", "cdv");
     G.cScreen = FindClass("UnityEngine", "Screen");
     if (G.cScreen) {
         const MethodInfo* mw = FindMethod(G.cScreen, "get_width", 0);
@@ -792,9 +795,12 @@ static bool ResolveAll(bool firstTime) {
     if (G.cCamera) {
         G.mCamMain = FindMethod(G.cCamera, "get_main", 0);
         G.mW2S = FindMethod(G.cCamera, "WorldToScreenPoint", 1);
+        G.mCamW2C = FindMethod(G.cCamera, "get_worldToCameraMatrix", 0);
+        G.mCamProj = FindMethod(G.cCamera, "get_projectionMatrix", 0);
         G.mPixelW = FindMethod(G.cCamera, "get_pixelWidth", 0);
         G.mPixelH = FindMethod(G.cCamera, "get_pixelHeight", 0);
         G.mCamTargetTex = FindMethod(G.cCamera, "get_targetTexture", 0);
+        if (firstTime) L("resolve cam: w2s=%p w2c=%p proj=%p", (void*)G.mW2S, (void*)G.mCamW2C, (void*)G.mCamProj);
     }
     if (G.cComp) {
         G.mGetTransform = FindMethod(G.cComp, "get_transform", 0);
@@ -807,10 +813,10 @@ static bool ResolveAll(bool firstTime) {
     if (firstTime) L("resolve setters: set_position=%p set_enabled=%p go=%p act=%p blb=%p", (void*)G.mSetPosition, (void*)G.mSetEnabled, (void*)G.mGetGameObject, (void*)G.mActiveInHierarchy, (void*)G.cBlb);
     if (G.cZombie) {
         G.fZombieAll = FindField(G.cZombie, "All");
-        G.mZombieEye = FindMethod(G.cZombie, "vnq", 0);
-        G.mZombieMaxHp = FindMethod(G.cZombie, "vne", 0);
-        G.mZombieDie = FindMethod(G.cZombie, "vnu", 0);
-        if (firstTime) L("resolve zombie: all=%p vnq=%p vne=%p vnu=%p", (void*)G.fZombieAll, (void*)G.mZombieEye, (void*)G.mZombieMaxHp, (void*)G.mZombieDie);
+        G.mZombieEye = FindMethod(G.cZombie, "yqn", 0);
+        G.mZombieMaxHp = FindMethod(G.cZombie, "yqb", 0);
+        G.mZombieDie = FindMethod(G.cZombie, "yqr", 0);
+        if (firstTime) L("resolve zombie: all=%p yqn=%p yqb=%p yqr=%p", (void*)G.fZombieAll, (void*)G.mZombieEye, (void*)G.mZombieMaxHp, (void*)G.mZombieDie);
     }
     if (G.cDev && firstTime) {
         G.mSetPoints = FindMethod(G.cDev, "SetPoints", 1);
@@ -854,7 +860,7 @@ static void RefreshPlayerBvv() {
     DWORD now = GetTickCount();
     if (G.bvv && UnityAlive(G.bvv) && !IsBadReadPtr(G.bvv, 0x88) && now - lastChk < 1000) return;
     lastChk = now;
-    FieldInfo* f = FindField(G.cBvv, "<bvca>k__BackingField");
+    FieldInfo* f = FindField(G.cBvv, "<cbfj>k__BackingField");
     if (f) {
         void* v = nullptr;
         g_api.field_static_get_value(f, &v);
@@ -977,13 +983,13 @@ static void ApplyGod() {
     Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, C.god ? 1 : 0);
     if (C.god) {
         if (!g_godPatched) {
-            const MethodInfo* mk = FindMethod(G.cBvv, "vkp", 1);
-            const MethodInfo* mj = FindMethod(G.cBvv, "vkj", 1);
+            const MethodInfo* mk = FindMethod(G.cBvv, "ynn", 1);
+            const MethodInfo* mj = FindMethod(G.cBvv, "yni", 1);
             void* fk = mk ? *(void**)mk : nullptr;
             void* fj = mj ? *(void**)mj : nullptr;
             int okK = PatchRet(PATCH_GOD_VKP, fk) ? 1 : 0;
             int okJ = PatchRet(PATCH_GOD_VKJ, fj) ? 1 : 0;
-            L("god patch: vkp=%p(%d) vkj=%p(%d)", fk, okK, fj, okJ);
+            L("god patch: ynn=%p(%d) yni=%p(%d)", fk, okK, fj, okJ);
             g_godPatched = (okK || okJ);
         }
         // hard health lock: keep the backing float at max
@@ -1090,8 +1096,63 @@ static void RefreshCamera() {
         }
     }
 }
+static float g_vpMat[16] = {};
+static volatile LONG g_vpSeq = 0;
+static volatile bool g_vpValid = false;
+static volatile bool g_vpDisabled = false;
+static void* g_vpCamPtr = nullptr;
+
+static void UpdateCameraMatrixOnMainThread() {
+    if (!g_running || g_vpDisabled || !G.mCamW2C || !G.mCamProj) return;
+    if (!C.esp && !C.aim && !C.bt && !C.espRays) return;
+    Il2CppObject* cam = G.cam;
+    if (!cam || !UnityAlive(cam)) { g_vpValid = false; return; }
+    Il2CppObject* e1 = nullptr;
+    Il2CppObject* rv = g_api.runtime_invoke(G.mCamW2C, cam, nullptr, &e1);
+    if (e1 || !rv) return;
+    Il2CppObject* e2 = nullptr;
+    Il2CppObject* rp = g_api.runtime_invoke(G.mCamProj, cam, nullptr, &e2);
+    if (e2 || !rp) return;
+    float v[16], p[16], vp[16];
+    memcpy(v, (char*)rv + 0x10, 64);
+    memcpy(p, (char*)rp + 0x10, 64);
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            vp[col * 4 + row] =
+                p[0 * 4 + row] * v[col * 4 + 0] +
+                p[1 * 4 + row] * v[col * 4 + 1] +
+                p[2 * 4 + row] * v[col * 4 + 2] +
+                p[3 * 4 + row] * v[col * 4 + 3];
+        }
+    }
+    InterlockedIncrement(&g_vpSeq);
+    memcpy(g_vpMat, vp, 64);
+    g_vpCamPtr = cam;
+    g_vpValid = true;
+    InterlockedIncrement(&g_vpSeq);
+}
+
 static bool WorldToScreen(V3 w, V3* out) {
-    if (!G.cam || !UnityAlive(G.cam) || !G.mW2S) return false;
+    if (!G.cam || !UnityAlive(G.cam)) return false;
+    if (g_vpValid && !g_vpDisabled && g_vpCamPtr == G.cam) {
+        float vp[16];
+        for (;;) {
+            LONG s1 = g_vpSeq;
+            if (s1 & 1) continue;
+            memcpy(vp, g_vpMat, 64);
+            if (g_vpSeq == s1) break;
+        }
+        float cx = vp[0] * w.x + vp[4] * w.y + vp[8]  * w.z + vp[12];
+        float cy = vp[1] * w.x + vp[5] * w.y + vp[9]  * w.z + vp[13];
+        float cw = vp[3] * w.x + vp[7] * w.y + vp[11] * w.z + vp[15];
+        if (cw <= 0.001f) return false;
+        float invW = 1.f / cw;
+        out->x = (cx * invW * 0.5f + 0.5f) * (float)G.pixW;
+        out->y = (0.5f - cy * invW * 0.5f) * (float)G.pixH;
+        out->z = cw;
+        return true;
+    }
+    if (!G.mW2S) return false;
     V3 arg = w;
     void* argv[1] = { &arg };
     Il2CppObject* r = InvokeObj(G.mW2S, G.cam, argv, nullptr);
@@ -1570,7 +1631,7 @@ static void SyncBlzFreezeOnMainThread() {
     bool sync = (InterlockedExchange(&g_mtSpeedSync, 0) != 0);
     if (!freezeNow && !sync) return;
 
-    void* blz = Rd<void*>(G.waves, 0x1D0);
+    void* blz = Rd<void*>(G.waves, OFF_W_BLZ);
     if (!blz || IsBadReadPtr(blz, 0x800)) return;
     if (blz != g_lastBlz) {
         g_lastBlz = blz;
@@ -1655,7 +1716,7 @@ static void RunMtQueueOneTick() {
         if (killed > 0 || toggled > 0) break;
         g_mtQueue.erase(g_mtQueue.begin());
         if (job.kind == MT_GIVE_CARD) {
-            if (G.cPool) SetStB(G.cPool, "brtb", 0); // allow multi-element perks
+            if (G.cPool) SetStB(G.cPool, "bxwb", 0); // allow multi-element perks
             if (G.mCardGive && g_api.string_new) {
                 Il2CppString* sid = g_api.string_new(job.str.c_str());
                 if (sid) {
@@ -1684,7 +1745,7 @@ static void RunMtQueueOneTick() {
                 L("score refresh [MT]: nqb(%d, %d) exc=%p", pts, earned, (void*)exc);
             }
         } else if (job.kind == MT_JUMP_ROUND) {
-            if (job.ptr && UnityAlive(job.ptr) && !IsBadReadPtr(job.ptr, 0x200)) {
+            if (job.ptr && UnityAlive(job.ptr) && !IsBadReadPtr(job.ptr, 0x220)) {
                 int wantR = std::max(1, std::min(200, job.ival));
                 int cycles = 0, realR = wantR;
                 if (wantR > 25) {
@@ -1754,6 +1815,10 @@ static void UpdateVisibilityOnMainThread() {
     if (!g_running || !g_targLockInit) return;
     if (!C.espVisColor && !(C.aim && C.aimVisOnly) && !(C.bt && C.btVisOnly)) return;
     if (!G.mLinecast4 && !G.mLinecast2) return;
+    static DWORD lastVisMs = 0;
+    DWORD nowMs = GetTickCount();
+    if (nowMs - lastVisMs < 40) return;
+    lastVisMs = nowMs;
     std::vector<Target> snap;
     if (!TryEnterCriticalSection(&g_targLock)) return;
     snap = g_targets;
@@ -1765,11 +1830,11 @@ static void UpdateVisibilityOnMainThread() {
     size_t n = snap.size();
     int checked = 0;
     std::vector<std::pair<void*, bool>> updates;
-    updates.reserve(8);
-    for (size_t k = 0; k < n && checked < 8; ++k) {
+    updates.reserve(4);
+    for (size_t k = 0; k < n && checked < 4; ++k) {
         size_t idx = (g_visCursor + k) % n;
         const Target& t = snap[idx];
-        if (!t.onOk || !UnityAlive(t.obj)) continue;
+        if (!t.onOk || t.dist > 150.f || !UnityAlive(t.obj)) continue;
         ++checked;
         V3 delta = V3Sub(t.world, g_camPos);
         float d = V3Len(delta);
@@ -1852,6 +1917,10 @@ static void AccumColliderList(void* lst, V3* bmin, V3* bmax, int* count) {
 
 static void UpdateEliteBoundsOnMainThread() {
     if (!g_running || !g_targLockInit || !G.mColliderBounds) return;
+    static DWORD lastEliteMs = 0;
+    DWORD nowMs = GetTickCount();
+    if (nowMs - lastEliteMs < 50) return;
+    lastEliteMs = nowMs;
     std::vector<Target> snap;
     if (!TryEnterCriticalSection(&g_targLock)) return;
     snap = g_targets;
@@ -1913,7 +1982,7 @@ static void UpdateEliteBoundsOnMainThread() {
 }
 
 static void TickLoopModeOnMainThread() {
-    if (!g_running || !C.loopMode || !G.waves || !UnityAlive(G.waves) || IsBadReadPtr(G.waves, 0x200)) return;
+    if (!g_running || !C.loopMode || !G.waves || !UnityAlive(G.waves) || IsBadReadPtr(G.waves, 0x220)) return;
     int phase = Rd<int>(G.waves, OFF_W_PHASE);
     int curR  = Rd<int>(G.waves, OFF_W_CURROUND);
     float tmr = Rd<float>(G.waves, OFF_W_INTERM);
@@ -1926,15 +1995,15 @@ static void TickLoopModeOnMainThread() {
 
 static void TickAmmoOnMainThread() {
     void* w = g_activeGun;
-    if (!g_running || !w || !UnityAlive(w) || IsBadReadPtr(w, 0x170)) return;
+    if (!g_running || !w || !UnityAlive(w) || IsBadReadPtr(w, 0x180)) return;
     if (C.infMag) {
         Wr<unsigned char>(w, 0xB0, 1);
         int cap = (int)g_activeMagCap;
-        if (cap > 0 && Rd<int>(w, 0x15C) < cap) Wr<int>(w, 0x15C, cap);
+        if (cap > 0 && Rd<int>(w, 0x16C) < cap) Wr<int>(w, 0x16C, cap);
     }
     if (C.infReserve) {
         int rcap = (int)g_activeResCap;
-        if (rcap > 0 && Rd<int>(w, 0x160) < rcap) Wr<int>(w, 0x160, rcap);
+        if (rcap > 0 && Rd<int>(w, 0x170) < rcap) Wr<int>(w, 0x170, rcap);
     }
 }
 
@@ -1962,6 +2031,7 @@ static void TickFlyNoclipOnMainThread() {
 
 static void HookMainTick(void* self, const MethodInfo* m) {
     ++g_mtTicks;
+    UpdateCameraMatrixOnMainThread();
     TickLoopModeOnMainThread();
     TickAmmoOnMainThread();
     TickFlyNoclipOnMainThread();
@@ -2238,18 +2308,18 @@ static void ApplyElementChance() {
     static float lastPct = -1.f;
     if (C.elemOverride) {
         if (!S.haveBmt && G.cBmt) {
-            S.bmtV = StB(G.cBmt, "brfv");
-            S.bmtW = StB(G.cBmt, "brfw");
-            S.bmtX = StB(G.cBmt, "brfx");
+            S.bmtV = StB(G.cBmt, "bxiv");
+            S.bmtW = StB(G.cBmt, "bxiw");
+            S.bmtX = StB(G.cBmt, "bxix");
             S.haveBmt = true;
         }
         if (G.cBmt) {
-            SetStB(G.cBmt, "brfv", 1);
-            SetStB(G.cBmt, "brfw", 1);
-            SetStB(G.cBmt, "brfx", 1);
+            SetStB(G.cBmt, "bxiv", 1);
+            SetStB(G.cBmt, "bxiw", 1);
+            SetStB(G.cBmt, "bxix", 1);
         }
         if (G.cPool) {
-            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "brtc");
+            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxwc");
             if (fb) {
                 Il2CppObject* arr = nullptr;
                 g_api.field_static_get_value(fb, &arr);
@@ -2269,19 +2339,19 @@ static void ApplyElementChance() {
             bool ok = PatchReturnFloat(PATCH_ELEM_PKI, fn, pct / 100.f);
             wasOn = true;
             lastPct = pct;
-            L("elem: override=1 chance=%.0f%% pki=%p(%d)", pct, fn, ok ? 1 : 0);
+            L("elem: override=1 chance=%.0f%% ssu=%p(%d)", pct, fn, ok ? 1 : 0);
         }
     } else if (wasOn) {
         wasOn = false;
         lastPct = -1.f;
         RestorePatch(PATCH_ELEM_PKI);
         if (S.haveBmt && G.cBmt) {
-            SetStB(G.cBmt, "brfv", S.bmtV);
-            SetStB(G.cBmt, "brfw", S.bmtW);
-            SetStB(G.cBmt, "brfx", S.bmtX);
+            SetStB(G.cBmt, "bxiv", S.bmtV);
+            SetStB(G.cBmt, "bxiw", S.bmtW);
+            SetStB(G.cBmt, "bxix", S.bmtX);
         }
         if (S.haveBnbElem && G.cPool) {
-            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "brtc");
+            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxwc");
             if (fb) {
                 Il2CppObject* arr = nullptr;
                 g_api.field_static_get_value(fb, &arr);
@@ -2306,31 +2376,32 @@ static void ApplyBuffDrop() {
         float pct = std::max(0.f, std::min(100.f, C.buffDropPct));
         float* pChance = (float*)(cave + 0x00);
         *pChance = (pct >= 99.9f) ? 1.01f : (pct <= 0.1f ? -1.0f : (pct / 100.f));
-        if (pct <= 0.1f && G.cBmq) SetStB(G.cBmq, "brdy", 0); // clear pity drop flag when 0%
+        if (pct <= 0.1f && G.cBmq) SetStB(G.cBmq, "bxgy", 0); // clear pity drop flag when 0%
         if (!wasOn) {
             unsigned char* fn = *(unsigned char**)G.mBmqDrop;
             if (fn && !IsBadReadPtr(fn, 0x380)) {
-                // 1) Locate `call Random.get_value` before `comiss xmm6, xmm0; seta r14b` in bmq.reo
+                // 1) Locate `call Random.get_value` before `comiss xmm0, [rip+disp32]; jae ...` in but.umc
                 callSite = nullptr;
-                if (fn[0x34E] == 0xE8 && fn[0x353] == 0x0F && fn[0x354] == 0x2F && fn[0x355] == 0xF0) {
-                    callSite = fn + 0x34E;
+                if (fn[0x155] == 0xE8 && fn[0x15A] == 0x0F && fn[0x15B] == 0x2F && fn[0x15C] == 0x05 &&
+                    fn[0x161] == 0x0F && fn[0x162] == 0x83) {
+                    callSite = fn + 0x155;
                 } else {
-                    for (int i = 0x310; i < 0x370; ++i) {
-                        if (fn[i] == 0xE8 && fn[i + 5] == 0x0F && fn[i + 6] == 0x2F && fn[i + 7] == 0xF0 &&
-                            fn[i + 8] == 0x41 && fn[i + 9] == 0x0F && fn[i + 10] == 0x97 && fn[i + 11] == 0xC6) {
+                    for (int i = 0x100; i < 0x240; ++i) {
+                        if (fn[i] == 0xE8 && fn[i + 5] == 0x0F && fn[i + 6] == 0x2F && fn[i + 7] == 0x05 &&
+                            fn[i + 12] == 0x0F && fn[i + 13] == 0x83) {
                             callSite = fn + i;
                             break;
                         }
                     }
                 }
-                // 2) Locate per-round 6-drop limit `cmp dword ptr [rcx+0x28], 6; jge ...` in bmq.reo
+                // 2) Locate per-round 6-drop limit `cmp dword ptr [rax/rcx+0x28], 6; jge ...` in but.umc
                 capSite = nullptr;
-                if (fn[0x286] == 0x83 && fn[0x287] == 0x79 && fn[0x288] == 0x28 && fn[0x289] == 0x06 &&
-                    fn[0x28A] == 0x0F && fn[0x28B] == 0x8D) {
-                    capSite = fn + 0x28A;
+                if (fn[0x149] == 0x83 && (fn[0x14A] == 0x78 || fn[0x14A] == 0x79) && fn[0x14B] == 0x28 && fn[0x14C] == 0x06 &&
+                    fn[0x14D] == 0x0F && fn[0x14E] == 0x8D) {
+                    capSite = fn + 0x14D;
                 } else {
-                    for (int i = 0x240; i < 0x2D0; ++i) {
-                        if (fn[i] == 0x83 && fn[i + 1] == 0x79 && fn[i + 2] == 0x28 && fn[i + 3] == 0x06 &&
+                    for (int i = 0x100; i < 0x240; ++i) {
+                        if (fn[i] == 0x83 && (fn[i + 1] == 0x78 || fn[i + 1] == 0x79) && fn[i + 2] == 0x28 && fn[i + 3] == 0x06 &&
                             fn[i + 4] == 0x0F && fn[i + 5] == 0x8D) {
                             capSite = fn + i + 4;
                             break;
@@ -2446,7 +2517,7 @@ static void ApplyScoreBoost() {
         s_lastHit = s_lastKill = s_lastHead = -1;
         if (GetTickCount() - lastFind < 500) return;
         lastFind = GetTickCount();
-        FieldInfo* fs = FindField(G.cScore, "<blhf>k__BackingField");
+        FieldInfo* fs = FindField(G.cScore, "<brki>k__BackingField");
         if (fs) {
             void* p = nullptr;
             g_api.field_static_get_value(fs, &p);
@@ -2574,8 +2645,8 @@ static void ApplySelfPointsMul() {
 // ProceduralGuns.ccb is the live weapon state (in MP multiple instances may exist, pick active closest to camera).
 // +0x15C <bwfj>k__BackingField int = rounds in magazine, +0x160 <bwfk>k__BackingField int = reserve,
 // +0xB0 infiniteMagazine bool. Verified against the HUD reading 5 / 72.
-#define OFF_GUN_MAG      0x15C
-#define OFF_GUN_RESERVE  0x160
+#define OFF_GUN_MAG      0x16C
+#define OFF_GUN_RESERVE  0x170
 #define OFF_GUN_INFMAG   0xB0
 
 static void* GunStateInst() {
@@ -2638,7 +2709,7 @@ static void* GunStateInst() {
 static void ApplyAmmo() {
     static bool prevInfMag = false;
     void* w = GunStateInst();
-    if (!w || !UnityAlive(w) || IsBadReadPtr(w, 0x170)) {
+    if (!w || !UnityAlive(w) || IsBadReadPtr(w, 0x180)) {
         g_activeGun = nullptr;
         InterlockedExchange(&g_activeMagCap, 0);
         InterlockedExchange(&g_activeResCap, 0);
@@ -2718,8 +2789,8 @@ static void ApplyAmmo() {
 #define OFF_GUN_RESMUL    0x8C
 #define OFF_GUN_SPREAD    0x98
 #define OFF_GUN_RECOIL    0xB4
-#define OFF_GUN_HIPSPREAD 0xB8
-#define OFF_GUN_ADSSPREAD 0xC0
+#define OFF_GUN_HIPSPREAD 0xC4
+#define OFF_GUN_ADSSPREAD 0xCC
 
 struct WfpRecoilBase { float adsKick, adsCam, hipCam, hipKick; };
 static std::map<void*, WfpRecoilBase> g_wfpRecoilBase;
@@ -2925,7 +2996,7 @@ static void ApplyLoopMode() {
             prevLoopOn = true;
             L("loop: ON, cq.czl=%p(%d)", fn, ok ? 1 : 0);
         }
-        if (!G.waves || !UnityAlive(G.waves) || IsBadReadPtr(G.waves, 0x200)) return;
+        if (!G.waves || !UnityAlive(G.waves) || IsBadReadPtr(G.waves, 0x220)) return;
         int phase = Rd<int>(G.waves, OFF_W_PHASE);
         int curR  = Rd<int>(G.waves, OFF_W_CURROUND);
         float tmr = Rd<float>(G.waves, OFF_W_INTERM);
@@ -2987,7 +3058,7 @@ static void ApplyLoopMode() {
 static void RefreshPlayerBz() {
     if (G.bz && UnityAlive(G.bz) && !IsBadReadPtr(G.bz, 0x110)) return;
     G.bz = nullptr;
-    if (G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x210)) {
+    if (G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x220)) {
         void* p = Rd<void*>(G.waves, OFF_W_BZ);
         if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110)) G.bz = (Il2CppObject*)p;
     }
@@ -3123,7 +3194,7 @@ static void* PoolItems(int* countOut) {
     if (countOut) *countOut = 0;
     if (!G.cPool) return nullptr;
     static FieldInfo* f = nullptr;
-    if (!f) f = g_api.class_get_field_from_name(G.cPool, "bror");
+    if (!f) f = g_api.class_get_field_from_name(G.cPool, "bxrr");
     if (!f) return nullptr;
     void* lst = nullptr; g_api.field_static_get_value(f, &lst);
     if (!lst) return nullptr;
@@ -3200,7 +3271,7 @@ static bool GiveCardIndex(int i) {
         return true;
     }
 
-    if (G.cPool) SetStB(G.cPool, "brtb", 0);
+    if (G.cPool) SetStB(G.cPool, "bxwb", 0);
     Il2CppString* sid = g_api.string_new(id);
     if (!sid) { L("card give: string_new('%s') failed", id); return false; }
     L("card give [direct]: crz('%s' / %s)", id, title);
@@ -3275,7 +3346,7 @@ static void* FhInst() {
         Il2CppObject* r = InvokeObj(G.mFhDya, nullptr, nullptr, nullptr);
         if (r && UnityAlive(r) && !IsBadReadPtr(r, 0x168)) { cached = r; return cached; }
     }
-    FieldInfo* fb = FindField(G.cFh, "<baxu>k__BackingField");
+    FieldInfo* fb = FindField(G.cFh, "<bjxs>k__BackingField");
     if (fb) {
         void* v = nullptr;
         g_api.field_static_get_value(fb, &v);
@@ -4142,6 +4213,10 @@ static void DrawESP(Graphics& g, const RECT& client) {
     SolidBrush brBg(Color(200, 8, 10, 14));
     SolidBrush brHpBar(Color(255, 96, 255, 146));
     SolidBrush brWhite(Color(255, 255, 255, 255));
+    SolidBrush brBossName(Color(255, 255, 196, 68));
+    SolidBrush brEliteName(Color(255, 130, 226, 255));
+    SolidBrush brDistCol(ValueC());
+    SolidBrush brHpTextCol(Color(255, 130, 255, 165));
     SolidBrush brShadow(Color(210, 0, 0, 0));
     StringFormat sf;
     sf.SetLineAlignment(StringAlignmentCenter);
@@ -4149,15 +4224,14 @@ static void DrawESP(Graphics& g, const RECT& client) {
     sf.SetTrimming(StringTrimmingNone);
     sf.SetFormatFlags(StringFormatFlagsNoWrap);
 
-    auto DrawLabel = [&](const wchar_t* s, float cx, float topY, float minW, Color textCol) {
-        RectF mb{}; g.MeasureString(s, -1, g_fontSB, PointF(0, 0), &mb);
-        float pw = std::max(minW, mb.Width + 14.f);
+    auto DrawLabel = [&](const wchar_t* s, float cx, float topY, float minW, Brush* textBr) {
+        size_t len = wcslen(s);
+        float pw = std::max(minW, (float)len * 9.5f + 14.f);
         RectF r(cx - pw * 0.5f, topY, pw, 20.f);
         g.FillRectangle(&brBg, r.X, topY, pw, 19.f);
         RectF rs(r.X + 1.f, r.Y + 1.f, r.Width, r.Height);
-        g.DrawString(s, -1, g_fontSB, rs, &sf, &brShadow);
-        SolidBrush tb(textCol);
-        g.DrawString(s, -1, g_fontSB, r, &sf, &tb);
+        g.DrawString(s, (INT)len, g_fontSB, rs, &sf, &brShadow);
+        g.DrawString(s, (INT)len, g_fontSB, r, &sf, textBr);
     };
 
     for (auto& t : snap) {
@@ -4171,11 +4245,13 @@ static void DrawESP(Graphics& g, const RECT& client) {
             float bw = x2 - x1, bh = y2 - y1;
             if (bh < 5.f || bh > 1500.f || bw < 3.f || bw > 2400.f) continue;
             box = RectF(x1, y1, bw, bh);
-            V3 shHead{};
-            if (WorldToScreen(t.headPos, &shHead)) {
-                hx = shHead.x * scale; hy = shHead.y * vscale;
-            } else {
-                hx = x1 + bw * 0.5f; hy = y1 + bh * 0.14f;
+            if (C.espHead) {
+                V3 shHead{};
+                if (WorldToScreen(t.headPos, &shHead)) {
+                    hx = shHead.x * scale; hy = shHead.y * vscale;
+                } else {
+                    hx = x1 + bw * 0.5f; hy = y1 + bh * 0.14f;
+                }
             }
         } else {
             float fx = t.sf.x * scale, fy = t.sf.y * vscale;
@@ -4204,20 +4280,19 @@ static void DrawESP(Graphics& g, const RECT& client) {
         float mid = box.X + box.Width * 0.5f;
         if (C.espName) {
             const wchar_t* label = EnemyKindLabel(t.kind);
-            Color nameCol = (t.kind == EK_ZOMBIE) ? Color(255, 255, 255, 255)
-                          : (t.kind == EK_BOSS   ? Color(255, 255, 196, 68)
-                                                 : Color(255, 130, 226, 255));
-            DrawLabel(label, mid, box.Y - 23.f, box.Width + 12.f, nameCol);
+            Brush* nameBr = (t.kind == EK_ZOMBIE) ? &brWhite
+                          : (t.kind == EK_BOSS   ? &brBossName : &brEliteName);
+            DrawLabel(label, mid, box.Y - 23.f, std::max(s_zombieW, box.Width + 12.f), nameBr);
         }
         float underY = box.Y + box.Height + 2.f;
         if (C.espDist) {
             wchar_t dbuf[32]; swprintf(dbuf, 32, L"%.0fm", t.dist);
-            DrawLabel(dbuf, mid, underY, box.Width + 14.f, ValueC());
+            DrawLabel(dbuf, mid, underY, box.Width + 14.f, &brDistCol);
             underY += 20.f;
         }
         if (C.espHpText) {
             wchar_t hbuf[32]; swprintf(hbuf, 32, L"HP %.0f", t.hp);
-            DrawLabel(hbuf, mid, underY, box.Width + 14.f, Color(255, 130, 255, 165));
+            DrawLabel(hbuf, mid, underY, box.Width + 14.f, &brHpTextCol);
         }
     }
 }
@@ -4628,7 +4703,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sec(L"循环模式");
         Tog(L"循环模式 (第25回合后跳回第1回合)", &C.loopMode);
         cy += 12.f;
-        int curR = (G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x200)) ? Rd<int>(G.waves, OFF_W_CURROUND) : 0;
+        int curR = (G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x220)) ? Rd<int>(G.waves, OFF_W_CURROUND) : 0;
         int cyc = (int)g_loopCycles;
         int effR = curR + cyc * 25;
         FillRound(g, RectF(cx, cy, colW, 130.f), 10.f, Color(255, 24, 27, 38));
@@ -4802,17 +4877,17 @@ static void SaveAndRestore() {
         if (UnityAlive(kv.first) && !IsBadReadPtr(kv.first, 0x44)) Wr<float>(kv.first, OFF_STATS_MOVESPEED, kv.second);
     }
     RestoreRecoilState(GunStateInst());
-    if (g_activeGun && UnityAlive(g_activeGun) && !IsBadReadPtr(g_activeGun, 0x170)) {
+    if (g_activeGun && UnityAlive(g_activeGun) && !IsBadReadPtr(g_activeGun, 0x180)) {
         Wr<unsigned char>(g_activeGun, OFF_GUN_INFMAG, 0);
     }
     g_activeGun = nullptr;
     if (S.haveBmt && G.cBmt) {
-        SetStB(G.cBmt, "brfv", S.bmtV);
-        SetStB(G.cBmt, "brfw", S.bmtW);
-        SetStB(G.cBmt, "brfx", S.bmtX);
+        SetStB(G.cBmt, "bxiv", S.bmtV);
+        SetStB(G.cBmt, "bxiw", S.bmtW);
+        SetStB(G.cBmt, "bxix", S.bmtX);
     }
     if (S.haveBnbElem && G.cPool) {
-        FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "brtc");
+        FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxwc");
         if (fb) {
             Il2CppObject* arr = nullptr;
             g_api.field_static_get_value(fb, &arr);
@@ -5137,7 +5212,8 @@ static DWORD WINAPI Worker(LPVOID) {
             static bool wasRendering = false;
             bool any = g_menuOpen || C.espIsland || (C.aim && (C.aimDrawFov || C.aimDrawLine)) || (C.bt && (C.btDrawFov || C.btDrawLine));
             if (!any && (C.esp || C.espRays)) { TargGuard g; for (auto& t : g_targets) { if (t.onOk) { any = true; break; } } }
-            bool due = forceRender ? (now - lastRender >= 6) : (now - lastRender >= 16);
+            ULONGLONG minFrameMs = forceRender ? 6 : ((g_menuOpen || C.aim || C.bt) ? 16 : 22);
+            bool due = (now - lastRender >= minFrameMs);
             if (any && !C.pauseOverlay && due) {
                 lastRender = now;
                 if (C.esp || C.aim || C.bt || C.espRays) {
