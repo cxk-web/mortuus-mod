@@ -225,6 +225,11 @@ struct Game {
     const MethodInfo* mGiveGun = nullptr;
     const MethodInfo* mGateOpen = nullptr;    // DungeonGate.Open() -> void
     const MethodInfo* mFhDya = nullptr;       // fh.dya() -> fh [static]
+    const MethodInfo* mFhRefill = nullptr;    // xl.jkr() -> void (refill current gun + HUD)
+    const MethodInfo* mFhMaxRes = nullptr;    // xl.jko(cjy) -> int (max reserve)
+    const MethodInfo* mGunMaxMag = nullptr;   // cjy.batz() -> int (max mag)
+    const MethodInfo* mGunSetAmmo = nullptr;  // cjy.bawn(int, int) -> void
+    const MethodInfo* mBrzReapply = nullptr;  // brz.sta() -> void
     const MethodInfo* mGunGiveDzg = nullptr;  // fh.dzg(string name, bool) -> bool
     const MethodInfo* mGunGiveDza = nullptr;  // fh.dza(string name) -> bool
     const MethodInfo* mGunGiveDzv = nullptr;  // fh.dzv(int idx, bool) -> void
@@ -289,10 +294,21 @@ enum : size_t {
 // ------------------------------------------------------------------ feature state
 struct Config {
     // ESP
-    bool esp = false, espBox = true, espName = true, espDist = true, espHpText = true, espHp = true, espHead = true;
+    bool esp = false, espBox = true, espBox3D = false, espName = true, espDist = true, espHpText = true, espHp = true, espHead = true;
     bool espVisColor = true;     // 掩体变色（可见绿 / 掩体后红）
     bool espRays = false;        // 灵动岛底部 -> 僵尸 的射线
     bool espIsland = false;      // 顶部小灵动岛（显示剩余僵尸数）
+    // ESP customizable RGB colors (0xRRGGBB, all ESP elements except Dynamic Island)
+    int colEspBox2D  = 0xFF4E68;
+    int colEspBox3D  = 0x38BDF8;
+    int colEspName   = 0xFFFFFF;
+    int colEspDist   = 0x76EBFF;
+    int colEspHpText = 0x82FFA5;
+    int colEspHpBar  = 0x60FF92;
+    int colEspHead   = 0xFF4E68;
+    int colEspRays   = 0x8CEBFF;
+    int colEspVis    = 0x48FF8A;
+    int colEspHid    = 0xFF4E5C;
     bool pauseOverlay = false;   // 诊断用：完全停止叠层渲染，判断卡顿来源
     // Aimbot (Tab 1 - completely independent from Bullet Track)
     bool aim = false, aimVisOnly = true, aimTrigger = false, aimDrawFov = true, aimDrawLine = true;
@@ -319,9 +335,11 @@ struct Config {
     float fireRate = 1.f;
     bool elemOverride = false;
     float elemChancePct = 100.f; // 0..100 -> bjw.pki return value 0.0..1.0
+    int refillKey = 0;           // custom hotkey for instant refill ammo (0 = unbound, works with UI closed)
     // Enemy
     float zombieHpMul = 1.f;      // per-zombie bvz+0x7C / +0x78
     float zombieSpeedMul = 1.f;   // DungeonWaves speeds + EnemyStats.MoveSpeed + blz ZombieState.Speed
+    float enemyDmgMul = 1.f;      // 0.00..2.00 incoming damage scale via cdv.yni hook
     bool oneHitKill = false, killAll = false;
     bool autoClear = false;
     bool freezeZombies = false;     // freeze blz swarm + non-blb elites (reversible)
@@ -340,7 +358,6 @@ struct Config {
     // Player
     bool god = false;
     float dmgMul = 1.f, pointsMul = 1.f, selfPointsMul = 1.f;
-    bool freeBuy = false;
     bool wantPerks = false, wantRefill = false, wantRevive = false, wantPower = false, wantDoors = false;
     bool autoPickCards = false;  // take every draft offer as soon as it appears
     bool wantAllCards = false;   // one-shot: apply every card in the pool
@@ -402,6 +419,7 @@ struct CfgField { const char* key; CfgType tp; void* ptr; float lo; float hi; };
 static const CfgField kCfgFields[] = {
     { "esp",              CF_BOOL,  &C.esp,              0.f, 1.f },
     { "espBox",           CF_BOOL,  &C.espBox,           0.f, 1.f },
+    { "espBox3D",         CF_BOOL,  &C.espBox3D,         0.f, 1.f },
     { "espName",          CF_BOOL,  &C.espName,          0.f, 1.f },
     { "espDist",          CF_BOOL,  &C.espDist,          0.f, 1.f },
     { "espHpText",        CF_BOOL,  &C.espHpText,        0.f, 1.f },
@@ -410,6 +428,16 @@ static const CfgField kCfgFields[] = {
     { "espVisColor",      CF_BOOL,  &C.espVisColor,      0.f, 1.f },
     { "espRays",          CF_BOOL,  &C.espRays,          0.f, 1.f },
     { "espIsland",        CF_BOOL,  &C.espIsland,        0.f, 1.f },
+    { "colEspBox2D",      CF_INT,   &C.colEspBox2D,      0.f, 16777215.f },
+    { "colEspBox3D",      CF_INT,   &C.colEspBox3D,      0.f, 16777215.f },
+    { "colEspName",       CF_INT,   &C.colEspName,       0.f, 16777215.f },
+    { "colEspDist",       CF_INT,   &C.colEspDist,       0.f, 16777215.f },
+    { "colEspHpText",     CF_INT,   &C.colEspHpText,     0.f, 16777215.f },
+    { "colEspHpBar",      CF_INT,   &C.colEspHpBar,      0.f, 16777215.f },
+    { "colEspHead",       CF_INT,   &C.colEspHead,       0.f, 16777215.f },
+    { "colEspRays",       CF_INT,   &C.colEspRays,       0.f, 16777215.f },
+    { "colEspVis",        CF_INT,   &C.colEspVis,        0.f, 16777215.f },
+    { "colEspHid",        CF_INT,   &C.colEspHid,        0.f, 16777215.f },
     { "aim",              CF_BOOL,  &C.aim,              0.f, 1.f },
     { "aimVisOnly",       CF_BOOL,  &C.aimVisOnly,       0.f, 1.f },
     { "aimTrigger",       CF_BOOL,  &C.aimTrigger,       0.f, 1.f },
@@ -436,17 +464,19 @@ static const CfgField kCfgFields[] = {
     { "noRecoil",         CF_BOOL,  &C.noRecoil,         0.f, 1.f },
     { "noSpread",         CF_BOOL,  &C.noSpread,         0.f, 1.f },
     { "scoreBoost",       CF_BOOL,  &C.scoreBoost,       0.f, 1.f },
-    { "scoreHit",         CF_FLOAT, &C.scoreHit,         0.f, 5000.f },
-    { "scoreKill",        CF_FLOAT, &C.scoreKill,        0.f, 50000.f },
-    { "scoreHead",        CF_FLOAT, &C.scoreHead,        0.f, 50000.f },
-    { "weaponDamage",     CF_FLOAT, &C.weaponDamage,     0.1f, 20.f },
+    { "scoreHit",         CF_FLOAT, &C.scoreHit,         0.f, 100000.f },
+    { "scoreKill",        CF_FLOAT, &C.scoreKill,        0.f, 1000000.f },
+    { "scoreHead",        CF_FLOAT, &C.scoreHead,        0.f, 1000000.f },
+    { "weaponDamage",     CF_FLOAT, &C.weaponDamage,     0.1f, 50.f },
     { "weaponFireRate",   CF_FLOAT, &C.weaponFireRate,   0.1f, 10.f },
     { "weaponReload",     CF_FLOAT, &C.weaponReload,     0.1f, 10.f },
     { "fireRate",         CF_FLOAT, &C.fireRate,         0.1f, 10.f },
     { "elemOverride",     CF_BOOL,  &C.elemOverride,     0.f, 1.f },
     { "elemChancePct",    CF_FLOAT, &C.elemChancePct,    0.f, 100.f },
+    { "refillKey",        CF_INT,   &C.refillKey,        0.f, 254.f },
     { "zombieHpMul",      CF_FLOAT, &C.zombieHpMul,      0.1f, 9999999.f },
     { "zombieSpeedMul",   CF_FLOAT, &C.zombieSpeedMul,   0.1f, 5.f },
+    { "enemyDmgMul",      CF_FLOAT, &C.enemyDmgMul,      0.f, 2.f },
     { "oneHitKill",       CF_BOOL,  &C.oneHitKill,       0.f, 1.f },
     { "autoClear",        CF_BOOL,  &C.autoClear,        0.f, 1.f },
     { "freezeZombies",    CF_BOOL,  &C.freezeZombies,    0.f, 1.f },
@@ -468,7 +498,6 @@ static const CfgField kCfgFields[] = {
     { "dmgMul",           CF_FLOAT, &C.dmgMul,           0.1f, 50.f },
     { "pointsMul",        CF_FLOAT, &C.pointsMul,        0.1f, 100.f },
     { "selfPointsMul",    CF_FLOAT, &C.selfPointsMul,    0.1f, 100.f },
-    { "freeBuy",          CF_BOOL,  &C.freeBuy,          0.f, 1.f },
     { "loopMode",         CF_BOOL,  &C.loopMode,         0.f, 1.f },
     { "fly",              CF_BOOL,  &C.fly,              0.f, 1.f },
     { "noclip",           CF_BOOL,  &C.noclip,           0.f, 1.f },
@@ -632,6 +661,11 @@ static bool g_keyPrev[256] = {};
 static bool g_jumpRoundFire = false;
 static bool g_bindAimKey = false;
 static bool g_bindBtKey = false;
+static bool g_bindRefillKey = false;
+static int g_colorPickIdx = -1;
+static float g_colorHue = 0.f, g_colorSat = 1.f, g_colorVal = 1.f;
+static int g_colorDragMode = 0; // 0=none, 1=SV square, 2=Hue bar
+static void* FhInst();
 static std::wstring g_tooltipText;
 static float g_tooltipX = 0.f, g_tooltipY = 0.f;
 static int g_hotkeyPrev[256] = { 0 };
@@ -825,10 +859,13 @@ static bool ResolveAll(bool firstTime) {
     G.cFh = FindClass("", "xl");
     if (G.cFh) {
         G.mFhDya = FindMethod(G.cFh, "jix", 0);
+        G.mFhRefill = FindMethod(G.cFh, "jkr", 0);
+        G.mFhMaxRes = FindMethod(G.cFh, "jko", 1);
         G.mGunGiveDzg = FindMethod(G.cFh, "jke", 2);
         G.mGunGiveDza = FindMethod(G.cFh, "jjx", 1);
         G.mGunGiveDzv = FindMethod(G.cFh, "Equip", 2);
     }
+    if (G.cBjw) G.mBrzReapply = FindMethod(G.cBjw, "sta", 0);
     G.cPhysics = FindClass("UnityEngine", "Physics");
     G.cCollider = FindClass("UnityEngine", "Collider");
     G.cRenderer = FindClass("UnityEngine", "Renderer");
@@ -853,6 +890,8 @@ static bool ResolveAll(bool firstTime) {
     if (G.cGunState) {
         G.mGunXvm = FindMethod(G.cGunState, "baxf", 0);
         G.mGunXvn = FindMethod(G.cGunState, "baxg", 3);
+        G.mGunMaxMag = FindMethod(G.cGunState, "batz", 0);
+        G.mGunSetAmmo = FindMethod(G.cGunState, "bawn", 2);
         FieldInfo* fm = FindField(G.cGunState, "ShotThroughLayers");
         if (fm) { int msk = 0; g_api.field_static_get_value(fm, &msk); G.shotThroughMask = msk; }
     }
@@ -1122,34 +1161,91 @@ static void RestoreAllPatches() {
     for (int i = 0; i < PATCH_COUNT; ++i) RestorePatch((PatchId)i);
 }
 
+typedef void(__cdecl* FnCdvYni)(void*, void*, const MethodInfo*);
+static FnCdvYni g_origCdvYni = nullptr;
+static bool g_yniHooked = false;
+
+static void __cdecl HookCdvYni(void* self, void* info, const MethodInfo* mi) {
+    if (C.god) return;
+    float mul = C.enemyDmgMul;
+    if (mul < 0.f) mul = 0.f;
+    if (mul > 2.f) mul = 2.f;
+    if (mul <= 0.0005f) return;
+    if (!g_origCdvYni) return;
+    if (fabsf(mul - 1.f) > 0.0005f && info && !IsBadReadPtr(info, 72)) {
+        unsigned char tmp[72];
+        memcpy(tmp, info, 72);
+        float amt = 0.f;
+        memcpy(&amt, tmp, 4);
+        amt *= mul;
+        memcpy(tmp, &amt, 4);
+        g_origCdvYni(self, tmp, mi);
+        return;
+    }
+    g_origCdvYni(self, info, mi);
+}
+
 static void ApplyGod() {
     if (!G.cBvv) return;
     RefreshPlayerBvv();
-    if (!G.bvv) return;
-    Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, C.god ? 1 : 0);
-    if (C.god) {
-        if (!g_godPatched) {
-            const MethodInfo* mk = FindMethod(G.cBvv, "ynn", 1);
+    if (G.bvv) Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, C.god ? 1 : 0);
+    bool needHook = C.god || (fabsf(C.enemyDmgMul - 1.f) > 0.001f);
+    if (needHook) {
+        if (!g_yniHooked && !g_godPatched) {
             const MethodInfo* mj = FindMethod(G.cBvv, "yni", 1);
-            void* fk = mk ? *(void**)mk : nullptr;
-            void* fj = mj ? *(void**)mj : nullptr;
-            int okK = PatchRet(PATCH_GOD_VKP, fk) ? 1 : 0;
-            int okJ = PatchRet(PATCH_GOD_VKJ, fj) ? 1 : 0;
-            L("god patch: ynn=%p(%d) yni=%p(%d)", fk, okK, fj, okJ);
-            g_godPatched = (okK || okJ);
+            unsigned char* fj = mj ? *(unsigned char**)mj : nullptr;
+            unsigned char* cave = EnsureCave();
+            // Verify exact 13-byte RIP-free prologue of cdv.yni:
+            // 48 89 5C 24 08 | 57 | 48 81 EC 80 00 00 00
+            if (fj && cave && !IsBadReadPtr(fj, 16) &&
+                fj[0] == 0x48 && fj[1] == 0x89 && fj[5] == 0x57 &&
+                fj[6] == 0x48 && fj[7] == 0x81 && fj[8] == 0xEC) {
+                unsigned char* tramp = cave + 0x140;
+                memcpy(tramp, fj, 13);
+                uint64_t retAddr = (uint64_t)(fj + 13);
+                tramp[13] = 0x48; tramp[14] = 0xB8;
+                memcpy(tramp + 15, &retAddr, 8);
+                tramp[23] = 0xFF; tramp[24] = 0xE0;
+                FlushInstructionCache(GetCurrentProcess(), tramp, 25);
+                g_origCdvYni = (FnCdvYni)tramp;
+
+                unsigned char* stub = cave + 0x120;
+                uint64_t hk = (uint64_t)&HookCdvYni;
+                stub[0] = 0x48; stub[1] = 0xB8;
+                memcpy(stub + 2, &hk, 8);
+                stub[10] = 0xFF; stub[11] = 0xE0;
+                FlushInstructionCache(GetCurrentProcess(), stub, 12);
+
+                int32_t rel = (int32_t)((uintptr_t)stub - (uintptr_t)(fj + 5));
+                unsigned char pb[5] = { 0xE9, 0, 0, 0, 0 };
+                memcpy(pb + 1, &rel, 4);
+                bool ok = ApplyPatchBytes(PATCH_GOD_VKJ, fj, pb, 5);
+                g_yniHooked = ok;
+                L("cdv.yni hook: fn=%p tramp=%p ok=%d (god=%d enemyDmg=%.2f)", (void*)fj, (void*)tramp, ok ? 1 : 0, C.god ? 1 : 0, C.enemyDmgMul);
+            } else if (C.god) {
+                const MethodInfo* mk = FindMethod(G.cBvv, "ynn", 1);
+                void* fk = mk ? *(void**)mk : nullptr;
+                int okK = PatchRet(PATCH_GOD_VKP, fk) ? 1 : 0;
+                int okJ = PatchRet(PATCH_GOD_VKJ, fj) ? 1 : 0;
+                L("god fallback patch: ynn=%p(%d) yni=%p(%d)", fk, okK, (void*)fj, okJ);
+                g_godPatched = (okK || okJ);
+            }
         }
-        // hard health lock: keep the backing float at max
-        float mx = Rd<float>(G.bvv, OFF_BVV_MAXHP);
-        float hp = Rd<float>(G.bvv, OFF_BVV_HP);
-        if (mx > 0.01f && hp < mx - 0.01f) Wr<float>(G.bvv, OFF_BVV_HP, mx);
-    } else if (g_godPatched) {
+        if (C.god && G.bvv) {
+            float mx = Rd<float>(G.bvv, OFF_BVV_MAXHP);
+            float hp = Rd<float>(G.bvv, OFF_BVV_HP);
+            if (mx > 0.01f && hp < mx - 0.01f) Wr<float>(G.bvv, OFF_BVV_HP, mx);
+        }
+    } else if (g_yniHooked || g_godPatched) {
         RestorePatch(PATCH_GOD_VKP);
         RestorePatch(PATCH_GOD_VKJ);
+        g_yniHooked = false;
         g_godPatched = false;
-        L("god patch reverted");
+        g_origCdvYni = nullptr;
+        L("cdv.yni hook reverted");
     }
     static int once = 0;
-    if (once++ < 4) {
+    if (once++ < 4 && G.bvv) {
         L("player bvv=%p Invulnerable=%d MaxHealth=%.1f HP=%.1f", (void*)G.bvv,
           (int)Rd<unsigned char>(G.bvv, OFF_BVV_INVULN), Rd<float>(G.bvv, OFF_BVV_MAXHP), Rd<float>(G.bvv, OFF_BVV_HP));
     }
@@ -1349,6 +1445,8 @@ struct Target {
     V3 sh{}; V3 sf{}; bool onOk = false;   // screen-space cache
     bool hasExactBox = false;
     float bx1 = 0.f, by1 = 0.f, bx2 = 0.f, by2 = 0.f;
+    bool hasBox3D = false;
+    V3 boxCenter{}, boxExtents{};
     V3 headPos{}, chestPos{}, legPos{};
     bool visible = true;                  // Physics.Linecast cover check result
     int kind = EK_ZOMBIE;
@@ -1559,6 +1657,7 @@ static bool ComputeTargetGeometry(Target& t) {
 
     t.world = eye;
     t.hasExactBox = false;
+    t.hasBox3D = false;
     t.onOk = false;
 
     if (t.kind == EK_ZOMBIE) {
@@ -1566,10 +1665,13 @@ static bool ComputeTargetGeometry(Target& t) {
         t.chestPos = V3{ eye.x, eye.y - 0.45f, eye.z };
         t.legPos   = V3{ eye.x, eye.y - 1.10f, eye.z };
         V3 hd = eye; hd.y += 0.28f;
+        V3 ft = eye; ft.y -= 1.88f;
+        t.boxCenter  = V3{ eye.x, (hd.y + ft.y) * 0.5f, eye.z };
+        t.boxExtents = V3{ 0.38f, (hd.y - ft.y) * 0.5f, 0.38f };
+        t.hasBox3D   = true;
         V3 shh{}, sff{};
         bool headOk = WorldToScreen(hd, &shh);
         if (headOk && shh.x > -120.f && shh.x < (float)G.pixW + 120.f && shh.y > -250.f && shh.y < (float)G.pixH + 250.f) {
-            V3 ft = eye; ft.y -= 1.88f;
             t.onOk = true;
             t.sh = shh;
             t.sf = WorldToScreen(ft, &sff) ? sff : shh;
@@ -1594,6 +1696,9 @@ static bool ComputeTargetGeometry(Target& t) {
             float h = std::max(0.25f, topY - botY);
             float headFrac = (t.kind == EK_DRONE) ? 0.58f : (t.kind == EK_SKITTER ? 0.72f : (t.kind == EK_BOSS ? 0.86f : 0.84f));
             t.world    = eb.center;
+            t.boxCenter = eb.center;
+            t.boxExtents = eb.extents;
+            t.hasBox3D = true;
             t.headPos  = eb.hasHead ? eb.headPos : V3{ eb.center.x, botY + h * headFrac, eb.center.z };
             t.chestPos = V3{ eb.center.x, botY + h * (t.kind == EK_DRONE ? 0.50f : 0.58f), eb.center.z };
             t.legPos   = V3{ eb.center.x, botY + h * (t.kind == EK_DRONE ? 0.28f : 0.25f), eb.center.z };
@@ -1634,9 +1739,14 @@ static bool ComputeTargetGeometry(Target& t) {
             t.chestPos = V3{ eye.x, eye.y - chestSub, eye.z };
             t.legPos   = V3{ eye.x, eye.y - legSub, eye.z };
             V3 hd = eye; hd.y += topAdd;
+            V3 ft = eye; ft.y -= botSub;
+            float halfH = std::max(0.25f, (hd.y - ft.y) * 0.5f);
+            float halfW = std::max(0.25f, halfH * widMul);
+            t.boxCenter  = V3{ eye.x, (hd.y + ft.y) * 0.5f, eye.z };
+            t.boxExtents = V3{ halfW, halfH, halfW };
+            t.hasBox3D   = true;
             V3 shh{}, sff{};
             if (WorldToScreen(hd, &shh) && shh.x > -120.f && shh.x < (float)G.pixW + 120.f && shh.y > -250.f && shh.y < (float)G.pixH + 250.f) {
-                V3 ft = eye; ft.y -= botSub;
                 t.onOk = true;
                 t.sh = shh;
                 t.sf = WorldToScreen(ft, &sff) ? sff : shh;
@@ -1738,7 +1848,8 @@ static bool g_waveSaved = false;
 static bool g_freezeWasOn = false;
 
 // ---- Main-thread action queue (executed inside hooked Update, zero FindAll/type calls!) ----
-enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_PICK_DRAFT, MT_GIVE_EXTRA_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN, MT_REVIVE, MT_POWER_ON };
+enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_PICK_DRAFT, MT_GIVE_EXTRA_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN, MT_REVIVE, MT_POWER_ON, MT_REFILL_AMMO };
+static void* volatile g_liveFh = nullptr;
 static volatile LONG g_loopCycles = 0;
 static void* g_loopWavesPtr = nullptr;
 static int g_loopLastAppliedRound = -1;
@@ -2429,6 +2540,42 @@ static void RunMtQueueOneTick() {
                 if (!e && r) after = (int)(*(unsigned char*)((char*)r + 0x10));
             }
             L("power [MT]: bnm.raf %d->%d netRpc=%d exc=(%p,%p)", before, after, netSent ? 1 : 0, (void*)excNet, (void*)excPow);
+        } else if (job.kind == MT_REFILL_AMMO) {
+            void* fh = g_liveFh;
+            void* w = nullptr;
+            if (fh && UnityAlive(fh) && !IsBadReadPtr(fh, 0x30)) w = Rd<void*>(fh, 0x20);
+            if (!w || !UnityAlive(w)) w = g_activeGun;
+            int mag0 = (w && UnityAlive(w) && !IsBadReadPtr(w, 0x180)) ? Rd<int>(w, 0x16C) : -1;
+            int res0 = (w && UnityAlive(w) && !IsBadReadPtr(w, 0x180)) ? Rd<int>(w, 0x170) : -1;
+            Il2CppObject* exc = nullptr;
+            bool done = false;
+            if (fh && UnityAlive(fh) && G.mFhRefill) {
+                InvokeObj(G.mFhRefill, fh, nullptr, &exc);
+                done = (exc == nullptr);
+            }
+            if (!done && w && UnityAlive(w) && !IsBadReadPtr(w, 0x180)) {
+                int mCap = (int)g_activeMagCap, rCap = (int)g_activeResCap;
+                if (G.mGunMaxMag) {
+                    Il2CppObject* e1 = nullptr;
+                    Il2CppObject* r1 = InvokeObj(G.mGunMaxMag, w, nullptr, &e1);
+                    if (!e1 && r1) mCap = std::max(mCap, *(int*)((char*)r1 + 0x10));
+                }
+                if (G.mFhMaxRes) {
+                    void* av[1] = { w }; Il2CppObject* e2 = nullptr;
+                    Il2CppObject* r2 = InvokeObj(G.mFhMaxRes, nullptr, av, &e2);
+                    if (!e2 && r2) rCap = std::max(rCap, *(int*)((char*)r2 + 0x10));
+                }
+                if (mCap > 0 && G.mGunSetAmmo) {
+                    void* av[2] = { &mCap, &rCap };
+                    InvokeObj(G.mGunSetAmmo, w, av, &exc);
+                } else {
+                    if (mCap > 0) Wr<int>(w, 0x16C, mCap);
+                    if (rCap > 0) Wr<int>(w, 0x170, rCap);
+                }
+            }
+            int mag1 = (w && UnityAlive(w) && !IsBadReadPtr(w, 0x180)) ? Rd<int>(w, 0x16C) : -1;
+            int res1 = (w && UnityAlive(w) && !IsBadReadPtr(w, 0x180)) ? Rd<int>(w, 0x170) : -1;
+            L("refill [MT]: fh=%p w=%p mag=%d->%d res=%d->%d exc=%p", fh, w, mag0, mag1, res0, res1, (void*)exc);
         }
         break;
     }
@@ -2618,16 +2765,86 @@ static void TickLoopModeOnMainThread() {
 }
 
 static void TickAmmoOnMainThread() {
-    void* w = g_activeGun;
-    if (!g_running || !w || !UnityAlive(w) || IsBadReadPtr(w, 0x180)) return;
-    if (C.infMag) {
-        Wr<unsigned char>(w, 0xB0, 1);
-        int cap = (int)g_activeMagCap;
-        if (cap > 0 && Rd<int>(w, 0x16C) < cap) Wr<int>(w, 0x16C, cap);
+    if (!g_running) return;
+    static void* s_lastInfW = nullptr;
+    static bool s_prevInfMag = false;
+    void* fh = g_liveFh;
+    void* w = nullptr;
+    if (fh && UnityAlive(fh) && !IsBadReadPtr(fh, 0x30)) w = Rd<void*>(fh, 0x20);
+    if (!w || !UnityAlive(w)) w = g_activeGun;
+    if (!w || !UnityAlive(w) || IsBadReadPtr(w, 0x180)) return;
+    g_activeGun = w;
+
+    // If user turned infMag OFF or switched gun, ensure infiniteMagazine (+0xB0) is cleanly cleared
+    if (s_lastInfW && s_lastInfW != w && UnityAlive(s_lastInfW) && !IsBadReadPtr(s_lastInfW, 0xB8)) {
+        Wr<unsigned char>(s_lastInfW, 0xB0, 0);
+        s_lastInfW = nullptr;
     }
-    if (C.infReserve) {
-        int rcap = (int)g_activeResCap;
-        if (rcap > 0 && Rd<int>(w, 0x170) < rcap) Wr<int>(w, 0x170, rcap);
+    if (!C.infMag && s_prevInfMag) {
+        Wr<unsigned char>(w, 0xB0, 0);
+        s_lastInfW = nullptr;
+    }
+    s_prevInfMag = C.infMag;
+    if (!C.infMag && !C.infReserve) return;
+
+    // Authoritative caps from game methods (cached per gun+multipliers on MT, never wipes enchantments!)
+    static void* s_capW = nullptr;
+    static float s_capMM = -1.f, s_capRM = -1.f;
+    static int s_capMag = 0, s_capRes = 0;
+    float curMM = Rd<float>(w, 0x88);
+    float curRM = Rd<float>(w, 0x8C);
+    if (w != s_capW || fabsf(curMM - s_capMM) > 0.001f || fabsf(curRM - s_capRM) > 0.001f || s_capMag <= 0) {
+        s_capW = w; s_capMM = curMM; s_capRM = curRM;
+        int mCap = (int)g_activeMagCap, rCap = (int)g_activeResCap;
+        if (G.mGunMaxMag) {
+            Il2CppObject* e = nullptr;
+            Il2CppObject* r = InvokeObj(G.mGunMaxMag, w, nullptr, &e);
+            if (!e && r) mCap = *(int*)((char*)r + 0x10);
+        }
+        if (G.mFhMaxRes) {
+            void* av[1] = { w }; Il2CppObject* e = nullptr;
+            Il2CppObject* r = InvokeObj(G.mFhMaxRes, nullptr, av, &e);
+            if (!e && r) rCap = *(int*)((char*)r + 0x10);
+        }
+        s_capMag = std::max(0, mCap);
+        s_capRes = std::max(0, rCap);
+        InterlockedExchange(&g_activeMagCap, s_capMag);
+        InterlockedExchange(&g_activeResCap, s_capRes);
+    }
+
+    int curMag = Rd<int>(w, 0x16C);
+    int curRes = Rd<int>(w, 0x170);
+    // Keep +0xB0 = 0 for multi-round guns so cjy.baxf runs its normal fire/enchantment/shot-event path cleanly!
+    // Only use +0xB0 = 1 for 1-round weapons so they don't immediately enter auto-reload after firing.
+    if (C.infMag) {
+        if (s_capMag == 1) {
+            Wr<unsigned char>(w, 0xB0, 1);
+            s_lastInfW = w;
+        } else if (Rd<unsigned char>(w, 0xB0) != 0) {
+            Wr<unsigned char>(w, 0xB0, 0);
+        }
+        if (s_capMag > 0 && curMag < s_capMag) {
+            int newRes = (C.infReserve && s_capRes > 0 && curRes < s_capRes) ? s_capRes : curRes;
+            if (G.mGunSetAmmo) {
+                void* av[2] = { &s_capMag, &newRes };
+                Il2CppObject* e = nullptr;
+                InvokeObj(G.mGunSetAmmo, w, av, &e);
+            } else {
+                Wr<int>(w, 0x16C, s_capMag);
+                if (newRes != curRes) Wr<int>(w, 0x170, newRes);
+            }
+            curMag = s_capMag;
+            curRes = newRes;
+        }
+    }
+    if (C.infReserve && s_capRes > 0 && curRes < s_capRes) {
+        if (G.mGunSetAmmo) {
+            void* av[2] = { &curMag, &s_capRes };
+            Il2CppObject* e = nullptr;
+            InvokeObj(G.mGunSetAmmo, w, av, &e);
+        } else {
+            Wr<int>(w, 0x170, s_capRes);
+        }
     }
 }
 
@@ -2824,7 +3041,6 @@ static void ApplyDevCheats() {
     if (!S.haveDev) return;
     SetStB(G.cDev, "GodMode", C.god ? 1 : S.devGod);
     SetStB(G.cDev, "OneHitKill", C.oneHitKill ? 1 : S.devOneHit);
-    SetStB(G.cDev, "FreePurchases", C.freeBuy ? 1 : S.devFree);
     float baseDmg = (S.devDmg > 0.05f ? S.devDmg : 1.0f);
     float basePts = (S.devPts > 0.05f ? S.devPts : 1.0f);
     SetStF(G.cDev, "DamageMultiplier", (fabsf(C.dmgMul - 1.f) > 0.005f) ? C.dmgMul : baseDmg);
@@ -3099,12 +3315,7 @@ static void ApplyBuffDrop() {
     }
 }
 static void ApplyGunDebug() {
-    if (!S.haveGun) return;
-    SetStB(G.cGun, "InfiniteMagazine", C.infMag ? 1 : S.gunMag);
-    SetStB(G.cGun, "InfiniteReserve", C.infReserve ? 1 : S.gunRes);
-    SetStB(G.cGun, "NoRecoil", C.noRecoil ? 1 : S.gunRecoil);
-    SetStB(G.cGun, "NoSpread", C.noSpread ? 1 : S.gunSpread);
-    SetStF(G.cGun, "FireRateMultiplier", C.fireRate);
+    // Brutalist.Guns.GunDebug is unused by real weapon code; never write to it so enchantments stay clean.
 }
 #define OFF_SCORE_INF   0x20
 #define OFF_SCORE_HIT   0x30
@@ -3332,74 +3543,25 @@ static void* GunStateInst() {
 }
 
 static void ApplyAmmo() {
-    static bool prevInfMag = false;
-    void* w = GunStateInst();
+    // Worker thread only refreshes authoritative active weapon pointer & caps;
+    // all actual ammo writes run strictly on the main thread in TickAmmoOnMainThread().
+    void* fh = FhInst();
+    if (fh && UnityAlive(fh)) g_liveFh = fh;
+    void* w = (fh && UnityAlive(fh) && !IsBadReadPtr(fh, 0x30)) ? Rd<void*>(fh, 0x20) : nullptr;
+    if (!w || !UnityAlive(w)) w = GunStateInst();
     if (!w || !UnityAlive(w) || IsBadReadPtr(w, 0x180)) {
         g_activeGun = nullptr;
         InterlockedExchange(&g_activeMagCap, 0);
         InterlockedExchange(&g_activeResCap, 0);
         return;
     }
-    if (!C.infMag && prevInfMag) {
-        unsigned char zero = 0;
-        memcpy((char*)w + OFF_GUN_INFMAG, &zero, 1);
-        L("ammo: infMag OFF -> restored ccb+0xB0=0 on %p", w);
-    }
-    prevInfMag = C.infMag;
-    if (!C.infMag && !C.infReserve) {
-        g_activeGun = w;
-        InterlockedExchange(&g_activeMagCap, 0);
-        InterlockedExchange(&g_activeResCap, 0);
-        return;
-    }
-    static std::map<void*, int> s_magMax, s_resMax;
-    int mag = 0, res = 0;
-    memcpy(&mag, (char*)w + OFF_GUN_MAG, 4);
-    memcpy(&res, (char*)w + OFF_GUN_RESERVE, 4);
-    if (mag > 0 && mag < 1000) { int& m = s_magMax[w]; if (mag > m) m = mag; }
-    if (res >= 0 && res < 100000) { int& r = s_resMax[w]; if (res > r) r = res; }
-    int magMax = s_magMax[w], resMax = s_resMax[w];
-    // authoritative caps live in ProceduralGuns.WeaponFeelProfile (ccb+0x20):
-    // +0x30 magazineSize, +0x34 startingReserve, scaled by ccb+0x88 / +0x8C
-    float magMul = 1.f, resMul = 1.f;
-    memcpy(&magMul, (char*)w + 0x88, 4);
-    memcpy(&resMul, (char*)w + 0x8C, 4);
-    if (!(magMul > 0.f && magMul < 100.f)) magMul = 1.f;
-    if (!(resMul > 0.f && resMul < 100.f)) resMul = 1.f;
-    void* prof = nullptr;
-    memcpy(&prof, (char*)w + 0x20, 8);
-    if (prof && UnityAlive(prof) && !IsBadReadPtr(prof, 0x38)) {
-        int cap = 0, rcap = 0;
-        memcpy(&cap, (char*)prof + 0x30, 4);
-        memcpy(&rcap, (char*)prof + 0x34, 4);
-        int scaledCap = (cap > 0 && cap < 1000) ? std::max(cap, (int)roundf((float)cap * std::max(1.f, std::min(50.f, magMul)))) : 0;
-        int scaledRcap = (rcap > 0 && rcap < 100000) ? std::max(rcap, (int)roundf((float)rcap * std::max(1.f, std::min(50.f, resMul)))) : 0;
-        magMax = std::max(magMax, scaledCap);
-        resMax = std::max(resMax, scaledRcap);
-    }
     g_activeGun = w;
-    InterlockedExchange(&g_activeMagCap, magMax);
-    InterlockedExchange(&g_activeResCap, resMax);
-    if (C.infMag) {
-        unsigned char one = 1;
-        memcpy((char*)w + OFF_GUN_INFMAG, &one, 1);
-        if (magMax > 0 && mag < magMax) {
-            memcpy((char*)w + OFF_GUN_MAG, &magMax, 4);
-            static int n = 0;
-            if (n++ < 5) L("ammo: magazine %d -> %d (cap)", mag, magMax);
-        }
-    }
-    if (C.infReserve && resMax > 0 && res < resMax) {
-        memcpy((char*)w + OFF_GUN_RESERVE, &resMax, 4);
-        static int n2 = 0;
-        if (n2++ < 5) L("ammo: reserve %d -> %d (cap)", res, resMax);
-    }
     static DWORD lastLog = 0;
-    if (GetTickCount() - lastLog > 5000) {
+    if ((C.infMag || C.infReserve) && GetTickCount() - lastLog > 5000) {
         lastLog = GetTickCount();
-        L("ammo: state w=%p mag=%d/%d reserve=%d/%d", w,
-          *(int*)((char*)w + OFF_GUN_MAG), magMax,
-          *(int*)((char*)w + OFF_GUN_RESERVE), resMax);
+        L("ammo: state fh=%p w=%p mag=%d/%ld reserve=%d/%ld", fh, w,
+          Rd<int>(w, OFF_GUN_MAG), (long)g_activeMagCap,
+          Rd<int>(w, OFF_GUN_RESERVE), (long)g_activeResCap);
     }
 }
 
@@ -4047,7 +4209,13 @@ static void FireActions() {
             }
         }
     }
-    if (C.wantRefill && G.mRefillAmmo) { InvokeVoid(G.mRefillAmmo, nullptr, nullptr); L("action: RefillAmmo()"); C.wantRefill = false; }
+    if (C.wantRefill) {
+        C.wantRefill = false;
+        void* fh = FhInst();
+        if (fh && UnityAlive(fh)) g_liveFh = fh;
+        if (g_mtTicks > 0) QueueMtJob(MT_REFILL_AMMO);
+        else L("action: refill skipped (MT hook not ready)");
+    }
     if (C.wantRevive) {
         C.wantRevive = false;
         if (g_mtTicks > 0) QueueMtJob(MT_REVIVE);
@@ -4405,6 +4573,9 @@ static Font* g_fontB = nullptr;
 static Font* g_fontSB = nullptr;
 static Font* g_fontS = nullptr;
 static FontFamily* g_ff = nullptr;
+static Bitmap* g_colorSvBmp = nullptr;
+static float g_colorSvHue = -1.f;
+static Bitmap* g_colorHueBmp = nullptr;
 
 static Color Accent(int a = 255) { return Color(a, 0x8B, 0x6C, 0xFF); }
 static Color Panel(int a = 246) { return Color(a, 0x12, 0x14, 0x1D); }
@@ -4525,7 +4696,7 @@ static void CancelNumericEdit() {
 static void ApplyKeyboard() {
     if (g_editFloatPtr) return; // typing numeric value consumes navigation keys
     if (KeyOnce(VK_F8)) TryStartDraft();   // debug: probe DungeonRoguelike draft triggers
-    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % 11; g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; CancelNumericEdit(); L("tab -> %d", g_tab); }
+    if (KeyOnce(VK_TAB)) { g_tab = (g_tab + 1) % 11; g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_colorDragMode = 0; CancelNumericEdit(); L("tab -> %d", g_tab); }
     int n = (int)g_rows.size();
     if (n <= 0) { g_sel = 0; return; }
     if (g_sel >= n) g_sel = n - 1;
@@ -4750,6 +4921,75 @@ static void DrawIsland(Graphics& g, int w, int h) {
     TextOutlined(g, txt, RectF(ix + 16.f, iy, iw - 24.f, ih), Color(255, 255, 255, 255), g_fontB, true);
 }
 
+static Color RgbColor(int rgb, BYTE a = 255) {
+    return Color(a, (BYTE)((rgb >> 16) & 0xFF), (BYTE)((rgb >> 8) & 0xFF), (BYTE)(rgb & 0xFF));
+}
+static void RgbToHsv(int rgb, float& h, float& s, float& v) {
+    float r = ((rgb >> 16) & 0xFF) / 255.f;
+    float g = ((rgb >> 8) & 0xFF) / 255.f;
+    float b = (rgb & 0xFF) / 255.f;
+    float mx = std::max(r, std::max(g, b));
+    float mn = std::min(r, std::min(g, b));
+    float d = mx - mn;
+    v = mx;
+    s = (mx > 1e-5f) ? (d / mx) : 0.f;
+    if (d < 1e-5f) { h = 0.f; return; }
+    if (mx == r)      h = 60.f * fmodf((g - b) / d + 6.f, 6.f);
+    else if (mx == g) h = 60.f * ((b - r) / d + 2.f);
+    else              h = 60.f * ((r - g) / d + 4.f);
+    if (h < 0.f) h += 360.f;
+    if (h >= 360.f) h -= 360.f;
+}
+static int HsvToRgb(float h, float s, float v) {
+    h = fmodf(h, 360.f); if (h < 0.f) h += 360.f;
+    s = std::max(0.f, std::min(1.f, s));
+    v = std::max(0.f, std::min(1.f, v));
+    float c = v * s;
+    float x = c * (1.f - fabsf(fmodf(h / 60.f, 2.f) - 1.f));
+    float m = v - c;
+    float r = 0, g = 0, b = 0;
+    if (h < 60.f)       { r = c; g = x; b = 0; }
+    else if (h < 120.f) { r = x; g = c; b = 0; }
+    else if (h < 180.f) { r = 0; g = c; b = x; }
+    else if (h < 240.f) { r = 0; g = x; b = c; }
+    else if (h < 300.f) { r = x; g = 0; b = c; }
+    else                { r = c; g = 0; b = x; }
+    int ri = std::max(0, std::min(255, (int)roundf((r + m) * 255.f)));
+    int gi = std::max(0, std::min(255, (int)roundf((g + m) * 255.f)));
+    int bi = std::max(0, std::min(255, (int)roundf((b + m) * 255.f)));
+    return (ri << 16) | (gi << 8) | bi;
+}
+static void EnsureColorPickerBitmaps(float hue) {
+    if (!g_colorHueBmp) {
+        g_colorHueBmp = new Bitmap(180, 1, PixelFormat32bppARGB);
+        for (int i = 0; i < 180; ++i) {
+            int rgb = HsvToRgb((float)i * 2.f, 1.f, 1.f);
+            g_colorHueBmp->SetPixel(i, 0, RgbColor(rgb, 255));
+        }
+    }
+    if (!g_colorSvBmp) {
+        g_colorSvBmp = new Bitmap(124, 86, PixelFormat32bppARGB);
+        g_colorSvHue = -999.f;
+    }
+    if (fabsf(hue - g_colorSvHue) > 0.25f) {
+        g_colorSvHue = hue;
+        BitmapData bd{};
+        Rect rc(0, 0, 124, 86);
+        if (g_colorSvBmp->LockBits(&rc, ImageLockModeWrite, PixelFormat32bppARGB, &bd) == Ok) {
+            for (int yy = 0; yy < 86; ++yy) {
+                float vv = 1.f - (float)yy / 85.f;
+                UINT* row = (UINT*)((BYTE*)bd.Scan0 + yy * bd.Stride);
+                for (int xx = 0; xx < 124; ++xx) {
+                    float ss = (float)xx / 123.f;
+                    int rgb = HsvToRgb(hue, ss, vv);
+                    row[xx] = 0xFF000000u | (UINT)rgb;
+                }
+            }
+            g_colorSvBmp->UnlockBits(&bd);
+        }
+    }
+}
+
 // rays start right from the bottom center of the Dynamic Island and fan out to targets
 static void DrawRays(Graphics& g, int w, int h, float scale, float vscale) {
     (void)h;
@@ -4758,8 +4998,8 @@ static void DrawRays(Graphics& g, int w, int h, float scale, float vscale) {
     float oy = C.espIsland ? (14.f + 44.f) : 10.f;
     std::vector<Target> snap; { TargGuard tg; snap = g_targets; }
     if (snap.empty()) return;
-    Pen pen(Color(210, 140, 235, 255), 1.6f);
-    SolidBrush tip(Color(255, 255, 255, 255));
+    Pen pen(RgbColor(C.colEspRays, 220), 1.7f);
+    SolidBrush tip(RgbColor(C.colEspRays, 255));
     for (auto& t : snap) {
         if (!t.onOk || t.dist > 300.f) continue;
         float tx = t.sh.x * scale, ty = t.sh.y * vscale;
@@ -4785,21 +5025,17 @@ static void DrawESP(Graphics& g, const RECT& client) {
     }
 
     Pen penBack(Color(150, 0, 0, 0), 3.2f);
-    Pen penNorm(Color(240, 255, 78, 104), 1.7f);
-    Pen penLow(Color(240, 255, 176, 48), 1.7f);
-    Pen penVis(Color(245, 72, 255, 138), 1.8f);
-    Pen penHidden(Color(235, 255, 78, 92), 1.7f);
-    SolidBrush brNorm(Color(240, 255, 78, 104));
-    SolidBrush brLow(Color(240, 255, 176, 48));
-    SolidBrush brVis(Color(245, 72, 255, 138));
-    SolidBrush brHidden(Color(235, 255, 78, 92));
+    Pen penBack3D(Color(135, 0, 0, 0), 2.8f);
+    Pen penBox2D(RgbColor(C.colEspBox2D, 240), 1.8f);
+    Pen penBox3D(RgbColor(C.colEspBox3D, 240), 1.6f);
+    Pen penVis(RgbColor(C.colEspVis, 245), 1.8f);
+    Pen penHidden(RgbColor(C.colEspHid, 235), 1.8f);
+    SolidBrush brHead(RgbColor(C.colEspHead, 250));
     SolidBrush brBg(Color(200, 8, 10, 14));
-    SolidBrush brHpBar(Color(255, 96, 255, 146));
-    SolidBrush brWhite(Color(255, 255, 255, 255));
-    SolidBrush brBossName(Color(255, 255, 196, 68));
-    SolidBrush brEliteName(Color(255, 130, 226, 255));
-    SolidBrush brDistCol(ValueC());
-    SolidBrush brHpTextCol(Color(255, 130, 255, 165));
+    SolidBrush brHpBar(RgbColor(C.colEspHpBar, 255));
+    SolidBrush brNameCol(RgbColor(C.colEspName, 255));
+    SolidBrush brDistCol(RgbColor(C.colEspDist, 255));
+    SolidBrush brHpTextCol(RgbColor(C.colEspHpText, 255));
     SolidBrush brShadow(Color(210, 0, 0, 0));
     StringFormat sf;
     sf.SetLineAlignment(StringAlignmentCenter);
@@ -4815,6 +5051,16 @@ static void DrawESP(Graphics& g, const RECT& client) {
         RectF rs(r.X + 1.f, r.Y + 1.f, r.Width, r.Height);
         g.DrawString(s, (INT)len, g_fontSB, rs, &sf, &brShadow);
         g.DrawString(s, (INT)len, g_fontSB, r, &sf, textBr);
+    };
+
+    static const float kSign[8][3] = {
+        {-1.f,-1.f,-1.f}, {+1.f,-1.f,-1.f}, {+1.f,-1.f,+1.f}, {-1.f,-1.f,+1.f},
+        {-1.f,+1.f,-1.f}, {+1.f,+1.f,-1.f}, {+1.f,+1.f,+1.f}, {-1.f,+1.f,+1.f}
+    };
+    static const int kEdge[12][2] = {
+        {0,1},{1,2},{2,3},{3,0},
+        {4,5},{5,6},{6,7},{7,4},
+        {0,4},{1,5},{2,6},{3,7}
     };
 
     for (auto& t : snap) {
@@ -4845,12 +5091,37 @@ static void DrawESP(Graphics& g, const RECT& client) {
             box = RectF(hx - wid * 0.5f, hy, wid, hgt);
         }
         float ratio = t.hp / (t.maxHp > 0.01f ? t.maxHp : 1.f);
-        bool lowHp = (ratio < 0.4f);
-        Pen* boxPen = C.espVisColor ? (t.visible ? &penVis : &penHidden) : (lowHp ? &penLow : &penNorm);
-        SolidBrush* dotBr = C.espVisColor ? (t.visible ? &brVis : &brHidden) : (lowHp ? &brLow : &brNorm);
+        Pen* box2DPen = C.espVisColor ? (t.visible ? &penVis : &penHidden) : &penBox2D;
+        Pen* box3DPen = C.espVisColor ? (t.visible ? &penVis : &penHidden) : &penBox3D;
         if (C.espBox) {
             g.DrawRectangle(&penBack, box.X, box.Y, box.Width, box.Height);
-            g.DrawRectangle(boxPen, box.X, box.Y, box.Width, box.Height);
+            g.DrawRectangle(box2DPen, box.X, box.Y, box.Width, box.Height);
+        }
+        if (C.espBox3D && t.hasBox3D) {
+            PointF pts[8];
+            bool allOk = true;
+            float swMax = (float)(client.right - client.left) + 320.f;
+            float shMax = (float)(client.bottom - client.top) + 320.f;
+            for (int c = 0; c < 8; ++c) {
+                V3 wp{
+                    t.boxCenter.x + kSign[c][0] * t.boxExtents.x,
+                    t.boxCenter.y + kSign[c][1] * t.boxExtents.y,
+                    t.boxCenter.z + kSign[c][2] * t.boxExtents.z
+                };
+                V3 sc{};
+                if (!WorldToScreen(wp, &sc)) { allOk = false; break; }
+                float px = sc.x * scale, py = sc.y * vscale;
+                if (px < -320.f || px > swMax || py < -320.f || py > shMax) { allOk = false; break; }
+                pts[c] = PointF(px, py);
+            }
+            if (allOk) {
+                for (int e = 0; e < 12; ++e) {
+                    const PointF& a = pts[kEdge[e][0]];
+                    const PointF& b = pts[kEdge[e][1]];
+                    g.DrawLine(&penBack3D, a, b);
+                    g.DrawLine(box3DPen, a, b);
+                }
+            }
         }
         if (C.espHp) {
             float cl = ratio > 1.f ? 1.f : (ratio < 0.f ? 0.f : ratio);
@@ -4858,14 +5129,12 @@ static void DrawESP(Graphics& g, const RECT& client) {
             g.FillRectangle(&brHpBar, box.X - 7.f, box.Y + box.Height * (1.f - cl), 4.f, box.Height * cl);
         }
         if (C.espHead) {
-            g.FillEllipse(dotBr, (REAL)(hx - 2.5f), (REAL)(hy - 2.5f), (REAL)5, (REAL)5);
+            g.FillEllipse(&brHead, (REAL)(hx - 3.f), (REAL)(hy - 3.f), (REAL)6, (REAL)6);
         }
         float mid = box.X + box.Width * 0.5f;
         if (C.espName) {
             const wchar_t* label = EnemyKindLabel(t.kind);
-            Brush* nameBr = (t.kind == EK_ZOMBIE) ? &brWhite
-                          : (t.kind == EK_BOSS   ? &brBossName : &brEliteName);
-            DrawLabel(label, mid, box.Y - 23.f, std::max(s_zombieW, box.Width + 12.f), nameBr);
+            DrawLabel(label, mid, box.Y - 23.f, std::max(s_zombieW, box.Width + 12.f), &brNameCol);
         }
         float underY = box.Y + box.Height + 2.f;
         if (C.espDist) {
@@ -4931,7 +5200,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         }
     }
 
-    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.2  |  目标 %d", L"v3.2  |  目標 %d", L"v3.2  |  Targets %d"), (int)g_targets.size());
+    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.3  |  目标 %d", L"v3.3  |  目標 %d", L"v3.3  |  Targets %d"), (int)g_targets.size());
     Text(g, vbuf, RectF(x + mw - 256, y + 8, 232, 50), TextC(), g_fontSB, false, true);
 
     // sidebar
@@ -4955,7 +5224,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
             FillRound(g, RectF(sx + 12, iy, sw - 24, 44), 9, Color(255, 34, 37, 52));
         }
         Text(g, TabLabel(i), RectF(sx + 28, iy, sw - 46, 44), act ? TextC() : DimC(), act ? g_fontSB : g_font);
-        if (Clicked(sx + 12, iy, sw - 24, 44)) { g_tab = i; g_bindAimKey = false; g_bindBtKey = false; }
+        if (Clicked(sx + 12, iy, sw - 24, 44)) { g_tab = i; g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_colorDragMode = 0; }
     }
     FillRound(g, RectF(sx + 16, sy + sh - 166, sw - 32, 1), 0.5f, Color(70, 255, 255, 255));
     Text(g, T(L"INSERT  开关", L"INSERT  開關", L"INSERT  Menu"),     RectF(sx + 16, sy + sh - 156, sw - 24, 22), Color(255, 235, 238, 255), g_fontS);
@@ -5074,7 +5343,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Text(g, kbuf, RectF(kx + 6.f, cy, kw - 12.f, 36.f), *pBind ? TextC() : ValueC(), g_fontS, true);
         if (Clicked(kx, cy, kw, 36.f)) {
             bool was = *pBind;
-            g_bindAimKey = false; g_bindBtKey = false;
+            g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false;
             *pBind = !was;
             *pMode = 4;
         }
@@ -5084,16 +5353,16 @@ static void DrawMenu(Graphics& g, int w, int h) {
     if (g_tab == 0) {
         Sec(L"ESP");
         Tog(T(L"开启 ESP", L"開啟 ESP", L"Enable ESP"), &C.esp);
-        Tog(T(L"方框", L"方框", L"2D Box"), &C.espBox);
+        Tog(T(L"2D 方框", L"2D 方框", L"2D Box"), &C.espBox);
+        Tog(T(L"3D 方框", L"3D 方框", L"3D Box"), &C.espBox3D);
         Tog(T(L"掩体变色 (可见绿 / 掩体红)", L"掩體變色 (可見綠 / 掩體紅)", L"Visibility Color (Green / Red)"), &C.espVisColor);
         Tog(T(L"名称", L"名稱", L"Name"), &C.espName);
         Tog(T(L"距离", L"距離", L"Distance"), &C.espDist);
         Tog(T(L"血量文本", L"血量文字", L"Health Text"), &C.espHpText);
         Tog(T(L"血条", L"血條", L"Health Bar"), &C.espHp);
         Tog(T(L"头部标记", L"頭部標記", L"Head Dot"), &C.espHead);
-        Sec(T(L"灵动岛与射线", L"靈動島與射線", L"Dynamic Island & Snaplines"));
-        Tog(T(L"灵动岛 (剩余僵尸)", L"靈動島 (剩餘殭屍)", L"Dynamic Island (Zombies Left)"), &C.espIsland);
         Tog(T(L"射线 (灵动岛底部出发)", L"射線 (靈動島底部出發)", L"Snaplines (From Island)"), &C.espRays);
+        Tog(T(L"灵动岛 (剩余僵尸)", L"靈動島 (剩餘殭屍)", L"Dynamic Island (Zombies Left)"), &C.espIsland);
     } else if (g_tab == 1) {
         DrawLockTab(true);
     } else if (g_tab == 2) {
@@ -5108,7 +5377,29 @@ static void DrawMenu(Graphics& g, int w, int h) {
         SldR(T(L"伤害倍率", L"傷害倍率", L"Damage Multiplier"), &C.weaponDamage, 0.1f, 50.f, L"x%.2f");
         SldR(T(L"射速倍率", L"射速倍率", L"Fire Rate Multiplier"), &C.weaponFireRate, 0.2f, 10.f, L"x%.2f");
         SldR(T(L"换弹速度", L"換彈速度", L"Reload Speed"), &C.weaponReload, 0.2f, 10.f, L"x%.2f");
-        Btn(T(L"立即补满弹药", L"立即補滿彈藥", L"Refill Ammo Now"), &C.wantRefill);
+        // Refill ammo button + custom global hotkey binder on the same row
+        {
+            float bw = colW - 188.f;
+            Button(g, cx, cy, bw, T(L"立即补满弹药", L"立即補滿彈藥", L"Refill Ammo Now"), &C.wantRefill);
+            float kx = cx + bw + 8.f, kw = 180.f, kh = 38.f;
+            wchar_t kbuf[64];
+            if (g_bindRefillKey) {
+                swprintf(kbuf, 64, T(L"按任意键 (DEL清除)", L"按任意鍵 (DEL清除)", L"Press key (DEL clr)"));
+            } else if (C.refillKey > 0) {
+                swprintf(kbuf, 64, T(L"快捷键: %ls", L"快捷鍵: %ls", L"Hotkey: %ls"), VkDisplayName(C.refillKey));
+            } else {
+                swprintf(kbuf, 64, T(L"快捷键: 未绑定", L"快捷鍵: 未綁定", L"Hotkey: Unbound"));
+            }
+            bool khov = MouseIn(kx, cy, kw, kh);
+            FillRound(g, RectF(kx, cy, kw, kh), 8, g_bindRefillKey ? Color(255, 190, 95, 45) : (khov ? Color(255, 58, 62, 88) : Color(255, 36, 40, 58)));
+            StrokeRound(g, RectF(kx + 0.5f, cy + 0.5f, kw - 1.f, kh - 1.f), 8, g_bindRefillKey ? ValueC() : Color(140, 145, 165, 220), 1.2f);
+            Text(g, kbuf, RectF(kx + 6.f, cy, kw - 12.f, kh), g_bindRefillKey ? TextC() : (C.refillKey > 0 ? ValueC() : DimC()), g_fontS, true);
+            if (Clicked(kx, cy, kw, kh)) {
+                bool was = g_bindRefillKey;
+                g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = !was;
+            }
+            cy += rowB;
+        }
         Sec(T(L"元素", L"元素", L"Elements"));
         Tog(T(L"覆盖元素触发概率", L"覆蓋元素觸發機率", L"Override Element Proc Chance"), &C.elemOverride);
         Sld(T(L"元素触发概率", L"元素觸發機率", L"Element Proc Chance"), &C.elemChancePct, 0.f, 100.f, L"%.0f%%");
@@ -5116,6 +5407,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sec(T(L"敌人属性", L"敵人屬性", L"Enemy Stats"));
         NumRE(T(L"僵尸血量倍率 (上限9999999)", L"殭屍血量倍率 (上限9999999)", L"Zombie HP Mul (Max 9999999)"), &C.zombieHpMul, 0.1f, 9999999.f, 1.f);
         SldR(T(L"僵尸移速倍率", L"殭屍移速倍率", L"Zombie Speed Multiplier"), &C.zombieSpeedMul, 0.1f, 5.f, L"x%.2f");
+        SldR(T(L"敌人伤害倍率", L"敵人傷害倍率", L"Enemy Damage Multiplier"), &C.enemyDmgMul, 0.f, 2.f, L"x%.2f", 1.f);
         Sec(T(L"行为", L"行為", L"Control"));
         Tog(T(L"一击必杀", L"一擊必殺", L"One-Hit Kill"), &C.oneHitKill);
         Tog(T(L"定住僵尸 (冻结AI/可解除)", L"定住殭屍 (凍結AI/可解除)", L"Freeze Zombies (Reversible)"), &C.freezeZombies);
@@ -5164,12 +5456,11 @@ static void DrawMenu(Graphics& g, int w, int h) {
         SldR(T(L"伤害倍率", L"傷害倍率", L"Damage Multiplier"), &C.dmgMul, 0.1f, 50.f, L"x%.2f");
         SldR(T(L"本人点数倍率 (仅自己)", L"本人點數倍率 (僅自己)", L"Self Points Mul (Local)"), &C.selfPointsMul, 0.1f, 100.f, L"x%.1f");
         SldR(T(L"全体点数倍率 (联机全员)", L"全體點數倍率 (連線全員)", L"Global Points Mul (All)"), &C.pointsMul, 0.1f, 100.f, L"x%.1f");
-        Tog(T(L"免费购买", L"免費購買", L"Free Purchases"), &C.freeBuy);
         Sec(T(L"点数", L"點數", L"Scoring"));
         Tog(T(L"无限点数 (HUD 显示无限)", L"無限點數 (HUD 顯示無限)", L"Infinite Points (HUD)"), &C.scoreBoost);
-        SldR(T(L"命中得分", L"命中得分", L"Points Per Hit"), &C.scoreHit, 0.f, 5000.f, L"%.0f", 10.f);
-        SldR(T(L"击杀得分", L"擊殺得分", L"Points Per Kill"), &C.scoreKill, 0.f, 50000.f, L"%.0f", 60.f);
-        SldR(T(L"爆头击杀得分", L"爆頭擊殺得分", L"Headshot Kill Points"), &C.scoreHead, 0.f, 50000.f, L"%.0f", 100.f);
+        SldR(T(L"命中得分", L"命中得分", L"Points Per Hit"), &C.scoreHit, 0.f, 100000.f, L"%.0f", 10.f);
+        SldR(T(L"击杀得分", L"擊殺得分", L"Points Per Kill"), &C.scoreKill, 0.f, 1000000.f, L"%.0f", 60.f);
+        SldR(T(L"爆头击杀得分", L"爆頭擊殺得分", L"Headshot Kill Points"), &C.scoreHead, 0.f, 1000000.f, L"%.0f", 100.f);
         Sec(T(L"行动", L"行動", L"Actions"));
         Btn(T(L"立即复活 / 回满血", L"立即復活 / 回滿血", L"Revive / Full Heal"), &C.wantRevive);
         Btn(T(L"全图通电", L"全圖通電", L"Turn Power On"), &C.wantPower);
@@ -5396,7 +5687,13 @@ static void DrawMenu(Graphics& g, int w, int h) {
         }
     } else if (g_tab == 9) {
         Sec(T(L"配置管理", L"設定管理", L"Config Manager"));
-        Btn(T(L"初始化配置", L"初始化設定", L"Reset Defaults"), &g_cfgInit);
+        float halfW = (colW - 10.f) * 0.5f;
+        Button(g, cx, cy, halfW, T(L"初始化配置", L"初始化設定", L"Reset Defaults"), &g_cfgInit);
+        Button(g, cx + halfW + 10.f, cy, halfW, T(L"保存配置", L"保存設定", L"Save Config"), &g_cfgSave);
+        cy += rowB;
+        Button(g, cx, cy, halfW, T(L"读取配置", L"讀取設定", L"Load Config"), &g_cfgLoad);
+        Button(g, cx + halfW + 10.f, cy, halfW, T(L"删除配置", L"刪除設定", L"Delete Config"), &g_cfgDel);
+        cy += rowB;
         if (g_cfgInit) {
             g_cfgInit = false;
             int keepLang = C.uiLang;
@@ -5404,29 +5701,187 @@ static void DrawMenu(Graphics& g, int w, int h) {
             C.uiLang = keepLang;
             g_bindAimKey = false;
             g_bindBtKey = false;
+            g_bindRefillKey = false;
+            g_colorPickIdx = -1;
+            g_colorDragMode = 0;
             g_dragRow = -1;
             g_cfgStatusId = CFG_ST_RESET;
             L("cfg: reset all to defaults");
         }
-        Btn(T(L"保存配置", L"保存設定", L"Save Config"), &g_cfgSave);
         if (g_cfgSave) { g_cfgSave = false; SaveConfigFile(); }
-        Btn(T(L"读取配置", L"讀取設定", L"Load Config"), &g_cfgLoad);
         if (g_cfgLoad) { g_cfgLoad = false; LoadConfigFile(false); }
-        Btn(T(L"删除配置", L"刪除設定", L"Delete Config"), &g_cfgDel);
-        if (g_cfgDel) { g_cfgDel = false; DeleteConfigFile(); }
+        if (g_cfgDel)  { g_cfgDel  = false; DeleteConfigFile(); }
 
-        cy += 12.f;
+        cy += 4.f;
         char cpath[MAX_PATH]{};
         ConfigFilePath(cpath, MAX_PATH);
         bool exists = ConfigFileExists();
-        FillRound(g, RectF(cx, cy, colW, 130.f), 10.f, Color(255, 24, 27, 38));
-        StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 129.f), 10.f, Color(140, 148, 128, 255), 1.2f);
-        Text(g, T(L"配置状态", L"設定狀態", L"Config Status"), RectF(cx + 16.f, cy + 12.f, colW - 32.f, 24.f), SecC(), g_fontSB);
+        FillRound(g, RectF(cx, cy, colW, 102.f), 10.f, Color(255, 24, 27, 38));
+        StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 101.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+        Text(g, T(L"配置状态", L"設定狀態", L"Config Status"), RectF(cx + 14.f, cy + 8.f, colW - 28.f, 22.f), SecC(), g_fontSB);
         Text(g, exists ? T(L"本地文件: 已存在", L"本機檔案: 已存在", L"Local File: Exists")
-                       : T(L"本地文件: 未创建 (使用默认初始配置)", L"本機檔案: 未建立 (使用預設初始設定)", L"Local File: Not created (defaults)"),
-             RectF(cx + 16.f, cy + 40.f, colW - 32.f, 24.f), exists ? ValueC() : DimC(), g_font);
-        Text(g, CfgStatusText(), RectF(cx + 16.f, cy + 68.f, colW - 32.f, 24.f), TextC(), g_fontS);
-        Text(g, Widen(cpath).c_str(), RectF(cx + 16.f, cy + 94.f, colW - 32.f, 24.f), DimC(), g_fontS);
+                       : T(L"本地文件: 未创建 (使用默认)", L"本機檔案: 未建立 (使用預設)", L"Local File: Not created (defaults)"),
+             RectF(cx + 14.f, cy + 32.f, colW - 28.f, 22.f), exists ? ValueC() : DimC(), g_fontS);
+        Text(g, CfgStatusText(), RectF(cx + 14.f, cy + 54.f, colW - 28.f, 20.f), TextC(), g_fontS);
+        Text(g, Widen(cpath).c_str(), RectF(cx + 14.f, cy + 76.f, colW - 28.f, 20.f), DimC(), g_fontS);
+        cy += 114.f;
+
+        // ---- ESP Color Manager (all ESP colors except Dynamic Island) ----
+        struct EspColorItem {
+            const wchar_t* sc; const wchar_t* tc; const wchar_t* en;
+            int* ptr; int defRgb;
+        };
+        static const EspColorItem kEspColors[10] = {
+            { L"2D 方框",  L"2D 方框",  L"2D Box",        &C.colEspBox2D,  0xFF4E68 },
+            { L"3D 方框",  L"3D 方框",  L"3D Box",        &C.colEspBox3D,  0x38BDF8 },
+            { L"名称",     L"名稱",     L"Name",          &C.colEspName,   0xFFFFFF },
+            { L"距离",     L"距離",     L"Distance",      &C.colEspDist,   0x76EBFF },
+            { L"血量文本", L"血量文字", L"Health Text",   &C.colEspHpText, 0x82FFA5 },
+            { L"血条",     L"血條",     L"Health Bar",    &C.colEspHpBar,  0x60FF92 },
+            { L"头部标记", L"頭部標記", L"Head Dot",      &C.colEspHead,   0xFF4E68 },
+            { L"射线",     L"射線",     L"Snaplines",     &C.colEspRays,   0x8CEBFF },
+            { L"掩体可见", L"掩體可見", L"Visible (LoS)", &C.colEspVis,    0x48FF8A },
+            { L"掩体遮挡", L"掩體遮擋", L"Occluded",      &C.colEspHid,    0xFF4E5C },
+        };
+        Sec(T(L"ESP 颜色管理 (点击色块打开调色盘)", L"ESP 顏色管理 (點擊色塊開啟調色盤)", L"ESP Color Manager (Click to Open Picker)"));
+        for (int i = 0; i < 10; ++i) {
+            int col = i & 1;
+            int row = i >> 1;
+            float bx = cx + col * (halfW + 10.f);
+            float by = cy + row * 44.f;
+            float bh = 38.f;
+            bool sel = (g_colorPickIdx == i);
+            bool hov = MouseIn(bx, by, halfW, bh);
+            FillRound(g, RectF(bx, by, halfW, bh), 8.f, sel ? Color(255, 52, 46, 86) : (hov ? Color(255, 42, 46, 66) : Color(255, 28, 31, 44)));
+            StrokeRound(g, RectF(bx + 0.5f, by + 0.5f, halfW - 1.f, bh - 1.f), 8.f, sel ? ValueC() : Color(105, 140, 150, 195), sel ? 1.6f : 1.f);
+            Text(g, T(kEspColors[i].sc, kEspColors[i].tc, kEspColors[i].en), RectF(bx + 12.f, by, halfW - 68.f, bh), TextC(), g_fontS);
+            // Color swatch preview
+            float swx = bx + halfW - 48.f, swy = by + 7.f, sww = 36.f, swh = 24.f;
+            FillRound(g, RectF(swx, swy, sww, swh), 5.f, RgbColor(*kEspColors[i].ptr, 255));
+            StrokeRound(g, RectF(swx + 0.5f, swy + 0.5f, sww - 1.f, swh - 1.f), 5.f, Color(210, 255, 255, 255), 1.f);
+            if (Clicked(bx, by, halfW, bh)) {
+                g_colorPickIdx = i;
+                RgbToHsv(*kEspColors[i].ptr, g_colorHue, g_colorSat, g_colorVal);
+                g_colorDragMode = 0;
+            }
+        }
+        cy += 5 * 44.f + 4.f;
+        static bool g_resetEspColors = false;
+        Btn(T(L"重置全部 ESP 颜色", L"重置全部 ESP 顏色", L"Reset All ESP Colors"), &g_resetEspColors);
+        if (g_resetEspColors) {
+            g_resetEspColors = false;
+            for (int i = 0; i < 10; ++i) *kEspColors[i].ptr = kEspColors[i].defRgb;
+            if (g_colorPickIdx >= 0 && g_colorPickIdx < 10) {
+                RgbToHsv(*kEspColors[g_colorPickIdx].ptr, g_colorHue, g_colorSat, g_colorVal);
+            }
+        }
+
+        // ---- Right-pane Interactive HSV Color Picker Popup (调色盘) ----
+        float rx = cx + 522.f;
+        float rw = (x + mw - 24.f) - rx;
+        if (rw > 180.f && g_colorPickIdx >= 0 && g_colorPickIdx < 10) {
+            const auto& item = kEspColors[g_colorPickIdx];
+            float ry = sy + 18.f;
+            float rh = 472.f;
+            FillRound(g, RectF(rx, ry, rw, rh), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, rh - 1.f), 10.f, Color(165, 148, 128, 255), 1.4f);
+
+            wchar_t hdr[96];
+            swprintf(hdr, 96, T(L"调色盘 · %ls", L"調色盤 · %ls", L"Picker · %ls"), T(item.sc, item.tc, item.en));
+            Text(g, hdr, RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            FillRound(g, RectF(rx + 14.f, ry + 40.f, rw - 28.f, 1.f), 0.5f, Color(75, 255, 255, 255));
+
+            EnsureColorPickerBitmaps(g_colorHue);
+            float padX = 14.f;
+            float sqX = rx + padX, sqY = ry + 50.f, sqW = rw - padX * 2.f, sqH = 172.f;
+            if (g_colorSvBmp) {
+                g.DrawImage(g_colorSvBmp, RectF(sqX, sqY, sqW, sqH));
+            }
+            StrokeRound(g, RectF(sqX, sqY, sqW, sqH), 2.f, Color(180, 220, 225, 255), 1.f);
+            bool svClick = Clicked(sqX, sqY, sqW, sqH);
+            if (svClick) g_colorDragMode = 1;
+            if (svClick || (g_colorDragMode == 1 && g_mdown)) {
+                float pmx = svClick ? (float)g_clickX : (float)g_mx;
+                float pmy = svClick ? (float)g_clickY : (float)g_my;
+                g_colorSat = std::max(0.f, std::min(1.f, (pmx - sqX) / sqW));
+                g_colorVal = std::max(0.f, std::min(1.f, 1.f - (pmy - sqY) / sqH));
+                *item.ptr = HsvToRgb(g_colorHue, g_colorSat, g_colorVal);
+                if (!g_mdown) g_colorDragMode = 0;
+            }
+            // SV crosshair handle
+            float hxPt = sqX + g_colorSat * sqW;
+            float hyPt = sqY + (1.f - g_colorVal) * sqH;
+            Pen pOut(Color(255, 0, 0, 0), 2.5f);
+            Pen pIn(Color(255, 255, 255, 255), 1.8f);
+            g.DrawEllipse(&pOut, hxPt - 6.f, hyPt - 6.f, 12.f, 12.f);
+            g.DrawEllipse(&pIn,  hxPt - 5.f, hyPt - 5.f, 10.f, 10.f);
+
+            // Hue rainbow bar
+            float huX = sqX, huY = sqY + sqH + 14.f, huW = sqW, huH = 22.f;
+            if (g_colorHueBmp) {
+                g.DrawImage(g_colorHueBmp, RectF(huX, huY, huW, huH));
+            }
+            StrokeRound(g, RectF(huX, huY, huW, huH), 2.f, Color(180, 220, 225, 255), 1.f);
+            bool huClick = Clicked(huX, huY - 4.f, huW, huH + 8.f);
+            if (huClick) g_colorDragMode = 2;
+            if (huClick || (g_colorDragMode == 2 && g_mdown)) {
+                float pmx = huClick ? (float)g_clickX : (float)g_mx;
+                g_colorHue = std::max(0.f, std::min(359.5f, ((pmx - huX) / huW) * 359.5f));
+                *item.ptr = HsvToRgb(g_colorHue, g_colorSat, g_colorVal);
+                if (!g_mdown) g_colorDragMode = 0;
+            }
+            float hKnob = huX + (g_colorHue / 360.f) * huW;
+            FillRound(g, RectF(hKnob - 3.f, huY - 3.f, 6.f, huH + 6.f), 2.f, Color(255, 255, 255, 255));
+            StrokeRound(g, RectF(hKnob - 3.f, huY - 3.f, 6.f, huH + 6.f), 2.f, Color(220, 0, 0, 0), 1.f);
+
+            // Live color preview + HEX/RGB readout
+            float pyPrev = huY + huH + 14.f;
+            int curRgb = *item.ptr;
+            FillRound(g, RectF(sqX, pyPrev, 54.f, 36.f), 6.f, RgbColor(curRgb, 255));
+            StrokeRound(g, RectF(sqX + 0.5f, pyPrev + 0.5f, 53.f, 35.f), 6.f, Color(220, 255, 255, 255), 1.f);
+            wchar_t hexBuf[64];
+            swprintf(hexBuf, 64, L"#%06X   (%d, %d, %d)", curRgb & 0xFFFFFF,
+                     (curRgb >> 16) & 0xFF, (curRgb >> 8) & 0xFF, curRgb & 0xFF);
+            Text(g, hexBuf, RectF(sqX + 64.f, pyPrev, sqW - 64.f, 36.f), ValueC(), g_fontS);
+
+            // 12 Quick preset swatches (2 rows x 6)
+            static const int kPresets[12] = {
+                0xFF4E68, 0xFF8C32, 0xFFD84A, 0x48FF8A, 0x38F2C8, 0x38BDF8,
+                0x5288FF, 0x9B6BFF, 0xE85DFF, 0xFF66B2, 0xFFFFFF, 0xB8C2E0
+            };
+            float psY = pyPrev + 46.f;
+            float cellW = (sqW - 5.f * 6.f) / 6.f;
+            for (int p = 0; p < 12; ++p) {
+                float px = sqX + (p % 6) * (cellW + 6.f);
+                float py2 = psY + (p / 6) * 32.f;
+                bool pHov = MouseIn(px, py2, cellW, 26.f);
+                FillRound(g, RectF(px, py2, cellW, 26.f), 5.f, RgbColor(kPresets[p], 255));
+                StrokeRound(g, RectF(px + 0.5f, py2 + 0.5f, cellW - 1.f, 25.f), 5.f,
+                            pHov ? Color(255, 255, 255, 255) : Color(150, 255, 255, 255), pHov ? 1.8f : 1.f);
+                if (Clicked(px, py2, cellW, 26.f)) {
+                    *item.ptr = kPresets[p];
+                    RgbToHsv(*item.ptr, g_colorHue, g_colorSat, g_colorVal);
+                    g_colorDragMode = 0;
+                }
+            }
+
+            // Bottom action buttons: Reset This | Close
+            float btnY = psY + 72.f;
+            float bw2 = (sqW - 8.f) * 0.5f;
+            static bool g_rstOneCol = false, g_closeCol = false;
+            Button(g, sqX, btnY, bw2, T(L"重置此项", L"重置此項", L"Reset"), &g_rstOneCol);
+            Button(g, sqX + bw2 + 8.f, btnY, bw2, T(L"关闭", L"關閉", L"Close"), &g_closeCol);
+            if (g_rstOneCol) {
+                g_rstOneCol = false;
+                *item.ptr = item.defRgb;
+                RgbToHsv(*item.ptr, g_colorHue, g_colorSat, g_colorVal);
+            }
+            if (g_closeCol) {
+                g_closeCol = false;
+                g_colorPickIdx = -1;
+                g_colorDragMode = 0;
+            }
+        }
     } else if (g_tab == 10) {
         Sec(T(L"循环模式", L"循環模式", L"Endless Loop Mode"));
         Tog(T(L"循环模式 (第25回合后跳回第1回合)", L"循環模式 (第25回合後跳回第1回合)", L"Loop Mode (Wrap Round 25 -> 1)"), &C.loopMode);
@@ -5581,18 +6036,11 @@ static void SaveAndRestore() {
     if (S.haveDev) {
         SetStB(G.cDev, "GodMode", S.devGod);
         SetStB(G.cDev, "OneHitKill", S.devOneHit);
-        SetStB(G.cDev, "FreePurchases", S.devFree);
         SetStF(G.cDev, "DamageMultiplier", S.devDmg);
         SetStF(G.cDev, "PointsMultiplier", S.devPts);
         SetStF(G.cDev, "SpeedMultiplier", S.devSpd);
     }
-    if (S.haveGun) {
-        SetStB(G.cGun, "InfiniteMagazine", S.gunMag);
-        SetStB(G.cGun, "InfiniteReserve", S.gunRes);
-        SetStB(G.cGun, "NoRecoil", S.gunRecoil);
-        SetStB(G.cGun, "NoSpread", S.gunSpread);
-        SetStF(G.cGun, "FireRateMultiplier", S.gunRate);
-    }
+    // GunDebug is never modified so nothing to restore there
     if (S.haveWaves && G.waves && UnityAlive(G.waves)) {
         Wr<int>(G.waves, OFF_W_HARDCAP, S.wHardCap);
         Wr<float>(G.waves, OFF_W_CONCURRENT, S.wConcurrent);
@@ -5797,7 +6245,7 @@ static DWORD WINAPI Worker(LPVOID) {
         g_mprev = g_mdown;
         SHORT lbtn = GetAsyncKeyState(VK_LBUTTON);
         g_mdown = (lbtn & 0x8000) != 0;
-        if (!g_mdown) g_dragRow = -1;
+        if (!g_mdown) { g_dragRow = -1; g_colorDragMode = 0; }
 
         SHORT sIns = GetAsyncKeyState(VK_INSERT);
         SHORT sEnd = GetAsyncKeyState(VK_END);
@@ -5829,9 +6277,24 @@ static DWORD WINAPI Worker(LPVOID) {
         g_hotkeyPrev[VK_INSERT] = kIns;
         g_hotkeyPrev[VK_END] = kEnd;
 
+        // Global custom hotkey for Instant Refill Ammo (works even when UI is closed!)
+        if (C.refillKey > 0 && C.refillKey < 255 && !g_bindRefillKey && !g_bindAimKey && !g_bindBtKey && !g_editFloatPtr) {
+            SHORT sr = GetAsyncKeyState(C.refillKey);
+            int kr = (sr & 0x8000) != 0;
+            if ((kr && !g_hotkeyPrev[C.refillKey]) || ((sr & 1) && !kr && !g_hotkeyPrev[C.refillKey])) {
+                void* fh = FhInst();
+                if (fh && UnityAlive(fh)) g_liveFh = fh;
+                if (g_mtTicks > 0) QueueMtJob(MT_REFILL_AMMO);
+                else C.wantRefill = true;
+                L("hotkey: refill ammo vk=%d", C.refillKey);
+            }
+            g_hotkeyPrev[C.refillKey] = kr;
+        }
+
         bool forceRender = false;
         if (g_menuOpen) {
-            if ((g_bindAimKey || g_bindBtKey) && !g_mdown) {
+            if (g_colorDragMode != 0 && g_mdown) forceRender = true;
+            if ((g_bindAimKey || g_bindBtKey || g_bindRefillKey) && !g_mdown) {
                 for (int vk = 2; vk < 254; ++vk) {
                     if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_LWIN || vk == VK_RWIN) continue;
                     SHORT ks = GetAsyncKeyState(vk);
@@ -5839,11 +6302,17 @@ static DWORD WINAPI Worker(LPVOID) {
                         if (vk != VK_ESCAPE) {
                             if (g_bindAimKey) C.aimKey = vk;
                             if (g_bindBtKey) C.btKey = vk;
+                            if (g_bindRefillKey) {
+                                if (vk == VK_DELETE || vk == VK_BACK) C.refillKey = 0;
+                                else C.refillKey = vk;
+                            }
                         }
                         g_bindAimKey = false;
                         g_bindBtKey = false;
+                        g_bindRefillKey = false;
                         g_keyLatch[vk] = false;
                         g_keyPrev[vk] = true;
+                        g_hotkeyPrev[vk] = 1;
                         forceRender = true;
                         break;
                     }
@@ -5997,6 +6466,8 @@ static DWORD WINAPI Worker(LPVOID) {
     SaveAndRestore();
     if (g_ov) { DestroyWindow(g_ov); g_ov = nullptr; }
     DestroySurface();
+    if (g_colorSvBmp) { delete g_colorSvBmp; g_colorSvBmp = nullptr; }
+    if (g_colorHueBmp) { delete g_colorHueBmp; g_colorHueBmp = nullptr; }
     if (g_font) { delete g_font; g_font = nullptr; }
     if (g_fontB) { delete g_fontB; g_fontB = nullptr; }
     if (g_fontSB) { delete g_fontSB; g_fontSB = nullptr; }
