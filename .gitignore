@@ -19,8 +19,10 @@ latestLog.txt
 .tmp/*
 !.tmp/pack2.py
 
-# Old dead backup source
+# Old dead backup source & scratch probe outputs
 src/mod/mod_die.cpp
+src/probe/scan8_head.txt
+tools/acc_test.c
 
 # Python / OS caches
 __pycache__/

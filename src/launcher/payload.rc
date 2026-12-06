@@ -1,0 +1,2 @@
+#include <winver.h>
+101 RCDATA "build\\MortuusMod.dll"
