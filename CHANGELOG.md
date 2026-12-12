@@ -1,8 +1,13 @@
 # Changelog — MortuusMod
 
-完整记录 `MortuusMod` 从初始备份（`2026-11-25`）到最新版（**v3.5.2**，`2026-12-06`）的全部开发演进、关键排障与变更详情。
+完整记录 `MortuusMod` 从初始备份（`2026-11-25`）到最新版（**v3.5.3**，`2026-12-12`）的全部开发演进、关键排障与变更详情。
 
 ---
+
+## v3.5.3 — 2026-12-12
+- **2026-12-10 游戏更新全量符号适配**：适配最新 `GameAssembly.dll`（`115,182,080 B` / `2026-12-10 14:39:17`），活体导出元数据（`out/dump_20261210.txt`，2,164 个类），验证全部 47 个核心类实例大小与字段偏移 **0 字节漂移**，一次性重映射 35 个混淆类（`cdz→ceb`、`cdv→cdx`、`bve→bvg`、`cjy→cka`、`cjc→cje`、`bcy→bda`、`xl→xm`、`zk→zl`、`yt→yu`、`bnl→bnn` 等）、21 个静态字段及 65 个混淆方法。
+- **内联跳板与调用点实证核验**：`objdump` 与 PE 字节级核验全部 6 个内联跳板入口（`cdx.ynz`、`NetPlayer.mnd`、`DungeonWaves.oea/oeb/oek`、`bwn.Spawn(Q)`）及 3 处调用点补丁（`buv.umt`、`cka.baxw→baxx`、`bnn.Add→bvg.utl`）100% 匹配，实机注入全量符号零空指针、帧率与卸载还原正常。
+- **顺带修复与增强**：修正 `PlayerOptic` 单例静态字段 `<bkkr>k__BackingField`；修复 `ApplySelfPointsMul()` 在单调用点（`bnn.Add`）模式下因 `mScoreNqf==nullptr` 提前返回的问题；将运行日志路径由硬编码目录迁移至 `%LOCALAPPDATA%\MortuusMod\mod.log`；标题栏版本号更新至 `v3.5.3`。
 
 ## v3.5.2 — 2026-12-06
 - **根治开启第三人称返回主菜单闪退**：绑定 `il2cpp_gchandle_new / get_target / free` 对本地 3D 模型对象全程 GC Pin；增加严格局内状态守卫（`bz / ca / bvv / waves` 全存活），退局/回主菜单时仅释放 GC 句柄并清零缓存，绝不对已撕裂场景调用 `Destroy` 或组件遍历。

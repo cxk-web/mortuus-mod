@@ -1,8 +1,8 @@
-# Mortuus Mod 完整交接与同类型游戏开发蓝图（HANDOFF · v3.5.2）
+# Mortuus Mod 完整交接与同类型游戏开发蓝图（HANDOFF · v3.5.3）
 
-> **定位**：本文既是 `MortuusMod` 当前最新稳定版（**v3.5.2**）的权威交接文档，也是一份可直接复制给新会话 / 工程师用于开发**同类型游戏（FPS 射击 / 僵尸波次 / 肉鸽构筑 / 合作联机）Mod** 的完整架构与功能模板。
-> **项目根目录**：`c:\Users\cxk\Desktop\mortuus`
-> **最后更新**：2026-12-06（v3.5.2，适配 `GameAssembly.dll` `114,993,664 B` / `2026-12-05 22:29:02`）
+> **定位**：本文既是 `MortuusMod` 当前最新稳定版（**v3.5.3**）的权威交接文档，也是一份可直接复制给新会话 / 工程师用于开发**同类型游戏（FPS 射击 / 僵尸波次 / 肉鸽构筑 / 合作联机）Mod** 的完整架构与功能模板。
+> **项目根目录**：`C:\Users\cxk\Desktop\fanzhongli\mortuus`
+> **最后更新**：2026-12-12（v3.5.3，适配 `GameAssembly.dll` `115,182,080 B` / `2026-12-10 14:39:17`）
 > **配套全局技能**：`C:\Users\cxk\.gemini\config\skills\game-mod-dev\SKILL.md`（跨游戏通用实战手册 + UI 基准）
 
 ---
@@ -12,11 +12,11 @@
 ### 当前最新产物（全部零警告编译验证）
 | 文件 | 大小 | 说明 |
 | :--- | :--- | :--- |
-| `src\mod\mod.cpp` | `440,469 B`（8,649 行） | 主模组源码（叠加层 + UI + IL2CPP Hook/逻辑） |
+| `src\mod\mod.cpp` | `441,829 B`（8,679 行） | 主模组源码（叠加层 + UI + IL2CPP Hook/逻辑） |
 | `src\mod\i18n_cards.h` | `26,255 B` | 78 项卡牌/特长/加成/瞄具 简/繁/EN 三语翻译表 |
 | `build\stub.exe` | `112,871 B` | 单文件启动器宿主（自动 `%TEMP%` 迁移 + 单实例防重叠） |
-| `build\MortuusMod.dll` | `974,432 B` | 模组核心 DLL |
-| `dist\MortuusMod.exe` | `1,087,332 B` | **最终单文件交付物**（`[stub][marker][u64 size][dll]`） |
+| `build\MortuusMod.dll` | `975,492 B` | 模组核心 DLL |
+| `dist\MortuusMod.exe` | `1,088,392 B` | **最终单文件交付物**（`[stub][marker][u64 size][dll]`） |
 | `backups\20261206_001508` | 4 files | 最新版本备份快照 |
 
 ### 标准命令（改前先备份 → 改码 → 编译打包 → 改后备份）
@@ -107,20 +107,20 @@ python tools\snapshot.py -m "v3.x 说明"
 
 ---
 
-## 3. Mortuus 当前版本（2026-12-05 22:29）关键符号速查
+## 3. Mortuus 当前版本（2026-12-10 14:39）关键符号速查
 
-> 目标文件：`D:\steam\steamapps\common\Mortuus Demo\GameAssembly.dll`（`114,993,664 B`，`2026/12/5 22:29:02`）；完整元数据转储：`out\dump_new.txt`。
-> 游戏更新时 GUPS.Obfuscator 往往只将混淆名顺移（如 `+2/+3`），类名与字段偏移大多不变；先检查 `GameAssembly.dll` 大小/时间，变动时用 `build\dump_live.dll` 重导对比即可。
+> 目标文件：`D:\steam\steamapps\common\Mortuus Demo\GameAssembly.dll`（`115,182,080 B`，`2026/12/10 14:39:17`）；完整元数据转储：`out\dump_20261210.txt`。
+> 游戏更新时 GUPS.Obfuscator 往往只将混淆名顺移，类名与字段偏移大多不变；先检查 `GameAssembly.dll` 大小/时间，变动时用 `build\dump_live_20261210.dll` 重导对比即可。
 
-| 子系统 | 类 / 关键字段与方法（22:29 已验证） |
+| 子系统 | 类 / 关键字段与方法（2026-12-10 已验证） |
 | :--- | :--- |
-| **玩家血量/无敌/伤害缩放** | `cdv`（静态 `<cbfm>k__BackingField`，`+0x20 MaxHealth`，`+0x48 Invulnerable`，`+0x58 HP`，`ynk` 受击 Hook，`ynp`/`ynn`/`Revive`/`Heal`）；倒地状态 `bsk`（`buvu`/`svx`/`swy`） |
-| **敌人与精英** | `cdz`（`All`/`yqp`/`yqd`/`yqt`）、普通池 `bub`（`Spawn(10)`）、精英 `bwl`（`vmb`/`vlg`/`Spawn(7)`）、Boss `bvl`（`uyn`/`uzn`）、其余精英 `cdy`/`cek`/`cel`/`cem`/`cen`/`ceo` |
-| **波次/循环/刷怪速率** | `Brutalist.Dungeon.DungeonWaves`（`odl` 总数、`odg` 伤害、`odm` 血量、`odv` 刷怪间隔、`BeginRound`/`KillAll`） |
-| **武器与模组枪械** | `cjy`（`baxh`/`baxi` 子追、`baub`/`bawp` 弹药）、`cjc`（`baqf`/`Shake` 后坐力）、`xl`（`<bjxv>`、`jiz`/`jkt`/`jkq`/`jkg`/`jjz`/`Equip`）、模组枪 `zk`（`blma`/`kil`）、`yt`（`All`/`kdp`）、`ModdedSync`（`bfhc`） |
-| **卡牌/强化/通电/计分** | `bve`（`bxru`/`bxrx`/`bxwh`/`bxwj`/`bxwe`/`bxwf`、`uuo`/`usj`/`Stacks`/`uuy`/`uuq`/`uva`/`uve`/`uux`/`usw`）、`DungeonRoguelike`（`uow`/`uqf`/`uqb`/`upk`）、`brz`（`ssw`/`stb`/`ssp`/`stc`）、`bsd`（`sun`）、`btd`（`tgo`/`tgi`/`tgn`）、`xs`（`bkhg`）、`bnl`（`qzy`/`Add`）、`bnm`（`rah`/`ral`）、`bbx`（`lrb`）、`but`（`bxhb`/`ume`）、`bvk`（`uwp`）、`buw`（`bxiy/z/a`） |
-| **移动/相机/第三视角** | `bz`（`cxj` 速度倍率、`+0x28 ca` 相机、`+0x74 CrouchT`）、`ca`（`+0x20 Camera`、`+0x28/+0x2C Framing`、`+0x34..0x3C/0x44/0x9C/0xA0/0xA4` 距离、`+0x68 ObstructionLayers`）、`bcy`（`Create`/`Destroy`/`msz`/`mud`/`Animate`） |
-| **联机与 Steam 大厅** | `Brutalist.Net.NetPlayer`（`All`/`<bmnb>`/`mmo` 同步/`mnx` Pitch/`mns` 伤害/`mmw` 传送/`mmq` 当前枪）、`bdn.mzc()`（Lobby）、`bdf.mwh()`（isHost）、`Steamworks.Data.Lobby` & `Steamworks.Friend` |
+| **玩家血量/无敌/伤害缩放** | `cdx`（静态 `<cbgj>k__BackingField`，`+0x20 MaxHealth`，`+0x48 Invulnerable`，`+0x58 HP`，`ynz` 受击 Hook，`yoe`/`yoc`/`Revive`/`Heal`）；倒地状态 `bsm`（`buwr`/`swm`/`sxn`） |
+| **敌人与精英** | `ceb`（`All`/`yre`/`yqs`/`yri`）、普通池 `bud`（`Spawn(10)`）、精英 `bwn`（`vmq`/`vlv`/`Spawn(7)`）、Boss `bvn`（`uzc`/`vac`）、其余精英 `cea`/`cem`/`cen`/`ceo`/`cep`/`ceq` |
+| **波次/循环/刷怪速率** | `Brutalist.Dungeon.DungeonWaves`（`oea` 总数、`odv` 伤害、`oeb` 血量、`oek` 刷怪间隔、`BeginRound`/`KillAll`） |
+| **武器与模组枪械** | `cka`（`baxw`/`baxx` 子追、`bauq`/`baxe` 弹药）、`cje`（`baqu`/`Shake` 后坐力）、`xm`（`<bjyo>`、`jjg`/`jla`/`jkx`/`jkn`/`jkg`/`Equip`）、模组枪 `zl`（`blmu`/`kix`）、`yu`（`All`/`kdw`）、`ModdedSync`（`bfhw`） |
+| **卡牌/强化/通电/计分** | `bvg`（`bxsr`/`bxsu`/`bxxe`/`bxxg`/`bxxb`/`bxxc`、`uvd`/`usy`/`Stacks`/`uvn`/`uvf`/`uvp`/`uvu`/`uvm`/`utl`）、`DungeonRoguelike`（`upl`/`uqu`/`uqq`/`upz`）、`bsb`（`bure`/`stl`/`stq`/`ste`/`str`）、`bsf`（`butm`/`svc`）、`btf`（`thd`/`tgx`/`thc`）、`xt`（`bkhz`）、`PlayerOptic`（`<bkkr>`）、`bnn`（`<brli>`/`rao`/`Add`）、`bno`（`rax`/`rbb`）、`bbz`（`lrq`）、`buv`（`bxhy`/`umt`）、`bvm`（`uxe`）、`buy`（`bxjv/w/x`） |
+| **移动/相机/第三视角** | `bz`（`cxl` 速度倍率、`+0x28 ca` 相机、`+0x74 CrouchT`）、`ca`（`+0x20 Camera`、`+0x28/+0x2C Framing`、`+0x34..0x3C/0x44/0x9C/0xA0/0xA4` 距离、`+0x68 ObstructionLayers`）、`bda`（`Create`/`Destroy`/`mto`/`mus`/`Animate`） |
+| **联机与 Steam 大厅** | `Brutalist.Net.NetPlayer`（`All`/`<bmny>`/`mnd` 同步/`mon` Pitch/`moi` 伤害/`mnl` 传送/`mnf` 当前枪）、`bdp.mzr()`（Lobby）、`bdh.mww()`（isHost）、`Steamworks.Data.Lobby` & `Steamworks.Friend` |
 
 ---
 

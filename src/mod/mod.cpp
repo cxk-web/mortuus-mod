@@ -953,59 +953,59 @@ static bool ResolveAll(bool firstTime) {
     G.cComp = FindClass("UnityEngine", "Component");
     G.cGameObject = FindClass("UnityEngine", "GameObject");
     G.cTr = FindClass("UnityEngine", "Transform");
-    G.cZombie = FindClass("", "cdz");
-    G.cBlb = FindClass("", "bte");
+    G.cZombie = FindClass("", "ceb");
+    G.cBlb = FindClass("", "btg");
     G.cStats = FindClass("", "EnemyStats");
     if (!G.cStats) G.cStats = FindClass("Game.Shared", "EnemyStats");
     G.cWaves = FindClass("Brutalist.Dungeon", "DungeonWaves");
     G.cRogue = FindClass("Brutalist.Dungeon", "DungeonRoguelike");
     if (G.cRogue) {
-        G.mRogueList = FindMethod(G.cRogue, "uow", 0);
-        G.mRoguePick = FindMethod(G.cRogue, "uqf", 1);
-        G.mRogueRoll = FindMethod(G.cRogue, "uqb", 1);
-        G.mRogueApplyStats = FindMethod(G.cRogue, "upk", 0);
+        G.mRogueList = FindMethod(G.cRogue, "upl", 0);
+        G.mRoguePick = FindMethod(G.cRogue, "uqu", 1);
+        G.mRogueRoll = FindMethod(G.cRogue, "uqq", 1);
+        G.mRogueApplyStats = FindMethod(G.cRogue, "upz", 0);
     }
     G.cDev = FindClass("Brutalist.Dungeon", "DevCheats");
     G.cGun = FindClass("Brutalist.Guns", "GunDebug");
-    G.cScore = FindClass("", "bnl");
+    G.cScore = FindClass("", "bnn");
     if (G.cScore) {
-        G.mScoreSet = FindMethod(G.cScore, "qzy", 2);
+        G.mScoreSet = FindMethod(G.cScore, "rao", 2);
         G.mScoreEie = FindMethod(G.cScore, "Add", 1);
         G.mScoreNqf = nullptr;
     }
-    G.cPool = FindClass("", "bve");
+    G.cPool = FindClass("", "bvg");
     if (G.cPool) {
-        G.mCardCanTake    = FindMethod(G.cPool, "uuo", 1);    // bve.uuo(bvb) -> bool (CanTake)
-        G.mCardFind       = FindMethod(G.cPool, "usj", 1);    // bve.usj(string) -> bvb
-        G.mCardStacks     = FindMethod(G.cPool, "Stacks", 1); // bve.Stacks(string) -> int
-        G.mCardTotalOwned = FindMethod(G.cPool, "uuy", 0);    // bve.uuy() -> int
-        G.mCardUnlockElem = FindMethod(G.cPool, "uuq", 1);    // bve.uuq(DungeonElement) -> void
-        G.mCardAddCandy   = FindMethod(G.cPool, "uva", 1);    // bve.uva(CandyStat) -> void
-        G.mCardAddBoost   = FindMethod(G.cPool, "uve", 1);    // bve.uve(BoostStat) -> void
-        G.mCardGive       = FindMethod(G.cPool, "uux", 1);    // bve.uux(string) -> void (official grant)
-        G.mCardPtsMul     = FindMethod(G.cPool, "usw", 0);    // local points multiplier getter
-        L("resolve card pool bve=%p canTake=%p find=%p stacks=%p give=%p unlockElem=%p candy=%p boost=%p",
+        G.mCardCanTake    = FindMethod(G.cPool, "uvd", 1);    // bvg.uvd(bvd) -> bool (CanTake)
+        G.mCardFind       = FindMethod(G.cPool, "usy", 1);    // bvg.usy(string) -> bvd
+        G.mCardStacks     = FindMethod(G.cPool, "Stacks", 1); // bvg.Stacks(string) -> int
+        G.mCardTotalOwned = FindMethod(G.cPool, "uvn", 0);    // bvg.uvn() -> int
+        G.mCardUnlockElem = FindMethod(G.cPool, "uvf", 1);    // bvg.uvf(DungeonElement) -> void
+        G.mCardAddCandy   = FindMethod(G.cPool, "uvp", 1);    // bvg.uvp(CandyStat) -> void
+        G.mCardAddBoost   = FindMethod(G.cPool, "uvu", 1);    // bvg.uvu(BoostStat) -> void
+        G.mCardGive       = FindMethod(G.cPool, "uvm", 1);    // bvg.uvm(string) -> void (official grant)
+        G.mCardPtsMul     = FindMethod(G.cPool, "utl", 0);    // local points multiplier getter
+        L("resolve card pool bvg=%p canTake=%p find=%p stacks=%p give=%p unlockElem=%p candy=%p boost=%p",
           (void*)G.cPool, (void*)G.mCardCanTake, (void*)G.mCardFind, (void*)G.mCardStacks,
           (void*)G.mCardGive, (void*)G.mCardUnlockElem, (void*)G.mCardAddCandy, (void*)G.mCardAddBoost);
     }
-    G.cBmt = FindClass("", "buw");
-    G.cBjw = FindClass("", "brz");
+    G.cBmt = FindClass("", "buy");
+    G.cBjw = FindClass("", "bsb");
     if (G.cBjw) {
-        G.mWpnUpgApply  = FindMethod(G.cBjw, "stb", 2);
-        G.mWpnUpgCurIdx = FindMethod(G.cBjw, "ssp", 0);
+        G.mWpnUpgApply  = FindMethod(G.cBjw, "stq", 2);
+        G.mWpnUpgCurIdx = FindMethod(G.cBjw, "ste", 0);
         G.mWpnUpgStacks = FindMethod(G.cBjw, "Stacks", 2);
     }
-    G.cMeleeUpg = FindClass("", "bsd");
+    G.cMeleeUpg = FindClass("", "bsf");
     if (G.cMeleeUpg) {
-        G.mMeleeUpgApply = FindMethod(G.cMeleeUpg, "sun", 2);
+        G.mMeleeUpgApply = FindMethod(G.cMeleeUpg, "svc", 2);
     }
-    G.cPerks = FindClass("", "btd");
+    G.cPerks = FindClass("", "btf");
     if (G.cPerks) {
-        G.mPerkGive = FindMethod(G.cPerks, "tgo", 1);
-        G.mPerkHas  = FindMethod(G.cPerks, "tgi", 1);
-        G.mPerkName = FindMethod(G.cPerks, "tgn", 1);
+        G.mPerkGive = FindMethod(G.cPerks, "thd", 1);
+        G.mPerkHas  = FindMethod(G.cPerks, "tgx", 1);
+        G.mPerkName = FindMethod(G.cPerks, "thc", 1);
     }
-    G.cOpticsCat = FindClass("", "xs");
+    G.cOpticsCat = FindClass("", "xt");
     G.cPlayerOptic = FindClass("Brutalist.Guns", "PlayerOptic");
     if (G.cPlayerOptic) {
         G.mOpticEquip = FindMethod(G.cPlayerOptic, "Equip", 3);
@@ -1013,53 +1013,53 @@ static bool ResolveAll(bool firstTime) {
     L("resolve extra cards wpn=%p(%p) melee=%p(%p) perks=%p(%p) optics=%p(%p)",
       (void*)G.cBjw, (void*)G.mWpnUpgApply, (void*)G.cMeleeUpg, (void*)G.mMeleeUpgApply,
       (void*)G.cPerks, (void*)G.mPerkGive, (void*)G.cPlayerOptic, (void*)G.mOpticEquip);
-    G.cBoj = FindClass("", "bwl");
-    G.cBni = FindClass("", "bvl");
-    G.cBvy = FindClass("", "cdy");
-    G.cBwk = FindClass("", "cek");
-    G.cBwl = FindClass("", "cel");
-    G.cBwm = FindClass("", "cem");
-    G.cBwn = FindClass("", "cen");
-    G.cBwo = FindClass("", "ceo");
-    G.cBnh = FindClass("", "bvk");
-    G.cBmq = FindClass("", "but");
+    G.cBoj = FindClass("", "bwn");
+    G.cBni = FindClass("", "bvn");
+    G.cBvy = FindClass("", "cea");
+    G.cBwk = FindClass("", "cem");
+    G.cBwl = FindClass("", "cen");
+    G.cBwm = FindClass("", "ceo");
+    G.cBwn = FindClass("", "cep");
+    G.cBwo = FindClass("", "ceq");
+    G.cBnh = FindClass("", "bvm");
+    G.cBmq = FindClass("", "buv");
     G.cCq = FindClass("", "cq");
     G.cBz = FindClass("", "bz");
-    if (G.cBz) G.mBzSetSpeed = FindMethod(G.cBz, "cxj", 2);
-    G.cBub = FindClass("", "bub");
+    if (G.cBz) G.mBzSetSpeed = FindMethod(G.cBz, "cxl", 2);
+    G.cBub = FindClass("", "bud");
     if (G.cBub) G.mBubSpawn = FindMethod(G.cBub, "Spawn", 10);
     G.cGate = FindClass("Brutalist.Dungeon", "DungeonGate");
     if (G.cGate) G.mGateOpen = FindMethod(G.cGate, "Open", 0);
-    G.cFh = FindClass("", "xl");
+    G.cFh = FindClass("", "xm");
     if (G.cFh) {
-        G.mFhDya = FindMethod(G.cFh, "jiz", 0);
-        G.mFhRefill = FindMethod(G.cFh, "jkt", 0);
-        G.mFhMaxRes = FindMethod(G.cFh, "jkq", 1);
-        G.mGunGiveDzg = FindMethod(G.cFh, "jkg", 2);
-        G.mGunGiveDza = FindMethod(G.cFh, "jjz", 1);
+        G.mFhDya = FindMethod(G.cFh, "jjg", 0);
+        G.mFhRefill = FindMethod(G.cFh, "jla", 0);
+        G.mFhMaxRes = FindMethod(G.cFh, "jkx", 1);
+        G.mGunGiveDzg = FindMethod(G.cFh, "jkn", 2);
+        G.mGunGiveDza = FindMethod(G.cFh, "jkg", 1);
         G.mGunGiveDzv = FindMethod(G.cFh, "Equip", 2);
     }
-    G.cZk = FindClass("", "zk");
+    G.cZk = FindClass("", "zl");
     if (G.cZk) {
-        G.fZkMap = FindField(G.cZk, "blma");
-        G.mZkMount = FindMethod(G.cZk, "kil", 3);
+        G.fZkMap = FindField(G.cZk, "blmu");
+        G.mZkMount = FindMethod(G.cZk, "kix", 3);
     }
-    G.cYt = FindClass("", "yt");
+    G.cYt = FindClass("", "yu");
     if (G.cYt) {
         G.mYtAll = FindMethod(G.cYt, "All", 0);
-        G.mYtGet = FindMethod(G.cYt, "kdp", 1);
+        G.mYtGet = FindMethod(G.cYt, "kdw", 1);
     }
     G.cModSync = FindClass("Brutalist.Modding", "ModdedSync");
     if (G.cModSync) {
-        G.fModSyncGuns = FindField(G.cModSync, "bfhc");
+        G.fModSyncGuns = FindField(G.cModSync, "bfhw");
     }
     if (firstTime) {
-        L("resolve mod guns: zk=%p(blma=%p,kil=%p) yt=%p(All=%p,kdp=%p) modSync=%p(bfhc=%p)",
+        L("resolve mod guns: zl=%p(blmu=%p,kix=%p) yu=%p(All=%p,kdw=%p) modSync=%p(bfhw=%p)",
           (void*)G.cZk, (void*)G.fZkMap, (void*)G.mZkMount,
           (void*)G.cYt, (void*)G.mYtAll, (void*)G.mYtGet,
           (void*)G.cModSync, (void*)G.fModSyncGuns);
     }
-    if (G.cBjw) G.mBrzReapply = FindMethod(G.cBjw, "stc", 0);
+    if (G.cBjw) G.mBrzReapply = FindMethod(G.cBjw, "str", 0);
     G.cPhysics = FindClass("UnityEngine", "Physics");
     G.cCollider = FindClass("UnityEngine", "Collider");
     G.cRenderer = FindClass("UnityEngine", "Renderer");
@@ -1075,34 +1075,34 @@ static bool ResolveAll(bool firstTime) {
         G.mGoGetTr = FindMethod(G.cGameObject, "get_transform", 0);
     }
     if (G.cComp) G.mCompGetCh = FindMethod(G.cComp, "GetComponentsInChildren", 2);
-    G.cBcy = FindClass("", "bcy");
+    G.cBcy = FindClass("", "bda");
     if (G.cBcy) {
         G.mBcyCreate  = FindMethod(G.cBcy, "Create", 3);
         G.mBcyDestroy = FindMethod(G.cBcy, "Destroy", 0);
-        G.mBcySetGun  = FindMethod(G.cBcy, "msz", 1);
-        G.mBcySetTag  = FindMethod(G.cBcy, "mud", 1);
+        G.mBcySetGun  = FindMethod(G.cBcy, "mto", 1);
+        G.mBcySetTag  = FindMethod(G.cBcy, "mus", 1);
         G.mBcyAnimate = FindMethod(G.cBcy, "Animate", 8);
     }
     G.cQuat = FindClass("UnityEngine", "Quaternion");
     if (G.cQuat) G.mQuatEuler = FindMethod(G.cQuat, "Euler", 3);
-    G.cGunState = FindClass("ProceduralGuns", "cjy");
-    if (!G.cGunState) G.cGunState = FindClass("", "cjy");
-    G.cCamRig = FindClass("ProceduralGuns", "cjc");
-    if (!G.cCamRig) G.cCamRig = FindClass("", "cjc");
-    L("resolve gun state cjy=%p camRig=%p", (void*)G.cGunState, (void*)G.cCamRig);
+    G.cGunState = FindClass("ProceduralGuns", "cka");
+    if (!G.cGunState) G.cGunState = FindClass("", "cka");
+    G.cCamRig = FindClass("ProceduralGuns", "cje");
+    if (!G.cCamRig) G.cCamRig = FindClass("", "cje");
+    L("resolve gun state cka=%p camRig=%p", (void*)G.cGunState, (void*)G.cCamRig);
     if (G.cWaves) {
-        G.mWaveLcy = FindMethod(G.cWaves, "odl", 2);
-        G.mWaveLct = FindMethod(G.cWaves, "odg", 1);
-        G.mWaveHp  = FindMethod(G.cWaves, "odm", 1);
-        G.mWaveRate = FindMethod(G.cWaves, "odv", 1);
+        G.mWaveLcy = FindMethod(G.cWaves, "oea", 2);
+        G.mWaveLct = FindMethod(G.cWaves, "odv", 1);
+        G.mWaveHp  = FindMethod(G.cWaves, "oeb", 1);
+        G.mWaveRate = FindMethod(G.cWaves, "oek", 1);
         G.mWaveKillAll = FindMethod(G.cWaves, "KillAll", 0);
         G.mWaveBeginRound = FindMethod(G.cWaves, "BeginRound", 1);
     }
-    if (G.cCq) G.mCqCzl = FindMethod(G.cCq, "dhd", 1);
-    if (G.cBjw) G.mElemPki = FindMethod(G.cBjw, "ssw", 3);
+    if (G.cCq) G.mCqCzl = FindMethod(G.cCq, "dhf", 1);
+    if (G.cBjw) G.mElemPki = FindMethod(G.cBjw, "stl", 3);
     if (G.cBoj) {
-        G.mEliteSfj = FindMethod(G.cBoj, "vmb", 4);
-        G.mBwlCourier = FindMethod(G.cBoj, "vlg", 4);
+        G.mEliteSfj = FindMethod(G.cBoj, "vmq", 4);
+        G.mBwlCourier = FindMethod(G.cBoj, "vlv", 4);
         if (g_api.class_get_methods && g_api.method_get_param) {
             void* it = nullptr;
             while (const MethodInfo* m = g_api.class_get_methods(G.cBoj, &it)) {
@@ -1116,16 +1116,16 @@ static bool ResolveAll(bool firstTime) {
         }
     }
     if (G.cBni) {
-        G.mBvlSpawn = FindMethod(G.cBni, "uyn", 4);
-        G.mBvlBossCnt = FindMethod(G.cBni, "uzn", 1);
+        G.mBvlSpawn = FindMethod(G.cBni, "uzc", 4);
+        G.mBvlBossCnt = FindMethod(G.cBni, "vac", 1);
     }
-    if (G.cBnh) G.mBnhDrop = FindMethod(G.cBnh, "uwp", 1);
-    if (G.cBmq) G.mBmqDrop = FindMethod(G.cBmq, "ume", 1);
+    if (G.cBnh) G.mBnhDrop = FindMethod(G.cBnh, "uxe", 1);
+    if (G.cBmq) G.mBmqDrop = FindMethod(G.cBmq, "umt", 1);
     if (G.cGunState) {
-        G.mGunXvm = FindMethod(G.cGunState, "baxh", 0);
-        G.mGunXvn = FindMethod(G.cGunState, "baxi", 3);
-        G.mGunMaxMag = FindMethod(G.cGunState, "baub", 0);
-        G.mGunSetAmmo = FindMethod(G.cGunState, "bawp", 2);
+        G.mGunXvm = FindMethod(G.cGunState, "baxw", 0);
+        G.mGunXvn = FindMethod(G.cGunState, "baxx", 3);
+        G.mGunMaxMag = FindMethod(G.cGunState, "bauq", 0);
+        G.mGunSetAmmo = FindMethod(G.cGunState, "baxe", 2);
         FieldInfo* fm = FindField(G.cGunState, "ShotThroughLayers");
         if (fm) { int msk = 0; g_api.field_static_get_value(fm, &msk); G.shotThroughMask = msk; }
     }
@@ -1145,24 +1145,24 @@ static bool ResolveAll(bool firstTime) {
         }
     }
     if (G.cCamRig) {
-        G.mCamRecoil = FindMethod(G.cCamRig, "baqf", 3);
+        G.mCamRecoil = FindMethod(G.cCamRig, "baqu", 3);
         G.mCamPunch = FindMethod(G.cCamRig, "Shake", 3);
     }
     // Multiplayer & Steam Lobby resolution
     G.cNetPlayer = FindClass("Brutalist.Net", "NetPlayer");
     if (G.cNetPlayer) {
         G.fNetPlayerAll = FindField(G.cNetPlayer, "All");
-        G.fNetPlayerLocal = FindField(G.cNetPlayer, "<bmnb>k__BackingField");
-        G.mNpSync = FindMethod(G.cNetPlayer, "mmo", 0);
-        G.mNpSetPitch = FindMethod(G.cNetPlayer, "mnx", 1);
-        G.mNpDamage = FindMethod(G.cNetPlayer, "mns", 2);
-        G.mNpTeleport = FindMethod(G.cNetPlayer, "mmw", 2);
-        G.mNpCurGun = FindMethod(G.cNetPlayer, "mmq", 0);
+        G.fNetPlayerLocal = FindField(G.cNetPlayer, "<bmny>k__BackingField");
+        G.mNpSync = FindMethod(G.cNetPlayer, "mnd", 0);
+        G.mNpSetPitch = FindMethod(G.cNetPlayer, "mon", 1);
+        G.mNpDamage = FindMethod(G.cNetPlayer, "moi", 2);
+        G.mNpTeleport = FindMethod(G.cNetPlayer, "mnl", 2);
+        G.mNpCurGun = FindMethod(G.cNetPlayer, "mnf", 0);
     }
-    G.cBdn = FindClass("", "bdn");
-    if (G.cBdn) G.mBdnLobby = FindMethod(G.cBdn, "mzc", 0);
-    G.cBdf = FindClass("", "bdf");
-    if (G.cBdf) G.mBdfIsHost = FindMethod(G.cBdf, "mwh", 0);
+    G.cBdn = FindClass("", "bdp");
+    if (G.cBdn) G.mBdnLobby = FindMethod(G.cBdn, "mzr", 0);
+    G.cBdf = FindClass("", "bdh");
+    if (G.cBdf) G.mBdfIsHost = FindMethod(G.cBdf, "mww", 0);
     G.cLobby = FindClass("Steamworks.Data", "Lobby");
     if (G.cLobby) {
         G.mLobbyMembers = FindMethod(G.cLobby, "get_Members", 0);
@@ -1197,26 +1197,26 @@ static bool ResolveAll(bool firstTime) {
           (void*)G.cCq, (void*)G.mCqCzl, (void*)G.mWaveLct, (void*)G.mWaveKillAll, (void*)G.mWaveBeginRound,
           (void*)G.cBz, (void*)G.cGate, (void*)G.mGateOpen, (void*)G.cFh, (void*)G.mGunGiveDzg, (void*)G.mGunGiveDza);
     }
-    L("resolve score class bnl=%p", (void*)G.cScore);
-    G.cPlayer = FindClass("", "bts");
-    G.cBvv = FindClass("", "cdv");
-    G.cPower = FindClass("", "bnm");
-    G.cNetPower = FindClass("", "bbx");
-    G.cDowned = FindClass("", "bsk");
+    L("resolve score class bnn=%p", (void*)G.cScore);
+    G.cPlayer = FindClass("", "btu");
+    G.cBvv = FindClass("", "cdx");
+    G.cPower = FindClass("", "bno");
+    G.cNetPower = FindClass("", "bbz");
+    G.cDowned = FindClass("", "bsm");
     if (G.cPower) {
-        G.mPowerIsOn = FindMethod(G.cPower, "rah", 0);
-        G.mPowerTurnOn = FindMethod(G.cPower, "ral", 0);
+        G.mPowerIsOn = FindMethod(G.cPower, "rax", 0);
+        G.mPowerTurnOn = FindMethod(G.cPower, "rbb", 0);
     }
     if (G.cNetPower) {
-        G.mNetPowerOn = FindMethod(G.cNetPower, "lrb", 0);
+        G.mNetPowerOn = FindMethod(G.cNetPower, "lrq", 0);
     }
     if (G.cDowned) {
-        G.fDownedInst = FindField(G.cDowned, "buvu");
-        G.mDownedState = FindMethod(G.cDowned, "svx", 0);
-        G.mDownedSet = FindMethod(G.cDowned, "swy", 1);
+        G.fDownedInst = FindField(G.cDowned, "buwr");
+        G.mDownedState = FindMethod(G.cDowned, "swm", 0);
+        G.mDownedSet = FindMethod(G.cDowned, "sxn", 1);
     }
     if (G.cBvv) {
-        G.mBvvReviveGrace = FindMethod(G.cBvv, "ynn", 1);
+        G.mBvvReviveGrace = FindMethod(G.cBvv, "yoc", 1);
         G.mBvvRevive = FindMethod(G.cBvv, "Revive", 0);
         G.mBvvHeal = FindMethod(G.cBvv, "Heal", 1);
     }
@@ -1275,10 +1275,10 @@ static bool ResolveAll(bool firstTime) {
     if (firstTime) L("resolve setters: set_position=%p set_enabled=%p go=%p act=%p blb=%p", (void*)G.mSetPosition, (void*)G.mSetEnabled, (void*)G.mGetGameObject, (void*)G.mActiveInHierarchy, (void*)G.cBlb);
     if (G.cZombie) {
         G.fZombieAll = FindField(G.cZombie, "All");
-        G.mZombieEye = FindMethod(G.cZombie, "yqp", 0);
-        G.mZombieMaxHp = FindMethod(G.cZombie, "yqd", 0);
-        G.mZombieDie = FindMethod(G.cZombie, "yqt", 0);
-        if (firstTime) L("resolve zombie: all=%p yqp=%p yqd=%p yqt=%p", (void*)G.fZombieAll, (void*)G.mZombieEye, (void*)G.mZombieMaxHp, (void*)G.mZombieDie);
+        G.mZombieEye = FindMethod(G.cZombie, "yre", 0);
+        G.mZombieMaxHp = FindMethod(G.cZombie, "yqs", 0);
+        G.mZombieDie = FindMethod(G.cZombie, "yri", 0);
+        if (firstTime) L("resolve zombie: all=%p yre=%p yqs=%p yri=%p", (void*)G.fZombieAll, (void*)G.mZombieEye, (void*)G.mZombieMaxHp, (void*)G.mZombieDie);
     }
     if (G.cDev && firstTime) {
         G.mSetPoints = FindMethod(G.cDev, "SetPoints", 1);
@@ -1322,7 +1322,7 @@ static void RefreshPlayerBvv() {
     DWORD now = GetTickCount();
     if (G.bvv && UnityAlive(G.bvv) && !IsBadReadPtr(G.bvv, 0x88) && now - lastChk < 1000) return;
     lastChk = now;
-    FieldInfo* f = FindField(G.cBvv, "<cbfm>k__BackingField");
+    FieldInfo* f = FindField(G.cBvv, "<cbgj>k__BackingField");
     if (f) {
         void* v = nullptr;
         g_api.field_static_get_value(f, &v);
@@ -1503,10 +1503,10 @@ static void ApplyGod() {
     bool needHook = C.god || (fabsf(C.enemyDmgMul - 1.f) > 0.001f);
     if (needHook) {
         if (!g_yniHooked && !g_godPatched) {
-            const MethodInfo* mj = FindMethod(G.cBvv, "ynk", 1);
+            const MethodInfo* mj = FindMethod(G.cBvv, "ynz", 1);
             unsigned char* fj = mj ? *(unsigned char**)mj : nullptr;
             unsigned char* cave = EnsureCave();
-            // Verify exact 13-byte RIP-free prologue of cdv.ynk:
+            // Verify exact 13-byte RIP-free prologue of cdx.ynz:
             // 48 89 5C 24 08 | 57 | 48 81 EC 80 00 00 00
             if (fj && cave && !IsBadReadPtr(fj, 16) &&
                 fj[0] == 0x48 && fj[1] == 0x89 && fj[5] == 0x57 &&
@@ -1532,13 +1532,13 @@ static void ApplyGod() {
                 memcpy(pb + 1, &rel, 4);
                 bool ok = ApplyPatchBytes(PATCH_GOD_VKJ, fj, pb, 5);
                 g_yniHooked = ok;
-                L("cdv.ynk hook: fn=%p tramp=%p ok=%d (god=%d enemyDmg=%.2f)", (void*)fj, (void*)tramp, ok ? 1 : 0, C.god ? 1 : 0, C.enemyDmgMul);
+                L("cdx.ynz hook: fn=%p tramp=%p ok=%d (god=%d enemyDmg=%.2f)", (void*)fj, (void*)tramp, ok ? 1 : 0, C.god ? 1 : 0, C.enemyDmgMul);
             } else if (C.god) {
-                const MethodInfo* mk = FindMethod(G.cBvv, "ynp", 1);
+                const MethodInfo* mk = FindMethod(G.cBvv, "yoe", 1);
                 void* fk = mk ? *(void**)mk : nullptr;
                 int okK = PatchRet(PATCH_GOD_VKP, fk) ? 1 : 0;
                 int okJ = PatchRet(PATCH_GOD_VKJ, fj) ? 1 : 0;
-                L("god fallback patch: ynp=%p(%d) ynk=%p(%d)", fk, okK, (void*)fj, okJ);
+                L("god fallback patch: yoe=%p(%d) ynz=%p(%d)", fk, okK, (void*)fj, okJ);
                 g_godPatched = (okK || okJ);
             }
         }
@@ -2267,10 +2267,10 @@ static void RefreshCardSnapshotOnMainThread() {
     static FieldInfo* fBxru = nullptr;
     static FieldInfo* fBxwe = nullptr;
     static FieldInfo* fBxwg = nullptr;
-    if (!fBxrr) fBxrr = g_api.class_get_field_from_name(G.cPool, "bxru");
-    if (!fBxru) fBxru = g_api.class_get_field_from_name(G.cPool, "bxrx");
-    if (!fBxwe) fBxwe = g_api.class_get_field_from_name(G.cPool, "bxwh");
-    if (!fBxwg) fBxwg = g_api.class_get_field_from_name(G.cPool, "bxwj");
+    if (!fBxrr) fBxrr = g_api.class_get_field_from_name(G.cPool, "bxsr");
+    if (!fBxru) fBxru = g_api.class_get_field_from_name(G.cPool, "bxsu");
+    if (!fBxwe) fBxwe = g_api.class_get_field_from_name(G.cPool, "bxxe");
+    if (!fBxwg) fBxwg = g_api.class_get_field_from_name(G.cPool, "bxxg");
 
     if (fBxru) {
         void* ru = nullptr; g_api.field_static_get_value(fBxru, &ru);
@@ -2332,7 +2332,7 @@ static void RefreshCardSnapshotOnMainThread() {
     }
     if (G.cBjw) {
         static FieldInfo* fBuqe = nullptr;
-        if (!fBuqe) fBuqe = g_api.class_get_field_from_name(G.cBjw, "buqh");
+        if (!fBuqe) fBuqe = g_api.class_get_field_from_name(G.cBjw, "bure");
         void* arr = nullptr; if (fBuqe) g_api.field_static_get_value(fBuqe, &arr);
         if (arr && !IsBadReadPtr(arr, 0x20)) {
             int len = (int)g_api.array_length((Il2CppObject*)arr);
@@ -2363,7 +2363,7 @@ static void RefreshCardSnapshotOnMainThread() {
     }
     if (G.cMeleeUpg) {
         static FieldInfo* fBusm = nullptr;
-        if (!fBusm) fBusm = g_api.class_get_field_from_name(G.cMeleeUpg, "busp");
+        if (!fBusm) fBusm = g_api.class_get_field_from_name(G.cMeleeUpg, "butm");
         void* arr = nullptr; if (fBusm) g_api.field_static_get_value(fBusm, &arr);
         if (arr && !IsBadReadPtr(arr, 0x20)) {
             int len = (int)g_api.array_length((Il2CppObject*)arr);
@@ -2446,7 +2446,7 @@ static void RefreshCardSnapshotOnMainThread() {
     }
     if (G.cOpticsCat && G.mOpticEquip) {
         static FieldInfo* fBkhd = nullptr;
-        if (!fBkhd) fBkhd = g_api.class_get_field_from_name(G.cOpticsCat, "bkhg");
+        if (!fBkhd) fBkhd = g_api.class_get_field_from_name(G.cOpticsCat, "bkhz");
         void* arr = nullptr; if (fBkhd) g_api.field_static_get_value(fBkhd, &arr);
         if (arr && !IsBadReadPtr(arr, 0x20)) {
             int len = (int)g_api.array_length((Il2CppObject*)arr);
@@ -2728,7 +2728,7 @@ static void RunMtQueueOneTick() {
             // Auto-grant prerequisite first on its own tick so only 1 bve.uuv runs per frame
             std::string preId = ReadIl2CppAscii(Rd<void*>(card, 0x38), 96);
             if (!preId.empty() && QueryCardStacksMT(preId) <= 0) {
-                SetStB(G.cPool, "bxwe", 0);
+                SetStB(G.cPool, "bxxb", 0);
                 Il2CppString* spre = g_api.string_new(preId.c_str());
                 if (spre) {
                     void* pa[1] = { spre };
@@ -2747,7 +2747,7 @@ static void RunMtQueueOneTick() {
 
             // Multi-element unlock: clear single-element lock AND register element in bve.bxrt via bve.uuo
             unsigned char elem = Rd<unsigned char>(card, 0x40);
-            SetStB(G.cPool, "bxwe", 0);
+            SetStB(G.cPool, "bxxb", 0);
             if (elem != 0 && G.mCardUnlockElem) {
                 unsigned char el = elem;
                 void* ea[1] = { &el };
@@ -2762,7 +2762,7 @@ static void RunMtQueueOneTick() {
             int ownedUnique = 0;
             {
                 static FieldInfo* fRu = nullptr;
-                if (!fRu && G.cPool) fRu = g_api.class_get_field_from_name(G.cPool, "bxrx");
+                if (!fRu && G.cPool) fRu = g_api.class_get_field_from_name(G.cPool, "bxsu");
                 void* ru = nullptr; if (fRu) g_api.field_static_get_value(fRu, &ru);
                 if (ru && !IsBadReadPtr(ru, 0x20)) ownedUnique = Rd<int>(ru, 0x18);
             }
@@ -2831,7 +2831,7 @@ static void RunMtQueueOneTick() {
                 L("extra card [MT]: bve.uvc(BoostStat=%d) exc=%p", val, (void*)exc);
             } else if (kind == EX_OPTIC && G.cPlayerOptic && G.mOpticEquip && g_api.string_new) {
                 static FieldInfo* fOptInst = nullptr;
-                if (!fOptInst) fOptInst = g_api.class_get_field_from_name(G.cPlayerOptic, "<bkjv>k__BackingField");
+                if (!fOptInst) fOptInst = g_api.class_get_field_from_name(G.cPlayerOptic, "<bkkr>k__BackingField");
                 void* po = nullptr; if (fOptInst) g_api.field_static_get_value(fOptInst, &po);
                 if (po && UnityAlive(po)) {
                     Il2CppString* sid = g_api.string_new(job.str.c_str());
@@ -3049,7 +3049,7 @@ static void RunMtQueueOneTick() {
         } else if (job.kind == MT_REVIVE) {
             void* bvv = G.bvv;
             if (G.cBvv) {
-                FieldInfo* f = FindField(G.cBvv, "<cbfm>k__BackingField");
+                FieldInfo* f = FindField(G.cBvv, "<cbgj>k__BackingField");
                 if (f) {
                     void* v = nullptr;
                     g_api.field_static_get_value(f, &v);
@@ -4514,18 +4514,18 @@ static void ApplyElementChance() {
     static float lastPct = -1.f;
     if (C.elemOverride) {
         if (!S.haveBmt && G.cBmt) {
-            S.bmtV = StB(G.cBmt, "bxiy");
-            S.bmtW = StB(G.cBmt, "bxiz");
-            S.bmtX = StB(G.cBmt, "bxja");
+            S.bmtV = StB(G.cBmt, "bxjv");
+            S.bmtW = StB(G.cBmt, "bxjw");
+            S.bmtX = StB(G.cBmt, "bxjx");
             S.haveBmt = true;
         }
         if (G.cBmt) {
-            SetStB(G.cBmt, "bxiy", 1);
-            SetStB(G.cBmt, "bxiz", 1);
-            SetStB(G.cBmt, "bxja", 1);
+            SetStB(G.cBmt, "bxjv", 1);
+            SetStB(G.cBmt, "bxjw", 1);
+            SetStB(G.cBmt, "bxjx", 1);
         }
         if (G.cPool) {
-            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxwf");
+            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxxc");
             if (fb) {
                 Il2CppObject* arr = nullptr;
                 g_api.field_static_get_value(fb, &arr);
@@ -4552,12 +4552,12 @@ static void ApplyElementChance() {
         lastPct = -1.f;
         RestorePatch(PATCH_ELEM_PKI);
         if (S.haveBmt && G.cBmt) {
-            SetStB(G.cBmt, "bxiy", S.bmtV);
-            SetStB(G.cBmt, "bxiz", S.bmtW);
-            SetStB(G.cBmt, "bxja", S.bmtX);
+            SetStB(G.cBmt, "bxjv", S.bmtV);
+            SetStB(G.cBmt, "bxjw", S.bmtW);
+            SetStB(G.cBmt, "bxjx", S.bmtX);
         }
         if (S.haveBnbElem && G.cPool) {
-            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxwf");
+            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxxc");
             if (fb) {
                 Il2CppObject* arr = nullptr;
                 g_api.field_static_get_value(fb, &arr);
@@ -4582,7 +4582,7 @@ static void ApplyBuffDrop() {
         float pct = std::max(0.f, std::min(100.f, C.buffDropPct));
         float* pChance = (float*)(cave + 0x00);
         *pChance = (pct >= 99.9f) ? 1.01f : (pct <= 0.1f ? -1.0f : (pct / 100.f));
-        if (pct <= 0.1f && G.cBmq) SetStB(G.cBmq, "bxhb", 0); // clear pity drop flag when 0%
+        if (pct <= 0.1f && G.cBmq) SetStB(G.cBmq, "bxhy", 0); // clear pity drop flag when 0%
         if (!wasOn) {
             unsigned char* fn = *(unsigned char**)G.mBmqDrop;
             if (fn && !IsBadReadPtr(fn, 0x380)) {
@@ -4718,7 +4718,7 @@ static void ApplyScoreBoost() {
         s_lastHit = s_lastKill = s_lastHead = -1;
         if (GetTickCount() - lastFind < 500) return;
         lastFind = GetTickCount();
-        FieldInfo* fs = FindField(G.cScore, "<brkl>k__BackingField");
+        FieldInfo* fs = FindField(G.cScore, "<brli>k__BackingField");
         if (fs) {
             void* p = nullptr;
             g_api.field_static_get_value(fs, &p);
@@ -4786,7 +4786,7 @@ static unsigned char* FindCallBeforeMovd(unsigned char* fn, uintptr_t targetAddr
 static void ApplySelfPointsMul() {
     static bool wasOn = false;
     static float lastMul = 1.f;
-    if (!G.mScoreEie || !G.mScoreNqf || !G.mCardPtsMul) return;
+    if (!G.mScoreEie || !G.mCardPtsMul) return;
     float mul = std::max(0.1f, std::min(100.f, C.selfPointsMul));
     bool wantOn = (fabsf(mul - 1.0f) > 0.005f);
     if (wantOn) {
@@ -4797,9 +4797,9 @@ static void ApplySelfPointsMul() {
         if (!wasOn) {
             void* fnRlk = *(void**)G.mCardPtsMul;
             unsigned char* fnEie = *(unsigned char**)G.mScoreEie;
-            unsigned char* fnNqf = *(unsigned char**)G.mScoreNqf;
+            unsigned char* fnNqf = G.mScoreNqf ? *(unsigned char**)G.mScoreNqf : nullptr;
             unsigned char* siteE = FindCallBeforeMovd(fnEie, (uintptr_t)fnRlk);
-            unsigned char* siteN = FindCallBeforeMovd(fnNqf, (uintptr_t)fnRlk);
+            unsigned char* siteN = fnNqf ? FindCallBeforeMovd(fnNqf, (uintptr_t)fnRlk) : nullptr;
             if (siteE || siteN) {
                 unsigned char* code = cave + 0xB0;
                 int k = 0;
@@ -5645,7 +5645,7 @@ static void* FhInst() {
         Il2CppObject* r = InvokeObj(G.mFhDya, nullptr, nullptr, nullptr);
         if (r && UnityAlive(r) && !IsBadReadPtr(r, 0x168)) { cached = r; return cached; }
     }
-    FieldInfo* fb = FindField(G.cFh, "<bjxv>k__BackingField");
+    FieldInfo* fb = FindField(G.cFh, "<bjyo>k__BackingField");
     if (fb) {
         void* v = nullptr;
         g_api.field_static_get_value(fb, &v);
@@ -6951,7 +6951,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         }
     }
 
-    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.5  |  目标 %d", L"v3.5  |  目標 %d", L"v3.5  |  Targets %d"), (int)g_targets.size());
+    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.5.3  |  目标 %d", L"v3.5.3  |  目標 %d", L"v3.5.3  |  Targets %d"), (int)g_targets.size());
     Text(g, vbuf, RectF(x + mw - 256, y + 6, 232, 50), TextC(), g_fontSB, false, true);
 
     // Header drag trigger (exclude language pill rect)
@@ -8190,12 +8190,12 @@ static void SaveAndRestore() {
     }
     g_activeGun = nullptr;
     if (S.haveBmt && G.cBmt) {
-        SetStB(G.cBmt, "bxiy", S.bmtV);
-        SetStB(G.cBmt, "bxiz", S.bmtW);
-        SetStB(G.cBmt, "bxja", S.bmtX);
+        SetStB(G.cBmt, "bxjv", S.bmtV);
+        SetStB(G.cBmt, "bxjw", S.bmtW);
+        SetStB(G.cBmt, "bxjx", S.bmtX);
     }
     if (S.haveBnbElem && G.cPool) {
-        FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxwf");
+        FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxxc");
         if (fb) {
             Il2CppObject* arr = nullptr;
             g_api.field_static_get_value(fb, &arr);
@@ -8291,17 +8291,31 @@ static bool InstallTickHook() {
 }
 
 static DWORD WINAPI Worker(LPVOID) {
+    // Singleton guard & named unload event (compatible with ModHub precise unload/reload)
+    HANDLE hUnloadEv = CreateEventW(nullptr, TRUE, FALSE, L"Local\\MortuusMod_Unload");
+    HANDLE hAliveMtx = CreateMutexW(nullptr, TRUE, L"Local\\MortuusMod_Alive");
+    if (hAliveMtx && GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (hUnloadEv) SetEvent(hUnloadEv);
+        WaitForSingleObject(hAliveMtx, 2500);
+    }
+    if (hUnloadEv) ResetEvent(hUnloadEv);
+    auto releaseSync = [&]() {
+        if (hAliveMtx) { ReleaseMutex(hAliveMtx); CloseHandle(hAliveMtx); hAliveMtx = nullptr; }
+        if (hUnloadEv) { CloseHandle(hUnloadEv); hUnloadEv = nullptr; }
+    };
+
     L("== MortuusMod init ==");
     for (int w = 0; w < 80; ++w) {
+        if (hUnloadEv && WaitForSingleObject(hUnloadEv, 0) == WAIT_OBJECT_0) { releaseSync(); FreeLibraryAndExitThread(g_self, 0); return 0; }
         if (GetModuleHandleA("GameAssembly.dll") && FindWindowW(L"UnityWndClass", nullptr)) break;
         Sleep(250);
     }
-    if (!Il2CppBind()) { L("bind failed (%d missing) — aborting", g_bindMissing); return 1; }
+    if (!Il2CppBind()) { L("bind failed (%d missing) — aborting", g_bindMissing); releaseSync(); return 1; }
     for (int w = 0; w < 20 && !g_api.domain_get(); ++w) Sleep(250);
     if (!g_api.domain_get()) { Sleep(1500); }
     g_api.thread_attach(g_api.domain_get());
     L("bind ok, domain=%p", (void*)g_api.domain_get());
-    if (!ResolveAll(true)) { L("resolve failed"); return 1; }
+    if (!ResolveAll(true)) { L("resolve failed"); releaseSync(); return 1; }
     L("screen: Screen=%dx%d cam=%dx%d", G.scrW, G.scrH, G.pixW, G.pixH);
     if (G.cCamera && G.cam) {
         const MethodInfo* mpr = FindMethod(G.cCamera, "get_pixelRect", 0);
@@ -8362,6 +8376,11 @@ static DWORD WINAPI Worker(LPVOID) {
     long renderMsSum = 0; int renderFrames = 0;
     ULONGLONG lastCombat = 0;
     while (g_running) {
+        if (hUnloadEv && WaitForSingleObject(hUnloadEv, 0) == WAIT_OBJECT_0) {
+            L("Unload event signaled — unloading");
+            g_running = false;
+            break;
+        }
         ULONGLONG now = (ULONGLONG)GetTickCount();
         g_game = FindWindowW(L"UnityWndClass", nullptr);
         if (!g_game) g_game = (HWND)0;
@@ -8616,6 +8635,7 @@ static DWORD WINAPI Worker(LPVOID) {
     if (g_cavePage) { VirtualFree(g_cavePage, 0, MEM_RELEASE); g_cavePage = nullptr; }
     SaveAndRestore();
     if (g_ov) { DestroyWindow(g_ov); g_ov = nullptr; }
+    UnregisterClassW(L"MortuusModOverlay", g_self);
     DestroySurface();
     if (g_colorSvBmp) { delete g_colorSvBmp; g_colorSvBmp = nullptr; }
     if (g_colorHueBmp) { delete g_colorHueBmp; g_colorHueBmp = nullptr; }
@@ -8627,6 +8647,7 @@ static DWORD WINAPI Worker(LPVOID) {
     GdiplusShutdown(g_gdiplus);
     L("== MortuusMod unloaded cleanly ==");
     if (g_log) { fclose(g_log); g_log = nullptr; }
+    releaseSync();
     FreeLibraryAndExitThread(g_self, 0);
     return 0;
 }
@@ -8635,8 +8656,17 @@ BOOL APIENTRY DllMain(HMODULE h, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_self = h;
         DisableThreadLibraryCalls(h);
-        CreateDirectoryA("c:\\Users\\cxk\\Desktop\\mortuus\\out", nullptr);
-        { char lp[512]; wsprintfA(lp, "c:\\Users\\cxk\\Desktop\\mortuus\\out\\mod_%p_%lu.log", (void*)h, (unsigned long)GetTickCount()); LogInit(lp); }
+        {
+            char base[MAX_PATH] = {};
+            if (GetEnvironmentVariableA("LOCALAPPDATA", base, MAX_PATH - 40) > 0) {
+                char dir[MAX_PATH] = {};
+                wsprintfA(dir, "%s\\MortuusMod", base);
+                CreateDirectoryA(dir, nullptr);
+                char lp[MAX_PATH] = {};
+                wsprintfA(lp, "%s\\mod.log", dir);
+                LogInit(lp);
+            }
+        }
         L("DllMain attach, hmod=%p", (void*)h);
         InitializeCriticalSection(&g_targLock); g_targLockInit = true;
         InitializeCriticalSection(&g_visLock); g_visLockInit = true;

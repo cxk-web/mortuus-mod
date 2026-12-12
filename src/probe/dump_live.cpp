@@ -55,7 +55,7 @@ static void Log(const char* fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    if (FILE* f = fopen("c:\\Users\\cxk\\Desktop\\mortuus\\out\\dump_live.log", "a")) {
+    if (FILE* f = fopen("C:\\Users\\cxk\\Desktop\\fanzhongli\\mortuus\\out\\dump_live_20261210.log", "a")) {
         fprintf(f, "%s\n", buf);
         fclose(f);
     }
@@ -125,7 +125,7 @@ static void DumpClass(Il2CppClass* k, const char* image) {
 }
 
 static DWORD WINAPI Worker(LPVOID) {
-    CreateDirectoryA("c:\\Users\\cxk\\Desktop\\mortuus\\out", nullptr);
+    CreateDirectoryA("C:\\Users\\cxk\\Desktop\\fanzhongli\\mortuus\\out", nullptr);
     if (!Il2CppBind()) {
         Log("[dump_live] Il2CppBind failed");
         FreeLibraryAndExitThread(g_self, 1);
@@ -138,7 +138,7 @@ static DWORD WINAPI Worker(LPVOID) {
         return 1;
     }
     g_api.thread_attach(dom);
-    const char* outPath = "c:\\Users\\cxk\\Desktop\\mortuus\\out\\dump_new.txt";
+    const char* outPath = "C:\\Users\\cxk\\Desktop\\fanzhongli\\mortuus\\out\\dump_20261210.txt";
     g_out = fopen(outPath, "wb");
     if (!g_out) {
         Log("[dump_live] fopen failed");
