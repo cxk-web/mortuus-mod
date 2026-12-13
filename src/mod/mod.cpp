@@ -37,9 +37,9 @@ static void L(const char* fmt, ...) {
 
 // ------------------------------------------------------------------ il2cpp binding
 Il2CppApi g_api{};
-typedef uint32_t(__cdecl* FnGcHandleNew)(Il2CppObject*, bool);
-typedef Il2CppObject*(__cdecl* FnGcHandleGet)(uint32_t);
-typedef void(__cdecl* FnGcHandleFree)(uint32_t);
+typedef uintptr_t(__cdecl* FnGcHandleNew)(Il2CppObject*, bool);
+typedef Il2CppObject*(__cdecl* FnGcHandleGet)(uintptr_t);
+typedef void(__cdecl* FnGcHandleFree)(uintptr_t);
 static FnGcHandleNew  g_gcNew  = nullptr;
 static FnGcHandleGet  g_gcGet  = nullptr;
 static FnGcHandleFree g_gcFree = nullptr;
@@ -391,6 +391,53 @@ struct Game {
     FieldInfo*   fBwnLiving = nullptr;        // bwn.Living (static List<bwn>)
     FieldInfo*   fBvnJugs = nullptr;          // bvn.Juggernauts (static List<bvn>)
     const MethodInfo* mRaycast4 = nullptr;    // Physics.Raycast(Vector3, Vector3, out RaycastHit, float)
+    // v3.7 Targeted Co-op, Avatar Look, Zombie Scale, Environment, Weather, Freecam & TimeScale
+    const MethodInfo* mTrGetScale = nullptr;  // Transform.get_localScale()
+    const MethodInfo* mTrSetScale = nullptr;  // Transform.set_localScale(Vector3)
+    const MethodInfo* mNpNetId = nullptr;     // NetPlayer.mms() -> uint32
+    const MethodInfo* mNpReviveCmd = nullptr; // NetPlayer.mof(uint32) -> void (CmdFinishRevive)
+    const MethodInfo* mNpReviveRpc = nullptr; // NetPlayer.moc(uint32, bool) -> void
+    const MethodInfo* mNpReviveTarget = nullptr; // NetPlayer.moe(conn, string, bool) -> void (TargetRpc)
+    const MethodInfo* mNpDamage3 = nullptr;   // NetPlayer.mol(float, Vector3, GameObject) -> void (TargetRpc)
+    const MethodInfo* mNpSetPoints = nullptr; // NetPlayer.mqb(int) -> void (SyncVar Points)
+    const MethodInfo* mNpSetEarned = nullptr; // NetPlayer.mqn(int) -> void (SyncVar Earned)
+    const MethodInfo* mNpSetLook = nullptr;   // NetPlayer.mno(string) -> void
+    const MethodInfo* mBdaSetLookBwv = nullptr; // bda.dbj(bwv) -> void
+    const MethodInfo* mBdaSetLookStr = nullptr; // bda.bfz(string) -> void
+    Il2CppClass* cBwv = nullptr;              // bwv (avatar look model)
+    const MethodInfo* mBwvCtor = nullptr;     // bwv..ctor()
+    const MethodInfo* mBwvWear = nullptr;     // bwv.Wear(LookPiece, bool)
+    const MethodInfo* mBwvToStr = nullptr;    // bwv.vwg() -> string
+    const MethodInfo* mBwvFromStr = nullptr;  // bwv.vwh(string) -> bwv
+    Il2CppClass* cBxb = nullptr;              // bxb (global local look customization profile)
+    const MethodInfo* mBxbGetLook = nullptr;  // bxb.vxd() -> bwv
+    const MethodInfo* mBxbSetLookStr = nullptr; // bxb.vxm(string) -> void
+    FieldInfo*   fPowerUpTimers = nullptr;    // PowerUpEffects.bxcv (static float[])
+    Il2CppClass* cWeather = nullptr;          // Brutalist.Dungeon.Weather
+    const MethodInfo* mWeatherSnp = nullptr;  // Weather.snp(WeatherOp, WeatherKind, bool)
+    const MethodInfo* mWeatherSnq = nullptr;  // Weather.snq(WeatherKind, bool)
+    Il2CppClass* cLightingRig = nullptr;      // Brutalist.Dungeon.LightingRig
+    const MethodInfo* mLightingRie = nullptr; // LightingRig.rie(ref LightingState)
+    Il2CppClass* cCinemaPost = nullptr;       // Brutalist.Style.Cinema.CinemaPostFeature
+    FieldInfo*   fCinemaFroxelFog = nullptr;  // FroxelFog (static bool)
+    Il2CppClass* cBoe = nullptr;              // boe (LightingRig manager)
+    FieldInfo*   fBoeInst = nullptr;          // <brtf>k__BackingField (static boe)
+    FieldInfo*   fBoeBalance = nullptr;       // Balance (static bool)
+    FieldInfo*   fBoeDarkLift = nullptr;      // DarkLift (static float)
+    Il2CppClass* cRenderSettings = nullptr;   // UnityEngine.RenderSettings
+    const MethodInfo* mRsGetFogDen = nullptr;
+    const MethodInfo* mRsSetFogDen = nullptr;
+    Il2CppClass* cTime = nullptr;             // UnityEngine.Time
+    const MethodInfo* mTimeGetScale = nullptr;
+    const MethodInfo* mTimeSetScale = nullptr;
+    const MethodInfo* mTimeGetFixed = nullptr;
+    const MethodInfo* mTimeSetFixed = nullptr;
+    Il2CppClass* cInput = nullptr;            // UnityEngine.Input (legacy fallback)
+    const MethodInfo* mInputAxisRaw = nullptr;// Input.GetAxisRaw(string)
+    Il2CppClass* cMouse = nullptr;            // UnityEngine.InputSystem.Mouse
+    const MethodInfo* mMouseCur = nullptr;    // Mouse.get_current()
+    const MethodInfo* mMouseDelta = nullptr;  // Pointer.get_delta() -> Vector2Control
+    const MethodInfo* mV2CtrlRead = nullptr;  // InputControl<Vector2>.ReadValue()
 
     Il2CppObject* cam = nullptr;
     Il2CppObject* camTr = nullptr;    // cached camera Transform
@@ -469,18 +516,18 @@ struct Config {
     int colEspHid    = 0xFF4E5C;
     bool pauseOverlay = false;   // 诊断用：完全停止叠层渲染，判断卡顿来源
     // Aimbot (Tab 1 - completely independent from Bullet Track)
-    bool aim = false, aimVisOnly = true, aimTrigger = false, aimDrawFov = true, aimDrawLine = true;
+    bool aim = false, aimVisOnly = true, aimTrigger = false, aimDrawFov = true, aimDrawLine = true, aim360 = false;
     int aimPriority = 0;         // 0 = 准星最近 (屏幕中心), 1 = 距离最近 (米数)
     int aimPart = 0;             // 0 = 头部, 1 = 胸部, 2 = 腿部
-    float aimFov = 220.f;        // 20..800 px
+    float aimFov = 220.f;        // 20..1500 px
     float aimStrength = 6.0f;    // 0.0..10.0 (10.0 = instant lock)
     int aimTriggerMode = 0;      // 0 = 开火, 1 = 开镜, 2 = 开火/开镜同时, 3 = 任何, 4 = 指定按键
     int aimKey = VK_LMENU;       // default Left Alt
     // Bullet Track (Tab 2 - independent silent-aim hook on ccb.xvn)
-    bool bt = false, btVisOnly = true, btDrawFov = true, btDrawLine = true;
+    bool bt = false, btVisOnly = true, btDrawFov = true, btDrawLine = true, bt360 = false;
     int btPriority = 0;          // 0 = 准星最近 (屏幕中心), 1 = 距离最近 (米数)
     int btPart = 0;              // 0 = 头部, 1 = 胸部, 2 = 腿部
-    float btFov = 260.f;         // 20..800 px
+    float btFov = 260.f;         // 20..1500 px
     float btChancePct = 100.f;   // 0..100% probability (default 100%, full lock on hit)
     int btTriggerMode = 0;       // 0 = 开火, 1 = 开镜, 2 = 开火/开镜同时, 3 = 任何, 4 = 指定按键
     int btKey = VK_LSHIFT;       // default Left Shift
@@ -524,7 +571,7 @@ struct Config {
     bool customMaxHpOn = false;
     float customMaxHp = 100.f;
     float playerSpeedMul = 1.f;    // 1.00..20.00 via bz.cxj
-    float dmgMul = 1.f, pointsMul = 1.f, selfPointsMul = 1.f;
+    float selfPointsMul = 1.f;     // Points multiplier via bnn.Add hook
     bool wantPerks = false, wantRefill = false, wantRevive = false, wantPower = false, wantDoors = false;
     bool autoPickCards = false;  // take every draft offer as soon as it appears
     bool wantAllCards = false;   // one-shot: apply every card in the pool
@@ -579,6 +626,37 @@ struct Config {
     bool wespVending = false;      // Default OFF to avoid clutter
     float wespMaxDist = 120.f;     // 20..300 m
     bool wespDist = true;
+    // v3.7 Battlefield HUD, Radar, Off-Screen Arrows, Teammate ESP & Crosshair
+    bool radarOn = false;          // 2D rotating minimap radar
+    int  radarPos = 0;             // 0=TL, 1=TR, 2=BL, 3=BR
+    float radarSize = 176.f;       // 120..260 px
+    float radarRange = 55.f;       // 20..120 m
+    bool offscreenArrows = false;  // Directional arrows for off-screen zombies
+    float offscreenRange = 65.f;   // 15..120 m
+    bool espTeammates = false;     // Teammate ESP with downed alert
+    int  colTeammate = 0x38D9FF;   // Cyan teammate ESP color
+    bool islandBuffs = true;       // Dynamic Island: active timed Buff countdowns
+    bool islandFps = true;         // Dynamic Island: live game FPS
+    bool crosshairOn = false;      // Standalone custom crosshair (ideal for 3rd person)
+    int  crosshairStyle = 0;       // 0=Cross, 1=Dot, 2=Cross+Dot
+    float crosshairSize = 10.f;    // 4..24 px
+    float crosshairGap = 4.f;      // 0..14 px
+    float crosshairThick = 2.f;    // 1..4 px
+    int  colCrosshair = 0x4DFF9E;  // Bright mint crosshair color
+    bool hitMarkerOn = false;      // Hit & headshot screen pulse feedback
+    // v3.7 Enemy Size Scaling & Avatar Look
+    float zombieScaleMul = 1.0f;   // 0.3..3.0 zombie model scale (antiCrash guarded)
+    int  lookPreset = 0;           // 0..5 avatar color theme preset
+    // v3.7 Environment, Weather, Freecam & Time Scale
+    bool noFog = false;            // Disable scene fog & Froxel volumetric fog
+    bool fullbright = false;       // High ambient fullbright night vision
+    int  weatherSel = 0;           // 0=Auto, 1=Standard, 2=Cloudy, 3=Rain, 4=Storm, 5=Snow, 6=Blizzard
+    bool freecamOn = false;        // Detached free camera (restores cleanly on OFF/END)
+    float freecamSpeed = 14.f;     // 2..50 m/s
+    int  freecamKey = 0;           // Global hotkey for Freecam toggle
+    bool timeScaleOn = false;      // Solo/Host only slow-mo / speed-up
+    float timeScale = 1.0f;        // 0.10..5.00x
+    int  timeScaleKey = 0;         // Global hotkey for TimeScale toggle
     // UI Language: 0 = Simplified Chinese (default), 1 = Traditional Chinese, 2 = English
     int uiLang = 0;
 };
@@ -656,9 +734,10 @@ static const CfgField kCfgFields[] = {
     { "aimTrigger",       CF_BOOL,  &C.aimTrigger,       0.f, 1.f },
     { "aimDrawFov",       CF_BOOL,  &C.aimDrawFov,       0.f, 1.f },
     { "aimDrawLine",      CF_BOOL,  &C.aimDrawLine,      0.f, 1.f },
+    { "aim360",           CF_BOOL,  &C.aim360,           0.f, 1.f },
     { "aimPriority",      CF_INT,   &C.aimPriority,      0.f, 1.f },
     { "aimPart",          CF_INT,   &C.aimPart,          0.f, 2.f },
-    { "aimFov",           CF_FLOAT, &C.aimFov,          20.f, 800.f },
+    { "aimFov",           CF_FLOAT, &C.aimFov,          20.f, 1500.f },
     { "aimStrength",      CF_FLOAT, &C.aimStrength,      0.f, 10.f },
     { "aimTriggerMode",   CF_INT,   &C.aimTriggerMode,   0.f, 4.f },
     { "aimKey",           CF_INT,   &C.aimKey,           1.f, 254.f },
@@ -666,9 +745,10 @@ static const CfgField kCfgFields[] = {
     { "btVisOnly",        CF_BOOL,  &C.btVisOnly,        0.f, 1.f },
     { "btDrawFov",        CF_BOOL,  &C.btDrawFov,        0.f, 1.f },
     { "btDrawLine",       CF_BOOL,  &C.btDrawLine,       0.f, 1.f },
+    { "bt360",            CF_BOOL,  &C.bt360,            0.f, 1.f },
     { "btPriority",       CF_INT,   &C.btPriority,       0.f, 1.f },
     { "btPart",           CF_INT,   &C.btPart,           0.f, 2.f },
-    { "btFov",            CF_FLOAT, &C.btFov,           20.f, 800.f },
+    { "btFov",            CF_FLOAT, &C.btFov,           20.f, 1500.f },
     { "btChancePct",      CF_FLOAT, &C.btChancePct,      0.f, 100.f },
     { "btTriggerMode",    CF_INT,   &C.btTriggerMode,    0.f, 4.f },
     { "btKey",            CF_INT,   &C.btKey,            1.f, 254.f },
@@ -713,8 +793,6 @@ static const CfgField kCfgFields[] = {
     { "customMaxHpOn",    CF_BOOL,  &C.customMaxHpOn,    0.f, 1.f },
     { "customMaxHp",      CF_FLOAT, &C.customMaxHp,      10.f, 999999.f },
     { "playerSpeedMul",   CF_FLOAT, &C.playerSpeedMul,   1.f, 20.f },
-    { "dmgMul",           CF_FLOAT, &C.dmgMul,           0.1f, 50.f },
-    { "pointsMul",        CF_FLOAT, &C.pointsMul,        0.1f, 100.f },
     { "selfPointsMul",    CF_FLOAT, &C.selfPointsMul,    0.1f, 100.f },
     { "loopMode",         CF_BOOL,  &C.loopMode,         0.f, 1.f },
     { "fly",              CF_BOOL,  &C.fly,              0.f, 1.f },
@@ -760,6 +838,34 @@ static const CfgField kCfgFields[] = {
     { "wespVending",      CF_BOOL,  &C.wespVending,      0.f, 1.f },
     { "wespMaxDist",      CF_FLOAT, &C.wespMaxDist,     20.f, 300.f },
     { "wespDist",         CF_BOOL,  &C.wespDist,         0.f, 1.f },
+    { "radarOn",          CF_BOOL,  &C.radarOn,          0.f, 1.f },
+    { "radarPos",         CF_INT,   &C.radarPos,         0.f, 3.f },
+    { "radarSize",        CF_FLOAT, &C.radarSize,      120.f, 260.f },
+    { "radarRange",       CF_FLOAT, &C.radarRange,      20.f, 120.f },
+    { "offscreenArrows",  CF_BOOL,  &C.offscreenArrows,  0.f, 1.f },
+    { "offscreenRange",   CF_FLOAT, &C.offscreenRange,  15.f, 120.f },
+    { "espTeammates",     CF_BOOL,  &C.espTeammates,     0.f, 1.f },
+    { "colTeammate",      CF_INT,   &C.colTeammate,      0.f, 16777215.f },
+    { "islandBuffs",      CF_BOOL,  &C.islandBuffs,      0.f, 1.f },
+    { "islandFps",        CF_BOOL,  &C.islandFps,        0.f, 1.f },
+    { "crosshairOn",      CF_BOOL,  &C.crosshairOn,      0.f, 1.f },
+    { "crosshairStyle",   CF_INT,   &C.crosshairStyle,   0.f, 2.f },
+    { "crosshairSize",    CF_FLOAT, &C.crosshairSize,    4.f, 24.f },
+    { "crosshairGap",     CF_FLOAT, &C.crosshairGap,     0.f, 14.f },
+    { "crosshairThick",   CF_FLOAT, &C.crosshairThick,   1.f, 4.f },
+    { "colCrosshair",     CF_INT,   &C.colCrosshair,     0.f, 16777215.f },
+    { "hitMarkerOn",      CF_BOOL,  &C.hitMarkerOn,      0.f, 1.f },
+    { "zombieScaleMul",   CF_FLOAT, &C.zombieScaleMul,   0.3f, 3.f },
+    { "lookPreset",       CF_INT,   &C.lookPreset,       0.f, 5.f },
+    { "noFog",            CF_BOOL,  &C.noFog,            0.f, 1.f },
+    { "fullbright",       CF_BOOL,  &C.fullbright,       0.f, 1.f },
+    { "weatherSel",       CF_INT,   &C.weatherSel,       0.f, 6.f },
+    { "freecamOn",        CF_BOOL,  &C.freecamOn,        0.f, 1.f },
+    { "freecamSpeed",     CF_FLOAT, &C.freecamSpeed,     2.f, 50.f },
+    { "freecamKey",       CF_INT,   &C.freecamKey,       0.f, 254.f },
+    { "timeScaleOn",      CF_BOOL,  &C.timeScaleOn,      0.f, 1.f },
+    { "timeScale",        CF_FLOAT, &C.timeScale,        0.1f, 5.f },
+    { "timeScaleKey",     CF_INT,   &C.timeScaleKey,     0.f, 254.f },
     { "uiLang",           CF_INT,   &C.uiLang,           0.f, 2.f },
 };
 
@@ -976,11 +1082,18 @@ static DWORD g_greyPenaltyToastUntil = 0;      // toast timer after -20 HP surpr
 struct MpPlayerInfo {
     std::string name;
     uint64_t steamId = 0;
+    uint32_t netId = 0;
     int slot = -1;
     bool isMe = false;
     bool isHost = false;
     bool hasMod = false;
     bool alive = true;
+    int lifeState = 0; // 0=Up, 1=Downed, 2=BledOut
+    float hp = 100.f, maxHp = 100.f;
+    int points = 0;
+    V3 pos{};
+    bool hasPos = false;
+    bool frozen = false;
     void* npPtr = nullptr;
 };
 struct MpSnapshot {
@@ -1000,6 +1113,81 @@ static bool CopyMpSnapshot(MpSnapshot* out) {
     *out = g_mpSnap;
     LeaveCriticalSection(&g_mpCs);
     return true;
+}
+// v3.7 Live Teammate Fast Snapshot (60Hz for Teammate ESP & 2D Radar)
+struct TeammateSnap {
+    void* npPtr = nullptr;
+    std::string name;
+    V3 pos{};
+    float hp = 100.f, maxHp = 100.f;
+    int lifeState = 0; // 0=Up, 1=Downed, 2=BledOut
+    bool alive = true;
+};
+static std::vector<TeammateSnap> g_mates;
+static CRITICAL_SECTION g_mateCs;
+static bool g_mateCsInit = false;
+// v3.7 Targeted Single-Player Co-op State & Controls
+static void* g_mpSelPtr = nullptr;
+static uint64_t g_mpSelSteamId = 0;
+static std::string g_mpSelName;
+static bool g_mpSelHasMod = false;
+static bool g_mpSelIsMe = false;
+static int g_mpSelIdx = 0;
+static bool g_mpSingleTpToFire = false;
+static bool g_mpSinglePullFire = false;
+static bool g_mpSingleReviveFire = false;
+static bool g_mpSinglePtsFire = false;
+static bool g_mpSingleFreezeFire = false;
+static bool g_mpSingleKillFire = false;
+static bool g_mpSingleSpecFire = false;
+static std::map<void*, V3> g_mpSingleFrozen; // per-player freeze targets (main thread)
+static uint64_t g_mySteamId = 0;
+static uint32_t g_mpCmdSeq = 0;
+static std::string g_pendingMpCmd;           // published on Steam Lobby "mm_cmd" (10Hz)
+static bool g_remoteFrozenMe = false;        // set by incoming "frz" command
+static V3 g_remoteFrozenPos{};
+static void* volatile g_spectateNp = nullptr;
+static std::string g_spectateName;
+static void QueueMpLobbyCmd(const char* op, uint64_t dstSteamId, V3 pos = V3{}, int ival = 0) {
+    char buf[160];
+    uint32_t seq = ++g_mpCmdSeq;
+    snprintf(buf, sizeof(buf), "s=%u;o=%s;d=%llu;x=%.2f;y=%.2f;z=%.2f;v=%d",
+             seq, op ? op : "", (unsigned long long)dstSteamId, pos.x, pos.y, pos.z, ival);
+    g_pendingMpCmd = buf;
+}
+// v3.7 HUD Telemetry (Dynamic Island Buffs/FPS + Hit/Headshot Marker)
+static float g_activeBuffSec[7] = {};
+static volatile LONG g_gameFps = 0;
+static volatile DWORD g_hitMarkerUntil = 0;
+static volatile LONG g_hitMarkerHead = 0;
+// v3.7 Freecam, TimeScale, Environment & Avatar Look State
+static bool g_bindFreecamKey = false;
+static bool g_bindTimeKey = false;
+static volatile LONG g_fcRawDx = 0, g_fcRawDy = 0;
+static bool g_weatherApplyFire = false;
+static bool g_lookPieces[7] = { true, true, true, true, true, true, true };
+static bool g_lookApplyFire = false;
+static bool g_lookResetFire = false;
+static std::string g_appliedLookStr;
+static bool g_hasAppliedLook = false;
+static void* volatile g_liveTpAvatar = nullptr;
+#define OFF_SCORE_INF   0x20
+#define OFF_SCORE_HIT   0x30
+#define OFF_SCORE_KILL  0x34
+#define OFF_SCORE_HEAD  0x38
+#define OFF_SCORE_PTS   0x40
+#define OFF_SCORE_EARN  0x44
+static void* g_scoreObj = nullptr;
+static bool g_scoreSaved = false;
+static unsigned char g_origScoreInf = 0;
+static int g_origScoreHit = 10, g_origScoreKill = 100, g_origScoreHead = 150;
+static std::wstring g_mpToast;
+static DWORD g_mpToastUntil = 0;
+static void SetMpToast(const std::wstring& msg, DWORD ms = 3500) {
+    if (g_bmCsInit) EnterCriticalSection(&g_bmCs);
+    g_mpToast = msg;
+    g_mpToastUntil = GetTickCount() + ms;
+    if (g_bmCsInit) LeaveCriticalSection(&g_bmCs);
 }
 static int g_colorPickIdx = -1;
 static float g_colorHue = 0.f, g_colorSat = 1.f, g_colorVal = 1.f;
@@ -1491,7 +1679,79 @@ static bool ResolveAll(bool firstTime) {
     }
     G.cPowerUpFx = FindClass("Brutalist.Dungeon", "PowerUpEffects");
     if (!G.cPowerUpFx) G.cPowerUpFx = FindClass("", "PowerUpEffects");
-    if (G.cPowerUpFx) G.mPowerUpUkj = FindMethod(G.cPowerUpFx, "ukj", 2);
+    if (G.cPowerUpFx) {
+        G.mPowerUpUkj = FindMethod(G.cPowerUpFx, "ukj", 2);
+        G.fPowerUpTimers = FindField(G.cPowerUpFx, "bxcv");
+    }
+    // v3.7 Symbols: Targeted Co-op, Avatar Look, Environment, Weather, LightingRig, RenderSettings & Time
+    if (G.cNetPlayer) {
+        G.mNpNetId        = FindMethod(G.cNetPlayer, "mms", 0);
+        G.mNpReviveCmd    = FindMethod(G.cNetPlayer, "mof", 1);
+        G.mNpReviveRpc    = FindMethod(G.cNetPlayer, "moc", 2);
+        G.mNpReviveTarget = FindMethod(G.cNetPlayer, "moe", 3);
+        G.mNpDamage3      = FindMethod(G.cNetPlayer, "mol", 3);
+        G.mNpSetPoints    = FindMethod(G.cNetPlayer, "mqb", 1);
+        G.mNpSetEarned    = FindMethod(G.cNetPlayer, "mqn", 1);
+        G.mNpSetLook      = FindMethod(G.cNetPlayer, "mno", 1);
+    }
+    if (G.cBcy) {
+        G.mBdaSetLookBwv = FindMethod(G.cBcy, "dbj", 1);
+        G.mBdaSetLookStr = FindMethod(G.cBcy, "bfz", 1);
+    }
+    G.cBwv = FindClass("", "bwv");
+    if (G.cBwv) {
+        G.mBwvCtor    = FindMethod(G.cBwv, ".ctor", 0);
+        G.mBwvWear    = FindMethod(G.cBwv, "Wear", 2);
+        G.mBwvToStr   = FindMethod(G.cBwv, "vwg", 0);
+        G.mBwvFromStr = FindMethod(G.cBwv, "vwh", 1);
+    }
+    G.cBxb = FindClass("", "bxb");
+    if (G.cBxb) {
+        G.mBxbGetLook    = FindMethod(G.cBxb, "vxd", 0);
+        G.mBxbSetLookStr = FindMethod(G.cBxb, "vxm", 1);
+    }
+    G.cWeather = FindClass("Brutalist.Dungeon", "Weather");
+    if (G.cWeather) {
+        G.mWeatherSnp = FindMethod(G.cWeather, "snp", 3);
+        G.mWeatherSnq = FindMethod(G.cWeather, "snq", 2);
+    }
+    G.cLightingRig = FindClass("Brutalist.Dungeon", "LightingRig");
+    if (G.cLightingRig) G.mLightingRie = FindMethod(G.cLightingRig, "rie", 1);
+    G.cCinemaPost = FindClass("Brutalist.Style.Cinema", "CinemaPostFeature");
+    if (G.cCinemaPost) G.fCinemaFroxelFog = FindField(G.cCinemaPost, "FroxelFog");
+    G.cBoe = FindClass("", "boe");
+    if (G.cBoe) {
+        G.fBoeInst     = FindField(G.cBoe, "<brtf>k__BackingField");
+        G.fBoeBalance  = FindField(G.cBoe, "Balance");
+        G.fBoeDarkLift = FindField(G.cBoe, "DarkLift");
+    }
+    G.cRenderSettings = FindClass("UnityEngine", "RenderSettings");
+    if (G.cRenderSettings) {
+        G.mRsGetFogDen   = FindMethod(G.cRenderSettings, "get_fogDensity", 0);
+        G.mRsSetFogDen   = FindMethod(G.cRenderSettings, "set_fogDensity", 1);
+    }
+    G.cTime = FindClass("UnityEngine", "Time");
+    if (G.cTime) {
+        G.mTimeGetScale = FindMethod(G.cTime, "get_timeScale", 0);
+        G.mTimeSetScale = FindMethod(G.cTime, "set_timeScale", 1);
+        G.mTimeGetFixed = FindMethod(G.cTime, "get_fixedDeltaTime", 0);
+        G.mTimeSetFixed = FindMethod(G.cTime, "set_fixedDeltaTime", 1);
+    }
+    G.cInput = FindClass("UnityEngine", "Input");
+    if (G.cInput) G.mInputAxisRaw = FindMethod(G.cInput, "GetAxisRaw", 1);
+    G.cMouse = FindClass("UnityEngine.InputSystem", "Mouse");
+    if (G.cMouse) {
+        G.mMouseCur   = FindMethod(G.cMouse, "get_current", 0);
+        G.mMouseDelta = FindMethod(G.cMouse, "get_delta", 0);
+    }
+    if (firstTime) {
+        L("resolve v37: np(id=%p,rev=%p/%p,look=%p) bwv=%p(%p,%p) weather=%p(%p) lrig=%p(%p) post=%p rs=%p(%p) time=%p(%p)",
+          (void*)G.mNpNetId, (void*)G.mNpReviveCmd, (void*)G.mNpReviveRpc, (void*)G.mNpSetLook,
+          (void*)G.cBwv, (void*)G.mBwvWear, (void*)G.mBwvToStr,
+          (void*)G.cWeather, (void*)G.mWeatherSnp, (void*)G.cLightingRig, (void*)G.mLightingRie,
+          (void*)G.fCinemaFroxelFog, (void*)G.cRenderSettings, (void*)G.mRsSetFogDen,
+          (void*)G.cTime, (void*)G.mTimeSetScale);
+    }
     if (G.cBub) {
         G.mBudUfb = FindMethod(G.cBub, "ufb", 3);
         G.mBudUfc = FindMethod(G.cBub, "ufc", 0);
@@ -1613,6 +1873,8 @@ static bool ResolveAll(bool firstTime) {
         G.mTrGetRot = FindMethod(G.cTr, "get_rotation", 0);
         G.mTrSetRot = FindMethod(G.cTr, "set_rotation", 1);
         G.mTrGetFwd = FindMethod(G.cTr, "get_forward", 0);
+        G.mTrGetScale = FindMethod(G.cTr, "get_localScale", 0);
+        G.mTrSetScale = FindMethod(G.cTr, "set_localScale", 1);
     }
     if (Il2CppClass* cb = FindClass("UnityEngine", "Behaviour")) { G.mSetEnabled = FindMethod(cb, "set_enabled", 1); G.mGetEnabled = FindMethod(cb, "get_enabled", 0); }
     if (firstTime) L("resolve setters: set_position=%p set_enabled=%p go=%p act=%p blb=%p", (void*)G.mSetPosition, (void*)G.mSetEnabled, (void*)G.mGetGameObject, (void*)G.mActiveInHierarchy, (void*)G.cBlb);
@@ -1706,6 +1968,7 @@ enum PatchId {
     PATCH_GHOST_BUD,
     PATCH_GHOST_BVN,
     PATCH_GHOST_BWN,
+    PATCH_LIGHTING_RIE,
     PATCH_COUNT
 };
 struct PatchSlot {
@@ -1996,6 +2259,7 @@ static void RefreshCamera() {
     }
 }
 static float g_vpMat[16] = {};
+static float g_camViewMat[16] = {};
 static volatile LONG g_vpSeq = 0;
 static volatile bool g_vpValid = false;
 static volatile bool g_vpDisabled = false;
@@ -2003,7 +2267,7 @@ static void* g_vpCamPtr = nullptr;
 
 static void UpdateCameraMatrixOnMainThread() {
     if (!g_running || g_vpDisabled || !G.mCamW2C || !G.mCamProj) return;
-    if (!C.esp && !C.wesp && !C.aim && !C.bt && !C.espRays) return;
+    if (!C.esp && !C.wesp && !C.aim && !C.bt && !C.espRays && !C.radarOn && !C.offscreenArrows && !C.espTeammates) return;
     Il2CppObject* cam = G.cam;
     if (!cam || !UnityAlive(cam)) { g_vpValid = false; return; }
     Il2CppObject* e1 = nullptr;
@@ -2026,6 +2290,7 @@ static void UpdateCameraMatrixOnMainThread() {
     }
     InterlockedIncrement(&g_vpSeq);
     memcpy(g_vpMat, vp, 64);
+    memcpy(g_camViewMat, v, 64);
     g_vpCamPtr = cam;
     g_vpValid = true;
     InterlockedIncrement(&g_vpSeq);
@@ -2074,6 +2339,7 @@ static V3 CameraPos() {
 // ------------------------------------------------------------------ zombies
 enum EnemyKind {
     EK_ZOMBIE = 0,
+    EK_GIANT,
     EK_LOPE,
     EK_SKITTER,
     EK_BLOATER,
@@ -2093,12 +2359,14 @@ struct EliteBounds {
     bool valid = false;
     bool hasHead = false;
     V3 headPos{};
+    bool hasChest = false;
+    V3 chestPos{};
 };
 
 struct Target {
     void* obj;
     V3 world; V3 frozen{}; bool hasFrozen = false; void* tr = nullptr;
-    float hp = 0, maxHp = 1; float dist = 0;
+    float hp = 0, maxHp = 1; float dist = 0; float scale = 1.f;
     V3 sh{}; V3 sf{}; bool onOk = false;   // screen-space cache
     bool hasExactBox = false;
     float bx1 = 0.f, by1 = 0.f, bx2 = 0.f, by2 = 0.f;
@@ -2117,12 +2385,16 @@ static V3 g_camPos{};                                // camera world position ca
 static bool g_aimHave = false;
 static int  g_aimDx = 0, g_aimDy = 0;
 static bool g_aimHasLock = false;
+static bool g_aimLockOnScreen = false;
 static float g_aimLockX = 0.f, g_aimLockY = 0.f;
 static bool g_aimLockVis = false;
 static bool g_btHasLock = false;
+static bool g_btLockOnScreen = false;
 static float g_btLockX = 0.f, g_btLockY = 0.f;
 struct BtCand {
     void* obj = nullptr;
+    int kind = EK_ZOMBIE;
+    int part = 0;
     V3 worldPos{};
     V3 vel{};
     DWORD stampMs = 0;
@@ -2291,6 +2563,7 @@ static int ClassifyEnemy(void* o) {
 
 static const wchar_t* EnemyKindLabel(int kind) {
     switch (kind) {
+        case EK_GIANT:       return T(L"巨型僵尸",       L"巨型殭屍",       L"GIANT");
         case EK_LOPE:        return T(L"LOPE [精英]",    L"LOPE [菁英]",    L"LOPE [ELITE]");
         case EK_SKITTER:     return T(L"SKITTER [精英]", L"SKITTER [菁英]", L"SKITTER [ELITE]");
         case EK_BLOATER:     return T(L"BLOATER [精英]", L"BLOATER [菁英]", L"BLOATER [ELITE]");
@@ -2306,36 +2579,199 @@ static const wchar_t* EnemyKindLabel(int kind) {
     }
 }
 
-static bool ComputeTargetGeometry(Target& t) {
-    V3 eye{};
-    if (!GetV3(G.mZombieEye, t.obj, &eye)) return false;
-    if (fabsf(eye.x) < 0.01f && fabsf(eye.z) < 0.01f) return false;
+// Reads exact live animated pose & tight world AABB directly from bud.bwus (ZombieState) + bud.bwva (17-part Matrix4x4[]).
+// Handles 0.30x..3.00x scaled zombies, native Giant Normal Zombies (BigParty), and close-range head-swaying animations!
+static bool ReadHordeZombiePose(void* btgObj, V3* outHead, V3* outChest, V3* outLegs,
+                                V3* outBoxCenter, V3* outBoxExtents, float* outScale,
+                                bool* outIsGiant, bool clampForHitbox) {
+    if (!btgObj || !G.cBlb || !g_api.object_get_class) return false;
+    if (g_api.object_get_class((Il2CppObject*)btgObj) != G.cBlb) return false;
+    if (IsBadReadPtr(btgObj, 0xFC)) return false;
+    void* bud = Rd<void*>(btgObj, 0xF0);
+    int idx = Rd<int>(btgObj, 0xF8);
+    if (!bud || idx < 0 || idx >= 640 || IsBadReadPtr(bud, 0x6E8)) return false;
 
-    t.world = eye;
+    void* zsBuf = Rd<void*>(bud, 0x648);
+    int zsLen = Rd<int>(bud, 0x650);
+    if (!zsBuf || idx >= zsLen || IsBadReadPtr((char*)zsBuf + (size_t)idx * 0xA4, 0xA4)) return false;
+    const char* zs = (const char*)zsBuf + (size_t)idx * 0xA4;
+    float px = 0.f, pz = 0.f, feetY = 0.f, realSc = 1.f;
+    memcpy(&px, zs + 0x00, 4);
+    memcpy(&pz, zs + 0x04, 4);
+    memcpy(&feetY, zs + 0x08, 4);
+    memcpy(&realSc, zs + 0x4C, 4);
+    if (!std::isfinite(px) || !std::isfinite(pz) || !std::isfinite(feetY)) return false;
+    if (fabsf(px) < 0.01f && fabsf(pz) < 0.01f) return false;
+    if (!std::isfinite(realSc) || realSc < 0.15f || realSc > 6.0f) realSc = 1.0f;
+
+    float activeMul = (g_mpIsHost || !g_hostPolicyAntiCrash) ? std::max(0.30f, std::min(3.00f, C.zombieScaleMul)) : 1.0f;
+    float baseSc = realSc / std::max(0.15f, activeMul);
+    if (outScale) *outScale = realSc;
+    if (outIsGiant) *outIsGiant = (baseSc > 1.22f);
+
+    // Fallback analytic skeleton around true ZombieState feetY * realScale
+    V3 head { px, feetY + 1.56f * realSc, pz };
+    V3 chest{ px, feetY + 1.12f * realSc, pz };
+    V3 legs { px, feetY + 0.58f * realSc, pz };
+    bool haveHead = false, haveNeck = false, haveChest = false, haveLegs = false;
+    V3 neckPos{};
+    V3 bmin{ px - 0.24f * realSc, feetY, pz - 0.24f * realSc };
+    V3 bmax{ px + 0.24f * realSc, feetY + 1.72f * realSc, pz + 0.24f * realSc };
+    bool haveAnyPart = false;
+
+    // Read live animated bone matrices from bud.bwva (part-major NativeArray<Matrix4x4>, stride 640, parts 0..16)
+    void* bwvaBuf = Rd<void*>(bud, 0x6C8);
+    int bwvaLen = Rd<int>(bud, 0x6D0);
+    if (bwvaBuf && bwvaLen >= 17 * 640 && !IsBadReadPtr(bwvaBuf, (size_t)(17 * 640) * 64)) {
+        const float* mats = (const float*)bwvaBuf;
+        auto readPart = [&](int p, V3* outPos) -> bool {
+            const float* m = mats + ((size_t)p * 640 + (size_t)idx) * 16;
+            float activeW = m[15];
+            if (!(activeW > 0.5f || activeW < -0.5f)) return false; // dismembered / inactive part
+            V3 pos{ m[12], m[13], m[14] };
+            if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z)) return false;
+            float maxOff = std::max(1.8f, 2.2f * realSc);
+            if (fabsf(pos.x - px) > maxOff || fabsf(pos.z - pz) > maxOff) return false;
+            if (pos.y < feetY - 0.6f * realSc || pos.y > feetY + 2.8f * realSc) return false;
+            *outPos = pos;
+            return true;
+        };
+
+        V3 p10{}, p9{}, p8{}, p7{}, p0{}, p1{}, p2{};
+        if (readPart(10, &p10)) { head = p10; haveHead = true; }
+        if (readPart(9, &p9))   { neckPos = p9; haveNeck = true; if (!haveHead) { head = p9; haveHead = true; } }
+        if (readPart(8, &p8))   { chest = p8; haveChest = true; }
+        else if (readPart(7, &p7)) { chest = p7; haveChest = true; }
+
+        bool ok1 = readPart(1, &p1), ok2 = readPart(2, &p2);
+        if (ok1 && ok2) {
+            legs = V3{ (p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f, (p1.z + p2.z) * 0.5f };
+            haveLegs = true;
+        } else if (readPart(0, &p0)) {
+            legs = p0; haveLegs = true;
+        }
+        (void)haveChest; (void)haveLegs;
+
+        // Build tight world AABB across all active core + limb parts (0..16)
+        float minX = 1e9f, minY = 1e9f, minZ = 1e9f;
+        float maxX = -1e9f, maxY = -1e9f, maxZ = -1e9f;
+        for (int p = 0; p < 17; ++p) {
+            V3 pp{};
+            if (!readPart(p, &pp)) continue;
+            // Weight arms tightly so flailing hands don't bloat the torso box
+            float padXZ = (p >= 11) ? (0.07f * realSc) : ((p == 9 || p == 10) ? (0.11f * realSc) : (0.14f * realSc));
+            float padY  = (p == 10) ? (0.14f * realSc) : (0.10f * realSc);
+            minX = std::min(minX, pp.x - padXZ); maxX = std::max(maxX, pp.x + padXZ);
+            minY = std::min(minY, pp.y - padY);  maxY = std::max(maxY, pp.y + padY);
+            minZ = std::min(minZ, pp.z - padXZ); maxZ = std::max(maxZ, pp.z + padXZ);
+            haveAnyPart = true;
+        }
+        if (haveAnyPart) {
+            minY = std::min(minY, feetY);
+            maxY = std::max(maxY, head.y + 0.14f * realSc);
+            float cx = (minX + maxX) * 0.5f, cy = (minY + maxY) * 0.5f, cz = (minZ + maxZ) * 0.5f;
+            float ex = std::max(0.20f * realSc, std::min(0.62f * realSc, (maxX - minX) * 0.5f));
+            float ey = std::max(0.18f * realSc, (maxY - minY) * 0.5f);
+            float ez = std::max(0.20f * realSc, std::min(0.62f * realSc, (maxZ - minZ) * 0.5f));
+            bmin = V3{ cx - ex, cy - ey, cz - ez };
+            bmax = V3{ cx + ex, cy + ey, cz + ez };
+        }
+    }
+
+    if (clampForHitbox) {
+        // Blend 85% skull center + 15% neck base & keep XZ inside btg's CapsuleCollider radius so
+        // close-range head-swaying zombies NEVER cause Bullet Track rays to graze past the capsule!
+        if (haveHead && haveNeck) {
+            head.x = head.x * 0.85f + neckPos.x * 0.15f;
+            head.y = head.y * 0.85f + neckPos.y * 0.15f;
+            head.z = head.z * 0.85f + neckPos.z * 0.15f;
+        }
+        float dx = head.x - px, dz = head.z - pz;
+        float r2 = dx * dx + dz * dz;
+        float maxR = 0.28f * realSc;
+        if (r2 > maxR * maxR) {
+            float k = maxR / sqrtf(r2);
+            head.x = px + dx * k;
+            head.z = pz + dz * k;
+        }
+    }
+
+    if (outHead) *outHead = head;
+    if (outChest) *outChest = chest;
+    if (outLegs) *outLegs = legs;
+    if (outBoxCenter)  *outBoxCenter  = V3{ (bmin.x + bmax.x) * 0.5f, (bmin.y + bmax.y) * 0.5f, (bmin.z + bmax.z) * 0.5f };
+    if (outBoxExtents) *outBoxExtents = V3{ (bmax.x - bmin.x) * 0.5f, (bmax.y - bmin.y) * 0.5f, (bmax.z - bmin.z) * 0.5f };
+    return true;
+}
+
+static bool ComputeTargetGeometry(Target& t) {
     t.hasExactBox = false;
     t.hasBox3D = false;
     t.onOk = false;
 
-    if (t.kind == EK_ZOMBIE) {
-        t.headPos  = eye;
-        t.chestPos = V3{ eye.x, eye.y - 0.45f, eye.z };
-        t.legPos   = V3{ eye.x, eye.y - 1.10f, eye.z };
-        V3 hd = eye; hd.y += 0.28f;
-        V3 ft = eye; ft.y -= 1.88f;
-        t.boxCenter  = V3{ eye.x, (hd.y + ft.y) * 0.5f, eye.z };
-        t.boxExtents = V3{ 0.38f, (hd.y - ft.y) * 0.5f, 0.38f };
-        t.hasBox3D   = true;
-        V3 shh{}, sff{};
-        bool headOk = WorldToScreen(hd, &shh);
-        if (headOk && shh.x > -120.f && shh.x < (float)G.pixW + 120.f && shh.y > -250.f && shh.y < (float)G.pixH + 250.f) {
-            t.onOk = true;
-            t.sh = shh;
-            t.sf = WorldToScreen(ft, &sff) ? sff : shh;
+    if (t.kind == EK_ZOMBIE || t.kind == EK_GIANT) {
+        bool isGiant = false;
+        float realSc = 1.0f;
+        if (ReadHordeZombiePose(t.obj, &t.headPos, &t.chestPos, &t.legPos, &t.boxCenter, &t.boxExtents, &realSc, &isGiant, false)) {
+            t.kind = isGiant ? EK_GIANT : EK_ZOMBIE;
+            t.scale = realSc;
+            t.world = t.chestPos;
+            t.hasBox3D = true;
         } else {
-            t.sh = shh;
-            t.sf = shh;
+            V3 eye{};
+            if (!GetV3(G.mZombieEye, t.obj, &eye)) return false;
+            if (fabsf(eye.x) < 0.01f && fabsf(eye.z) < 0.01f) return false;
+            float sc = (g_mpIsHost || !g_hostPolicyAntiCrash) ? std::max(0.30f, std::min(3.00f, C.zombieScaleMul)) : 1.0f;
+            float feetY = eye.y - 1.60f;
+            t.scale = sc;
+            t.headPos  = V3{ eye.x, feetY + 1.56f * sc, eye.z };
+            t.chestPos = V3{ eye.x, feetY + 1.12f * sc, eye.z };
+            t.legPos   = V3{ eye.x, feetY + 0.58f * sc, eye.z };
+            t.world    = t.chestPos;
+            t.boxCenter  = V3{ eye.x, feetY + 0.86f * sc, eye.z };
+            t.boxExtents = V3{ 0.28f * sc, 0.86f * sc, 0.28f * sc };
+            t.hasBox3D   = true;
+        }
+        // Project all 8 corners of the tight 3D AABB (handles 0.30x mini, 1.0x normal, Giant & 3.00x scaled seamlessly!)
+        float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+        int hits = 0;
+        for (int c = 0; c < 8; ++c) {
+            V3 pt{
+                t.boxCenter.x + ((c & 1) ? t.boxExtents.x : -t.boxExtents.x),
+                t.boxCenter.y + ((c & 2) ? t.boxExtents.y : -t.boxExtents.y),
+                t.boxCenter.z + ((c & 4) ? t.boxExtents.z : -t.boxExtents.z)
+            };
+            V3 sc{};
+            if (WorldToScreen(pt, &sc)) {
+                minX = std::min(minX, sc.x); minY = std::min(minY, sc.y);
+                maxX = std::max(maxX, sc.x); maxY = std::max(maxY, sc.y);
+                ++hits;
+            }
+        }
+        // Also include head/chest/feet so huge close-up giants whose top corners clip still mark onOk!
+        V3 sHead{}, sChest{}, sFeet{};
+        bool okH = WorldToScreen(t.headPos, &sHead);
+        bool okC = WorldToScreen(t.chestPos, &sChest);
+        bool okF = WorldToScreen(V3{ t.boxCenter.x, t.boxCenter.y - t.boxExtents.y, t.boxCenter.z }, &sFeet);
+        if (okH) { minX = std::min(minX, sHead.x);  maxX = std::max(maxX, sHead.x);  minY = std::min(minY, sHead.y);  maxY = std::max(maxY, sHead.y);  ++hits; }
+        if (okC) { minX = std::min(minX, sChest.x); maxX = std::max(maxX, sChest.x); minY = std::min(minY, sChest.y); maxY = std::max(maxY, sChest.y); ++hits; }
+        if (okF) { minX = std::min(minX, sFeet.x);  maxX = std::max(maxX, sFeet.x);  minY = std::min(minY, sFeet.y);  maxY = std::max(maxY, sFeet.y);  ++hits; }
+
+        if (hits >= 2 && maxX > -160.f && minX < (float)G.pixW + 160.f && maxY > -260.f && minY < (float)G.pixH + 260.f) {
+            float bw = maxX - minX, bh = maxY - minY;
+            if (bw >= 2.f && bh >= 3.f && bw < (float)G.pixW * 3.5f && bh < (float)G.pixH * 3.5f) {
+                t.onOk = true;
+                t.hasExactBox = true;
+                t.bx1 = minX; t.by1 = minY; t.bx2 = maxX; t.by2 = maxY;
+                t.sh = okH ? sHead : V3{ (minX + maxX) * 0.5f, minY, 1.f };
+                t.sf = okF ? sFeet : V3{ (minX + maxX) * 0.5f, maxY, 1.f };
+            }
         }
     } else {
+        V3 eye{};
+        if (!GetV3(G.mZombieEye, t.obj, &eye)) return false;
+        if (fabsf(eye.x) < 0.01f && fabsf(eye.z) < 0.01f) return false;
+        t.world = eye;
         EliteBounds eb{};
         bool gotEb = false;
         {
@@ -2356,7 +2792,7 @@ static bool ComputeTargetGeometry(Target& t) {
             t.boxExtents = eb.extents;
             t.hasBox3D = true;
             t.headPos  = eb.hasHead ? eb.headPos : V3{ eb.center.x, botY + h * headFrac, eb.center.z };
-            t.chestPos = V3{ eb.center.x, botY + h * (t.kind == EK_DRONE ? 0.50f : 0.58f), eb.center.z };
+            t.chestPos = eb.hasChest ? eb.chestPos : V3{ eb.center.x, botY + h * (t.kind == EK_DRONE ? 0.50f : 0.58f), eb.center.z };
             t.legPos   = V3{ eb.center.x, botY + h * (t.kind == EK_DRONE ? 0.28f : 0.25f), eb.center.z };
 
             float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
@@ -2374,9 +2810,9 @@ static bool ComputeTargetGeometry(Target& t) {
                     ++hits;
                 }
             }
-            if (hits >= 4 && maxX > -120.f && minX < (float)G.pixW + 120.f && maxY > -250.f && minY < (float)G.pixH + 250.f) {
+            if (hits >= 2 && maxX > -160.f && minX < (float)G.pixW + 160.f && maxY > -260.f && minY < (float)G.pixH + 260.f) {
                 float bw = maxX - minX, bh = maxY - minY;
-                if (bw >= 3.f && bh >= 5.f && bw < (float)G.pixW * 1.8f && bh < (float)G.pixH * 1.8f) {
+                if (bw >= 3.f && bh >= 5.f && bw < (float)G.pixW * 3.5f && bh < (float)G.pixH * 3.5f) {
                     t.onOk = true;
                     t.hasExactBox = true;
                     t.bx1 = minX; t.by1 = minY; t.bx2 = maxX; t.by2 = maxY;
@@ -2402,7 +2838,7 @@ static bool ComputeTargetGeometry(Target& t) {
             t.boxExtents = V3{ halfW, halfH, halfW };
             t.hasBox3D   = true;
             V3 shh{}, sff{};
-            if (WorldToScreen(hd, &shh) && shh.x > -120.f && shh.x < (float)G.pixW + 120.f && shh.y > -250.f && shh.y < (float)G.pixH + 250.f) {
+            if (WorldToScreen(hd, &shh) && shh.x > -160.f && shh.x < (float)G.pixW + 160.f && shh.y > -260.f && shh.y < (float)G.pixH + 260.f) {
                 t.onOk = true;
                 t.sh = shh;
                 t.sf = WorldToScreen(ft, &sff) ? sff : shh;
@@ -2513,7 +2949,10 @@ enum MtJobKind {
     MT_MELEE_WEAPON, MT_MELEE_ABILITY,
     MT_BUFF_DROP, MT_BUFF_INSTANT, MT_BUFF_MAGNET,
     MT_TELEPORT_POS, MT_SAVE_BOOKMARK, MT_REMOTE_INTERACT,
-    MT_REPAIR_BARRICADES, MT_ENTER_MOTHER_BOSS
+    MT_REPAIR_BARRICADES, MT_ENTER_MOTHER_BOSS,
+    MT_MP_SINGLE_TP_TO, MT_MP_SINGLE_PULL, MT_MP_SINGLE_REVIVE, MT_MP_SINGLE_POINTS,
+    MT_MP_SINGLE_FREEZE, MT_MP_SINGLE_KILL,
+    MT_APPLY_WEATHER, MT_APPLY_LOOK, MT_RESET_LOOK
 };
 static void* volatile g_liveFh = nullptr;
 
@@ -3810,58 +4249,57 @@ static void RunMtQueueOneTick() {
             if (G.fNetPlayerAll) g_api.field_static_get_value(G.fNetPlayerAll, &npAll);
             if (G.fNetPlayerLocal) g_api.field_static_get_value(G.fNetPlayerLocal, &npLocal);
             V3 myPos = g_camPos;
-            if (G.bz && UnityAlive(G.bz) && G.mGetTransform && G.mGetPosition) {
-                Il2CppObject* tr = InvokeObj(G.mGetTransform, G.bz, nullptr, nullptr);
-                V3 bp{}; if (tr && UnityAlive(tr) && GetV3(G.mGetPosition, tr, &bp)) myPos = bp;
-            }
+            void* bz = ResolvePlayerBzOnMainThread();
+            if (bz) GetCompPos(bz, &myPos);
             if (job.kind == MT_MP_FREEZE_ALL) {
                 InterlockedExchange(&g_mpFreezeAll, 1);
+                QueueMpLobbyCmd("frz", 0, myPos, 1);
+                SetMpToast(T(L"已下发全体冻结指令（对装有 MOD 的队友生效）", L"已下發全體凍結指令（對裝有 MOD 的隊友生效）", L"Sent Freeze All (applies to MOD teammates)"), 3500);
                 L("mp [MT]: freeze all players ON");
             } else if (job.kind == MT_MP_UNFREEZE_ALL) {
                 InterlockedExchange(&g_mpFreezeAll, 0);
+                g_mpSingleFrozen.clear();
+                QueueMpLobbyCmd("unfrz", 0, myPos, 0);
+                SetMpToast(T(L"已解除全体玩家冻结", L"已解除全體玩家凍結", L"Unfroze all players"), 3000);
                 L("mp [MT]: freeze all players OFF");
-            } else if (npAll && !IsBadReadPtr(npAll, 0x20)) {
-                void* items = Rd<void*>(npAll, 0x10);
-                int sz = Rd<int>(npAll, 0x18);
+            } else if (job.kind == MT_MP_TP_ALL) {
+                V3 fwd{ 0.f, 0.f, 1.f };
+                if (G.camTr && UnityAlive(G.camTr) && G.mTrGetFwd) GetV3(G.mTrGetFwd, G.camTr, &fwd);
+                fwd.y = 0.f; float fl = sqrtf(fwd.x * fwd.x + fwd.z * fwd.z);
+                if (fl > 0.01f) { fwd.x /= fl; fwd.z /= fl; } else { fwd.x = 0.f; fwd.z = 1.f; }
+                V3 dst{ myPos.x + fwd.x * 1.8f, myPos.y + 0.12f, myPos.z + fwd.z * 1.8f };
+                QueueMpLobbyCmd("tp", 0, dst, 0);
+                SetMpToast(T(L"已下发全体传送指令（原版客户端无传送RPC，仅装有 MOD 的队友生效）", L"已下發全體傳送指令（原版客戶端無傳送RPC，僅裝有 MOD 的隊友生效）", L"Sent TP All (applies to MOD teammates; vanilla has no warp RPC)"), 4000);
+                L("mp [MT]: tp all -> (%.1f,%.1f,%.1f)", dst.x, dst.y, dst.z);
+            } else if (job.kind == MT_MP_KILL_ALL) {
                 int affected = 0;
-                for (int i = 0; i < sz && items; ++i) {
-                    void* np = Rd<void*>(items, 0x20 + (size_t)i * 8);
-                    if (!np || np == npLocal || !UnityAlive(np)) continue;
-                    if (job.kind == MT_MP_TP_ALL) {
-                        float ang = (float)affected * 1.25f;
-                        V3 dst{ myPos.x + cosf(ang) * 1.6f, myPos.y + 0.1f, myPos.z + sinf(ang) * 1.6f };
-                        if (G.mNpTeleport) {
-                            unsigned char flg = 0;
-                            void* av[2] = { &dst, &flg };
-                            Il2CppObject* e = nullptr;
-                            InvokeObj(G.mNpTeleport, np, av, &e);
-                        }
-                        if (G.mGetTransform && G.mSetPosition) {
-                            Il2CppObject* tr = InvokeObj(G.mGetTransform, np, nullptr, nullptr);
-                            if (tr && UnityAlive(tr)) {
-                                void* av[1] = { &dst };
-                                Il2CppObject* e = nullptr;
-                                InvokeObj(G.mSetPosition, tr, av, &e);
-                            }
-                        }
-                        ++affected;
-                    } else if (job.kind == MT_MP_KILL_ALL) {
-                        if (G.mNpDamage) {
+                if (npAll && !IsBadReadPtr(npAll, 0x20)) {
+                    void* items = Rd<void*>(npAll, 0x10);
+                    int sz = Rd<int>(npAll, 0x18);
+                    for (int i = 0; i < sz && items; ++i) {
+                        void* np = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                        if (!np || np == npLocal || !UnityAlive(np)) continue;
+                        if (g_mpIsHost) {
                             float dmg = 999999.f;
                             V3 dir{ 0.f, -1.f, 0.f };
-                            void* av[2] = { &dmg, &dir };
-                            Il2CppObject* e = nullptr;
-                            InvokeObj(G.mNpDamage, np, av, &e);
-                        }
-                        void* rCdv = !IsBadReadPtr(np, 0x108) ? Rd<void*>(np, 0xF8) : nullptr;
-                        if (rCdv && UnityAlive(rCdv) && !IsBadReadPtr(rCdv, 0x60)) {
-                            Wr<unsigned char>(rCdv, OFF_BVV_INVULN, 0);
-                            Wr<float>(rCdv, OFF_BVV_HP, 0.f);
+                            if (G.mNpDamage) {
+                                void* av[2] = { &dmg, &dir }; Il2CppObject* e = nullptr;
+                                InvokeObj(G.mNpDamage, np, av, &e);
+                            }
+                            if (G.mNpDamage3) {
+                                void* nullGo = nullptr;
+                                void* av3[3] = { &dmg, &dir, &nullGo }; Il2CppObject* e = nullptr;
+                                InvokeObj(G.mNpDamage3, np, av3, &e);
+                            }
                         }
                         ++affected;
                     }
                 }
-                L("mp [MT]: action=%d affected=%d", (int)job.kind, affected);
+                QueueMpLobbyCmd("kill", 0, myPos, 0);
+                SetMpToast(g_mpIsHost
+                    ? T(L"已对全体队友发送致命伤害 RPC", L"已對全體隊友發送致命傷害 RPC", L"Sent lethal damage RPC to all teammates")
+                    : T(L"非房主已通过 MOD 通道下发击杀（原版队友需房主权限）", L"非房主已透過 MOD 通道下發擊殺（原版隊友需房主權限）", L"Sent MOD kill (Host required for vanilla teammates)"), 3500);
+                L("mp [MT]: kill all host=%d affected=%d", (int)g_mpIsHost, affected);
             }
         } else if (job.kind == MT_SELF_PENALTY_DMG) {
             // Host is strictly immune; only deducts 20 HP from non-host who spammed greyed-out Host-Protection buttons
@@ -4225,6 +4663,391 @@ static void RunMtQueueOneTick() {
                 int ok = (!exc && r) ? (int)(*(unsigned char*)((char*)r + 0x10)) : 0;
                 L("boss entry [MT]: QuestBossEntry.san(Mother, true) -> %d exc=%p", ok, (void*)exc);
             }
+        } else if (job.kind == MT_MP_SINGLE_TP_TO) {
+            void* targetNp = job.ptr;
+            void* npLocal = nullptr;
+            if (G.fNetPlayerLocal) g_api.field_static_get_value(G.fNetPlayerLocal, &npLocal);
+            void* bz = ResolvePlayerBzOnMainThread();
+            void* motor = (bz && UnityAlive(bz) && !IsBadReadPtr(bz, 0x110)) ? Rd<void*>(bz, OFF_BZ_MOTOR) : nullptr;
+            if (g_mpSelIsMe || (targetNp && targetNp == npLocal)) {
+                SetMpToast(T(L"当前选中的是自己，请在右侧点选其他队友", L"目前選中的是自己，請在右側點選其他隊友", L"Selected yourself — click another teammate on the right"), 3000);
+            } else if (!bz || !motor || !UnityAlive(motor)) {
+                SetMpToast(T(L"传送失败：尚未进入对局场景", L"傳送失敗：尚未進入對局場景", L"Teleport failed: not in match"), 3000);
+            } else {
+                V3 tp{};
+                bool gotPos = false;
+                if (targetNp && UnityAlive(targetNp)) {
+                    Il2CppObject* tTr = G.mGetTransform ? InvokeObj(G.mGetTransform, targetNp, nullptr, nullptr) : nullptr;
+                    if (tTr && UnityAlive(tTr) && GetV3(G.mGetPosition, tTr, &tp)) gotPos = true;
+                }
+                if (!gotPos) {
+                    MpSnapshot ms; CopyMpSnapshot(&ms);
+                    if (g_mpSelIdx >= 0 && g_mpSelIdx < (int)ms.players.size() && ms.players[g_mpSelIdx].hasPos) {
+                        tp = ms.players[g_mpSelIdx].pos; gotPos = true;
+                    }
+                }
+                if (!gotPos) {
+                    SetMpToast(T(L"传送失败：该队友尚未进入对局或无坐标", L"傳送失敗：該隊友尚未進入對局或無座標", L"Teleport failed: teammate position unavailable"), 3000);
+                } else {
+                    V3 dst{ tp.x + 1.15f, tp.y + 0.15f, tp.z };
+                    if (G.mRaycast4) {
+                        V3 rOrg{ dst.x, dst.y + 1.5f, dst.z }, rDir{ 0.f, -1.f, 0.f };
+                        unsigned char hitBuf[64]{}; float maxD = 4.0f;
+                        void* avR[4] = { &rOrg, &rDir, hitBuf, &maxD }; Il2CppObject* exR = nullptr;
+                        Il2CppObject* rR = InvokeObj(G.mRaycast4, nullptr, avR, &exR);
+                        if (!exR && rR && *(unsigned char*)((char*)rR + 0x10) != 0) {
+                            V3 hp{}; memcpy(&hp, hitBuf, 12);
+                            dst.y = hp.y + 0.08f;
+                        }
+                    }
+                    if (!G.mMotorSetPos) {
+                        Il2CppClass* mc = g_api.object_get_class((Il2CppObject*)motor);
+                        if (mc) G.mMotorSetPos = FindMethod(mc, "crh", 2);
+                    }
+                    if (G.mMotorSetPos) {
+                        unsigned char bypass = 1; void* av[2] = { &dst, &bypass }; Il2CppObject* exc = nullptr;
+                        InvokeObj(G.mMotorSetPos, motor, av, &exc);
+                        Wr<float>(motor, OFF_MOTOR_VEL_X, 0.f);
+                        Wr<float>(motor, OFF_MOTOR_VEL_Y, 0.f);
+                        Wr<float>(motor, OFF_MOTOR_VEL_Z, 0.f);
+                        if (G.fPlayerSafetyInst) {
+                            void* ps = nullptr; g_api.field_static_get_value(G.fPlayerSafetyInst, &ps);
+                            if (ps && UnityAlive(ps) && !IsBadReadPtr(ps, 0x60)) {
+                                Wr<V3>(ps, 0x40, dst); Wr<uint8_t>(ps, 0x5C, 1);
+                                Wr<float>(ps, 0x2C, 0.f); Wr<float>(ps, 0x30, 0.f);
+                                Wr<float>(ps, 0x34, 0.f); Wr<float>(ps, 0x38, 0.f); Wr<float>(ps, 0x3C, 0.f);
+                            }
+                        }
+                        SetMpToast(T(L"已传送至该队友身边", L"已傳送至該隊友身邊", L"Teleported to teammate"), 3000);
+                        L("mp single tp_to [MT]: np=%p dst=(%.1f,%.1f,%.1f) exc=%p", targetNp, dst.x, dst.y, dst.z, (void*)exc);
+                    }
+                }
+            }
+        } else if (job.kind == MT_MP_SINGLE_PULL) {
+            if (!g_mpIsHost && g_hostPolicyAntiCrash) {
+                L("mp single pull [MT]: blocked by host anti-crash");
+            } else if (g_mpSelIsMe) {
+                SetMpToast(T(L"不能拉取自己，请在右侧点选其他队友", L"不能拉取自己，請在右側點選其他隊友", L"Cannot pull yourself — select another teammate"), 3000);
+            } else {
+                V3 myPos = g_camPos;
+                void* bz = ResolvePlayerBzOnMainThread();
+                if (bz) GetCompPos(bz, &myPos);
+                V3 fwd{ 0.f, 0.f, 1.f };
+                if (G.camTr && UnityAlive(G.camTr) && G.mTrGetFwd) GetV3(G.mTrGetFwd, G.camTr, &fwd);
+                fwd.y = 0.f; float fl = sqrtf(fwd.x * fwd.x + fwd.z * fwd.z);
+                if (fl > 0.01f) { fwd.x /= fl; fwd.z /= fl; } else { fwd.x = 0.f; fwd.z = 1.f; }
+                V3 dst{ myPos.x + fwd.x * 1.6f, myPos.y + 0.12f, myPos.z + fwd.z * 1.6f };
+                QueueMpLobbyCmd("tp", g_mpSelSteamId, dst, 0);
+                if (g_mpSelHasMod) {
+                    SetMpToast(T(L"已将选中队友拉到身边", L"已將選中隊友拉到身邊", L"Pulled MOD teammate to you"), 3000);
+                } else {
+                    SetMpToast(T(L"已发送拉取指令（原版客户端无传送RPC，仅装有 MOD 的队友生效）", L"已發送拉取指令（原版客戶端無傳送RPC，僅裝有 MOD 的隊友生效）", L"Sent Pull (vanilla has no warp RPC; works on MOD teammates)"), 4000);
+                }
+                L("mp single pull [MT]: sid=%llu mod=%d dst=(%.1f,%.1f,%.1f)", (unsigned long long)g_mpSelSteamId, g_mpSelHasMod ? 1 : 0, dst.x, dst.y, dst.z);
+            }
+        } else if (job.kind == MT_MP_SINGLE_REVIVE) {
+            void* targetNp = job.ptr;
+            void* npLocal = nullptr;
+            if (G.fNetPlayerLocal) g_api.field_static_get_value(G.fNetPlayerLocal, &npLocal);
+            if (g_mpSelIsMe || !targetNp || targetNp == npLocal) {
+                QueueMtJob(MT_REVIVE);
+                SetMpToast(T(L"已对自己执行复活/满血", L"已對自己執行復活/滿血", L"Self revived / healed"), 3000);
+            } else if (UnityAlive(targetNp) && !IsBadReadPtr(targetNp, 0x108)) {
+                uint32_t netId = 0;
+                if (G.mNpNetId) {
+                    Il2CppObject* e = nullptr;
+                    Il2CppObject* r = InvokeObj(G.mNpNetId, targetNp, nullptr, &e);
+                    if (!e && r) netId = *(uint32_t*)((char*)r + 0x10);
+                }
+                Il2CppObject *exCmd = nullptr, *exRpc = nullptr, *exTgt = nullptr;
+                if (netId != 0 && npLocal && UnityAlive(npLocal) && G.mNpReviveCmd) {
+                    void* av[1] = { &netId };
+                    InvokeObj(G.mNpReviveCmd, npLocal, av, &exCmd);
+                }
+                if (netId != 0 && G.mNpReviveRpc) {
+                    // Verified via NetPlayer.moc (0x181AFE34A): arg2 MUST be true (1) or moc returns immediately!
+                    unsigned char flg = 1;
+                    void* av[2] = { &netId, &flg };
+                    InvokeObj(G.mNpReviveRpc, npLocal ? npLocal : targetNp, av, &exRpc);
+                }
+                if (g_mpIsHost && G.mNpReviveTarget && g_api.string_new) {
+                    // Verified via NetPlayer.moc (0x181AFE4C4 -> 0x18450EEA0): connectionToClient = netIdentity(+0x40)->(+0x50)
+                    void* netIdObj = Rd<void*>(targetNp, 0x40);
+                    void* conn = (netIdObj && !IsBadReadPtr(netIdObj, 0x58)) ? Rd<void*>(netIdObj, 0x50) : nullptr;
+                    if (conn && !IsBadReadPtr(conn, 0x20)) {
+                        Il2CppString* by = g_api.string_new("Medic");
+                        unsigned char full = 1;
+                        void* av[3] = { conn, by, &full };
+                        InvokeObj(G.mNpReviveTarget, targetNp, av, &exTgt);
+                    }
+                }
+                if (g_mpSelSteamId) QueueMpLobbyCmd("rev", g_mpSelSteamId, V3{}, 1);
+                SetMpToast(T(L"已向该队友发送复活/满血指令", L"已向該隊友發送復活/滿血指令", L"Sent Revive & Full Heal RPC to teammate"), 3000);
+                L("mp single revive [MT]: np=%p netId=%u exc=(%p,%p,%p)", targetNp, netId, (void*)exCmd, (void*)exRpc, (void*)exTgt);
+            } else if (g_mpSelSteamId) {
+                QueueMpLobbyCmd("rev", g_mpSelSteamId, V3{}, 1);
+                SetMpToast(T(L"已通过 MOD 通道发送复活/满血指令", L"已透過 MOD 通道發送復活/滿血指令", L"Sent MOD revive command"), 3000);
+            }
+        } else if (job.kind == MT_MP_SINGLE_POINTS) {
+            void* targetNp = job.ptr;
+            void* npLocal = nullptr;
+            if (G.fNetPlayerLocal) g_api.field_static_get_value(G.fNetPlayerLocal, &npLocal);
+            int delta = (job.ival > 0) ? job.ival : 5000;
+            if (g_mpSelIsMe || !targetNp || targetNp == npLocal) {
+                if (g_scoreObj && UnityAlive(g_scoreObj) && G.mScoreEie) {
+                    void* av[1] = { &delta }; Il2CppObject* e = nullptr;
+                    InvokeObj(G.mScoreEie, g_scoreObj, av, &e);
+                }
+                SetMpToast(T(L"已给自己增加 +5000 点数", L"已給自己增加 +5000 點數", L"Added +5000 points to self"), 3000);
+                L("mp single points [MT]: self +%d scoreObj=%p", delta, g_scoreObj);
+            } else {
+                if (g_mpSelSteamId) QueueMpLobbyCmd("pts", g_mpSelSteamId, V3{}, delta);
+                if (UnityAlive(targetNp) && !IsBadReadPtr(targetNp, 0xD0)) {
+                    int curPts = Rd<int>(targetNp, 0xAC);
+                    int curEarn = Rd<int>(targetNp, 0xC0);
+                    int newPts = curPts + delta, newEarn = curEarn + delta;
+                    if (g_mpIsHost && G.mNpSetPoints) { void* av[1] = { &newPts }; Il2CppObject* e = nullptr; InvokeObj(G.mNpSetPoints, targetNp, av, &e); }
+                    if (g_mpIsHost && G.mNpSetEarned) { void* av[1] = { &newEarn }; Il2CppObject* e = nullptr; InvokeObj(G.mNpSetEarned, targetNp, av, &e); }
+                    // For vanilla teammates: also drop a real Double Points Power-Up right at their feet!
+                    if (g_mpIsHost && !g_mpSelHasMod && G.mBuvDrop) {
+                        Il2CppObject* tr = G.mGetTransform ? InvokeObj(G.mGetTransform, targetNp, nullptr, nullptr) : nullptr;
+                        V3 tp{};
+                        if (tr && UnityAlive(tr) && GetV3(G.mGetPosition, tr, &tp)) {
+                            int32_t kind = 3; // DoublePoints
+                            V3 dropP{ tp.x, tp.y + 0.5f, tp.z };
+                            void* av[2] = { &kind, &dropP }; Il2CppObject* e = nullptr;
+                            InvokeObj(G.mBuvDrop, nullptr, av, &e);
+                        }
+                    }
+                }
+                SetMpToast(g_mpSelHasMod
+                    ? T(L"已给该队友直接增加 +5000 点数", L"已給該隊友直接增加 +5000 點數", L"Gave +5000 points to MOD teammate")
+                    : T(L"已同步积分并在该原版队友脚下投放双倍点数 Buff", L"已同步積分並在該原版隊友腳下投放雙倍點數 Buff", L"Synced score & dropped Double Points at vanilla teammate"), 3500);
+                L("mp single points [MT]: sid=%llu np=%p +%d mod=%d", (unsigned long long)g_mpSelSteamId, targetNp, delta, g_mpSelHasMod ? 1 : 0);
+            }
+        } else if (job.kind == MT_MP_SINGLE_FREEZE) {
+            if (!g_mpIsHost && g_hostPolicyAntiCrash) {
+                L("mp single freeze [MT]: blocked by host anti-crash");
+            } else if (g_mpSelIsMe) {
+                SetMpToast(T(L"不能冻结自己，请在右侧点选其他队友", L"不能凍結自己，請在右側點選其他隊友", L"Cannot freeze yourself — select another teammate"), 3000);
+            } else {
+                void* key = job.ptr ? job.ptr : (void*)(uintptr_t)g_mpSelSteamId;
+                auto it = g_mpSingleFrozen.find(key);
+                if (it != g_mpSingleFrozen.end()) {
+                    g_mpSingleFrozen.erase(it);
+                    if (g_mpSelSteamId) QueueMpLobbyCmd("unfrz", g_mpSelSteamId, V3{}, 0);
+                    SetMpToast(T(L"已解除该队友的冻结状态", L"已解除該隊友的凍結狀態", L"Unfroze selected teammate"), 3000);
+                    L("mp single freeze [MT]: unfroze key=%p sid=%llu", key, (unsigned long long)g_mpSelSteamId);
+                } else {
+                    V3 p{};
+                    if (job.ptr && UnityAlive(job.ptr) && G.mGetTransform) {
+                        Il2CppObject* tr = InvokeObj(G.mGetTransform, job.ptr, nullptr, nullptr);
+                        if (tr && UnityAlive(tr)) GetV3(G.mGetPosition, tr, &p);
+                    }
+                    g_mpSingleFrozen[key] = p;
+                    if (g_mpSelSteamId) QueueMpLobbyCmd("frz", g_mpSelSteamId, p, 1);
+                    SetMpToast(g_mpSelHasMod
+                        ? T(L"已冻结选中队友（再次点击解冻）", L"已凍結選中隊友（再次點擊解凍）", L"Froze selected MOD teammate")
+                        : T(L"已下发冻结指令（原版客户端无定身RPC，仅装有 MOD 的队友生效）", L"已下發凍結指令（原版客戶端無定身RPC，僅裝有 MOD 的隊友生效）", L"Sent Freeze (vanilla has no freeze RPC; works on MOD teammates)"), 4000);
+                    L("mp single freeze [MT]: froze key=%p sid=%llu", key, (unsigned long long)g_mpSelSteamId);
+                }
+            }
+        } else if (job.kind == MT_MP_SINGLE_KILL) {
+            if (!g_mpIsHost && g_hostPolicyAntiCrash) {
+                L("mp single kill [MT]: blocked by host anti-crash");
+            } else {
+                void* targetNp = job.ptr;
+                void* npLocal = nullptr;
+                if (G.fNetPlayerLocal) g_api.field_static_get_value(G.fNetPlayerLocal, &npLocal);
+                if (g_mpSelIsMe || (targetNp && targetNp == npLocal)) {
+                    if (G.bvv && UnityAlive(G.bvv) && !IsBadReadPtr(G.bvv, 0x60)) {
+                        Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, 0);
+                        Wr<float>(G.bvv, OFF_BVV_HP, 0.f);
+                    }
+                    SetMpToast(T(L"已对自己执行击杀", L"已對自己執行擊殺", L"Killed self"), 3000);
+                } else {
+                    bool sentRpc = false;
+                    if (g_mpIsHost && targetNp && UnityAlive(targetNp)) {
+                        float dmg = 999999.f; V3 dir{ 0.f, -1.f, 0.f };
+                        if (G.mNpDamage) {
+                            void* av[2] = { &dmg, &dir }; Il2CppObject* e = nullptr;
+                            InvokeObj(G.mNpDamage, targetNp, av, &e);
+                            if (!e) sentRpc = true;
+                        }
+                        if (G.mNpDamage3) {
+                            void* nullGo = nullptr;
+                            void* av3[3] = { &dmg, &dir, &nullGo }; Il2CppObject* e = nullptr;
+                            InvokeObj(G.mNpDamage3, targetNp, av3, &e);
+                            if (!e) sentRpc = true;
+                        }
+                    }
+                    if (g_mpSelSteamId) QueueMpLobbyCmd("kill", g_mpSelSteamId, V3{}, 0);
+                    SetMpToast((sentRpc || g_mpSelHasMod)
+                        ? T(L"已对选中玩家发送致命击杀指令", L"已對選中玩家發送致命擊殺指令", L"Sent lethal kill command to selected player")
+                        : T(L"非房主无法击杀原版队友（仅房主或对方装有 MOD 时生效）", L"非房主無法擊殺原版隊友（僅房主或對方裝有 MOD 時生效）", L"Non-host cannot kill vanilla teammate (Host or MOD required)"), 3500);
+                    L("mp single kill [MT]: np=%p sid=%llu host=%d rpc=%d", targetNp, (unsigned long long)g_mpSelSteamId, (int)g_mpIsHost, sentRpc ? 1 : 0);
+                }
+            }
+        } else if (job.kind == MT_APPLY_WEATHER) {
+            int sel = std::max(0, std::min(6, job.ival));
+            Il2CppObject* exc = nullptr;
+            if (sel == 0) {
+                if (G.mWeatherSnp) {
+                    int32_t op = 1; // WeatherOp.Auto
+                    int32_t wk = 0; // WeatherKind.Standard
+                    unsigned char imm = 1;
+                    void* av[3] = { &op, &wk, &imm };
+                    InvokeObj(G.mWeatherSnp, nullptr, av, &exc);
+                }
+                L("weather [MT]: restored Auto exc=%p", (void*)exc);
+            } else {
+                int32_t wk = sel - 1;
+                if (G.mWeatherSnp) {
+                    int32_t op = 0; // WeatherOp.Hold
+                    unsigned char imm = 1;
+                    void* av[3] = { &op, &wk, &imm };
+                    InvokeObj(G.mWeatherSnp, nullptr, av, &exc);
+                }
+                if (G.mWeatherSnq) {
+                    unsigned char imm = 1;
+                    void* av[2] = { &wk, &imm };
+                    Il2CppObject* ex2 = nullptr;
+                    InvokeObj(G.mWeatherSnq, nullptr, av, &ex2);
+                }
+                L("weather [MT]: applied kind=%d exc=%p", (int)wk, (void*)exc);
+            }
+        } else if (job.kind == MT_APPLY_LOOK || job.kind == MT_RESET_LOOK) {
+            static bool s_haveOrigLook = false;
+            static std::string s_origLookStr;
+            void* npLoc = nullptr;
+            if (G.fNetPlayerLocal) g_api.field_static_get_value(G.fNetPlayerLocal, &npLoc);
+            if (!s_haveOrigLook) {
+                if (npLoc && UnityAlive(npLoc) && !IsBadReadPtr(npLoc, 0xA0)) {
+                    void* ls = Rd<void*>(npLoc, 0x90);
+                    if (ls) s_origLookStr = ReadIl2CppAscii(ls, 512);
+                }
+                if (s_origLookStr.empty() && G.mBxbGetLook && G.mBwvToStr) {
+                    Il2CppObject* e0 = nullptr;
+                    Il2CppObject* curB = InvokeObj(G.mBxbGetLook, nullptr, nullptr, &e0);
+                    if (!e0 && curB) {
+                        Il2CppObject* s0 = InvokeObj(G.mBwvToStr, curB, nullptr, &e0);
+                        if (!e0 && s0) s_origLookStr = ReadIl2CppAscii(s0, 512);
+                    }
+                }
+                s_haveOrigLook = true;
+            }
+            Il2CppObject* lookBwv = nullptr;
+            Il2CppString* lookStrObj = nullptr;
+            auto makeInitBwv = [&](const std::string& seed) -> Il2CppObject* {
+                Il2CppObject* b = nullptr;
+                if (!seed.empty() && G.mBwvFromStr && g_api.string_new) {
+                    Il2CppString* bs = g_api.string_new(seed.c_str());
+                    void* av[1] = { bs }; Il2CppObject* e = nullptr;
+                    b = InvokeObj(G.mBwvFromStr, nullptr, av, &e);
+                    if (e) b = nullptr;
+                }
+                if (!b && G.cBwv && g_api.object_new) {
+                    b = g_api.object_new(G.cBwv);
+                    if (b && G.mBwvCtor) { Il2CppObject* ce = nullptr; InvokeObj(G.mBwvCtor, b, nullptr, &ce); }
+                }
+                return b;
+            };
+            if (job.kind == MT_RESET_LOOK) {
+                for (int i = 0; i < 7; ++i) g_lookPieces[i] = true;
+                C.lookPreset = 0;
+                g_hasAppliedLook = false;
+                g_appliedLookStr.clear();
+                lookBwv = makeInitBwv(s_origLookStr);
+                if (!s_origLookStr.empty() && g_api.string_new) {
+                    lookStrObj = g_api.string_new(s_origLookStr.c_str());
+                } else if (lookBwv && G.mBwvToStr) {
+                    Il2CppObject* se = nullptr;
+                    Il2CppObject* sr = InvokeObj(G.mBwvToStr, lookBwv, nullptr, &se);
+                    if (!se && sr) lookStrObj = (Il2CppString*)sr;
+                }
+            } else if (G.cBwv && G.mBwvToStr && g_api.string_new) {
+                lookBwv = makeInitBwv(s_origLookStr);
+                if (lookBwv && !IsBadReadPtr(lookBwv, 0x28)) {
+                    // 7 LookPiece toggles (0=Hood,1=Goggles,2=Vest,3=Holster,4=Wraps,5=Bands,6=Scarf)
+                    if (G.mBwvWear) {
+                        for (int p = 0; p < 7; ++p) {
+                            int32_t piece = p;
+                            unsigned char on = g_lookPieces[p] ? 1 : 0;
+                            void* wav[2] = { &piece, &on }; Il2CppObject* we = nullptr;
+                            InvokeObj(G.mBwvWear, lookBwv, wav, &we);
+                        }
+                    }
+                    // 6 Color Theme Presets -> Color32[10] at bwv+0x20 (RGBA bytes)
+                    struct RGBA { uint8_t r, g, b, a; };
+                    static const RGBA kThemes[6][4] = {
+                        // { Primary/Hood/Jacket, Accent/Scarf/Gear, Lens, Skin }
+                        { { 42, 46, 56, 255 },  { 124, 92, 255, 255 }, { 56, 217, 255, 255 }, { 218, 182, 152, 255 } }, // 0: Tactical Violet
+                        { { 28, 30, 36, 255 },  { 255, 72, 92, 255 },  { 255, 50, 70, 255 },  { 210, 175, 148, 255 } }, // 1: Crimson Ops
+                        { { 235, 240, 248, 255 },{ 56, 200, 255, 255 },{ 0, 245, 255, 255 },  { 225, 190, 162, 255 } }, // 2: Arctic Ghost
+                        { { 48, 62, 46, 255 },  { 255, 198, 56, 255 }, { 80, 255, 120, 255 }, { 208, 170, 140, 255 } }, // 3: SpecOps Olive
+                        { { 22, 22, 26, 255 },  { 255, 206, 68, 255 }, { 255, 218, 82, 255 }, { 196, 158, 130, 255 } }, // 4: Black & Gold
+                        { { 255, 86, 180, 255 },{ 78, 248, 215, 255 }, { 255, 250, 90, 255 }, { 232, 200, 175, 255 } }, // 5: Cyber Neon
+                    };
+                    int tid = std::max(0, std::min(5, C.lookPreset));
+                    // CRITICAL (verified via bwv.vwg 0x180C37350): bwv+0x18 (bzkh : bool[10]) enables each color slot!
+                    // Without bzkh[i] = 1, bwv.vwg emits "------" and ignores bzki[i]!
+                    void* flgArr = Rd<void*>(lookBwv, 0x18);
+                    if (flgArr && !IsBadReadPtr(flgArr, 0x2C) && g_api.array_length((Il2CppObject*)flgArr) >= 10) {
+                        uint8_t* fa = (uint8_t*)((char*)flgArr + 0x20);
+                        for (int i = 0; i < 10; ++i) fa[i] = 1;
+                    }
+                    void* colArr = Rd<void*>(lookBwv, 0x20);
+                    if (colArr && !IsBadReadPtr(colArr, 0x48) && g_api.array_length((Il2CppObject*)colArr) >= 10) {
+                        RGBA* ca = (RGBA*)((char*)colArr + 0x20);
+                        ca[0] = kThemes[tid][0]; // Hood
+                        ca[1] = kThemes[tid][0]; // Jacket
+                        ca[2] = kThemes[tid][0]; // Pants
+                        ca[3] = kThemes[tid][1]; // Gear/Vest
+                        ca[4] = kThemes[tid][1]; // Scarf
+                        ca[5] = kThemes[tid][1]; // Wraps/Gloves
+                        ca[6] = kThemes[tid][0]; // Boots
+                        ca[7] = kThemes[tid][3]; // Skin
+                        ca[8] = kThemes[tid][1]; // Hair/Bands
+                        ca[9] = kThemes[tid][2]; // Lens/Goggles
+                    }
+                    Il2CppObject* se = nullptr;
+                    Il2CppObject* sr = InvokeObj(G.mBwvToStr, lookBwv, nullptr, &se);
+                    if (!se && sr) lookStrObj = (Il2CppString*)sr;
+                }
+            }
+            if (lookStrObj) {
+                if (job.kind == MT_APPLY_LOOK) {
+                    g_appliedLookStr = ReadIl2CppAscii(lookStrObj, 512);
+                    g_hasAppliedLook = !g_appliedLookStr.empty();
+                }
+                // 1) Update global local customization profile (bxb) so solo/co-op/preview all sync!
+                if (G.mBxbSetLookStr) {
+                    void* av[1] = { lookStrObj }; Il2CppObject* e = nullptr;
+                    InvokeObj(G.mBxbSetLookStr, nullptr, av, &e);
+                }
+                // 2) Sync to multiplayer NetPlayer (visible to all teammates!)
+                if (npLoc && UnityAlive(npLoc) && G.mNpSetLook) {
+                    void* av[1] = { lookStrObj }; Il2CppObject* e = nullptr;
+                    InvokeObj(G.mNpSetLook, npLoc, av, &e);
+                }
+                if (npLoc && UnityAlive(npLoc) && !IsBadReadPtr(npLoc, 0x120)) {
+                    void* bdaObj = Rd<void*>(npLoc, 0x118);
+                    if (bdaObj && !IsBadReadPtr(bdaObj, 0x40)) {
+                        if (lookBwv && G.mBdaSetLookBwv) { void* av[1] = { lookBwv }; Il2CppObject* e = nullptr; InvokeObj(G.mBdaSetLookBwv, bdaObj, av, &e); }
+                        else if (G.mBdaSetLookStr) { void* av[1] = { lookStrObj }; Il2CppObject* e = nullptr; InvokeObj(G.mBdaSetLookStr, bdaObj, av, &e); }
+                    }
+                }
+                // 3) Apply directly to local Third Person 3D body if active
+                void* tpAv = (void*)g_liveTpAvatar;
+                if (tpAv && !IsBadReadPtr(tpAv, 0x40)) {
+                    if (lookBwv && G.mBdaSetLookBwv) { void* av[1] = { lookBwv }; Il2CppObject* e = nullptr; InvokeObj(G.mBdaSetLookBwv, tpAv, av, &e); }
+                    else if (G.mBdaSetLookStr) { void* av[1] = { lookStrObj }; Il2CppObject* e = nullptr; InvokeObj(G.mBdaSetLookStr, tpAv, av, &e); }
+                }
+                SetMpToast(job.kind == MT_RESET_LOOK
+                    ? T(L"已还原默认角色外观", L"已還原預設角色外觀", L"Restored default avatar look")
+                    : T(L"已应用外观（开启第三视角或联机队友视角即可查看）", L"已套用外觀（開啟第三視角或連線隊友視角即可查看）", L"Look applied (visible in 3rd Person & Co-op)"), 3500);
+                L("avatar look [MT]: kind=%d preset=%d str=%s np=%p tpAv=%p", (int)job.kind, C.lookPreset, g_appliedLookStr.c_str(), npLoc, tpAv);
+            }
         }
         break;
     }
@@ -4251,32 +5074,37 @@ static void UpdateVisibilityOnMainThread() {
     int checked = 0;
     std::vector<std::pair<void*, bool>> updates;
     updates.reserve(4);
-    for (size_t k = 0; k < n && checked < 4; ++k) {
+    auto testLosPoint = [&](V3 dstPt, float margin) -> bool {
+        V3 delta = V3Sub(dstPt, g_camPos);
+        float d = V3Len(delta);
+        if (d <= margin + 0.55f) return true;
+        V3 inv = V3Mul(delta, 1.f / d);
+        V3 s = V3Add(g_camPos, V3Mul(inv, 0.35f));
+        V3 e = V3Sub(dstPt, V3Mul(inv, margin));
+        Il2CppObject* r = nullptr;
+        Il2CppObject* exc = nullptr;
+        if (G.mLinecast4) {
+            void* argv[4] = { &s, &e, &layerMask, &qti };
+            r = g_api.runtime_invoke(G.mLinecast4, nullptr, argv, &exc);
+        } else if (G.mLinecast2) {
+            void* argv[2] = { &s, &e };
+            r = g_api.runtime_invoke(G.mLinecast2, nullptr, argv, &exc);
+        }
+        if (!exc && r) return (*(unsigned char*)((char*)r + 0x10) == 0);
+        return true;
+    };
+    bool need360 = (C.aim && C.aim360 && C.aimVisOnly) || (C.bt && C.bt360 && C.btVisOnly);
+    for (size_t k = 0; k < n && checked < 6; ++k) {
         size_t idx = (g_visCursor + k) % n;
         const Target& t = snap[idx];
-        if (!t.onOk || t.dist > 150.f || !UnityAlive(t.obj)) continue;
+        if ((!t.onOk && !need360) || t.dist > 150.f || !UnityAlive(t.obj)) continue;
         ++checked;
-        V3 delta = V3Sub(t.world, g_camPos);
-        float d = V3Len(delta);
-        bool vis = true;
-        if (d > 1.25f) {
-            V3 inv = V3Mul(delta, 1.f / d);
-            V3 s = V3Add(g_camPos, V3Mul(inv, 0.40f));
-            V3 e = V3Sub(t.world, V3Mul(inv, 0.65f));
-            Il2CppObject* r = nullptr;
-            Il2CppObject* exc = nullptr;
-            if (G.mLinecast4) {
-                void* argv[4] = { &s, &e, &layerMask, &qti };
-                r = g_api.runtime_invoke(G.mLinecast4, nullptr, argv, &exc);
-            } else if (G.mLinecast2) {
-                void* argv[2] = { &s, &e };
-                r = g_api.runtime_invoke(G.mLinecast2, nullptr, argv, &exc);
-            }
-            if (!exc && r) {
-                unsigned char hit = *(unsigned char*)((char*)r + 0x10);
-                vis = (hit == 0);
-            }
-        }
+        // Scale pullback margin by the target's actual collider half-width so scaled (>1.8x) & Giant/Boss
+        // zombies NEVER self-occlude their own Linecast!
+        float rad = std::max(t.boxExtents.x, t.boxExtents.z);
+        float margin = std::max(0.65f, rad + 0.45f);
+        bool vis = testLosPoint(t.headPos, margin);
+        if (!vis) vis = testLosPoint(t.chestPos, margin);
         updates.push_back({ t.obj, vis });
     }
     if (!updates.empty() && g_visLockInit && TryEnterCriticalSection(&g_visLock)) {
@@ -4349,7 +5177,7 @@ static void UpdateEliteBoundsOnMainThread() {
 
     std::vector<size_t> eliteIdx;
     for (size_t i = 0; i < snap.size(); ++i) {
-        if (snap[i].kind != EK_ZOMBIE) eliteIdx.push_back(i);
+        if (snap[i].kind != EK_ZOMBIE && snap[i].kind != EK_GIANT) eliteIdx.push_back(i);
     }
     if (eliteIdx.empty()) return;
 
@@ -4364,14 +5192,19 @@ static void UpdateEliteBoundsOnMainThread() {
         V3 bmin{}, bmax{}; int count = 0;
         EliteBounds eb{};
         if (t.kind == EK_BOSS && !IsBadReadPtr(t.obj, 0x290)) {
-            AccumColliderArray(Rd<void*>(t.obj, 0x258), &bmin, &bmax, &count); // bni.brxp Collider[]
-            if (count == 0) AccumBounds(G.mColliderBounds, Rd<void*>(t.obj, 0x160), &bmin, &bmax, &count); // bni.brwc
-            if (count == 0) AccumColliderArray(Rd<void*>(t.obj, 0xD0), &bmin, &bmax, &count);  // bvz.bvep
-            if (count == 0 && G.mRendererBounds) AccumBounds(G.mRendererBounds, Rd<void*>(t.obj, 0x288), &bmin, &bmax, &count); // bni.brxy
-            void* headCol = Rd<void*>(t.obj, 0x168); // bni.brwd
-            V3 hc{}, he{};
+            AccumColliderArray(Rd<void*>(t.obj, 0x258), &bmin, &bmax, &count); // bvn.bybp Collider[]
+            if (count == 0) AccumBounds(G.mColliderBounds, Rd<void*>(t.obj, 0x160), &bmin, &bmax, &count); // bvn.byac (HEAD)
+            if (count == 0) AccumColliderArray(Rd<void*>(t.obj, 0xD0), &bmin, &bmax, &count);  // ceb.cbiy
+            if (count == 0 && G.mRendererBounds) AccumBounds(G.mRendererBounds, Rd<void*>(t.obj, 0x288), &bmin, &bmax, &count); // bvn.byby
+            // Verified via bvn.vbx (0x180B04A06) disassembly: +0x160 (byac) == HEAD collider, +0x168 (byad) == CHEST collider!
+            void* headCol  = Rd<void*>(t.obj, 0x160); // bvn.byac
+            void* chestCol = Rd<void*>(t.obj, 0x168); // bvn.byad
+            V3 hc{}, he{}, cc{}, ce{};
             if (headCol && ReadBoundsMethod(G.mColliderBounds, headCol, &hc, &he)) {
                 eb.hasHead = true; eb.headPos = hc;
+            }
+            if (chestCol && ReadBoundsMethod(G.mColliderBounds, chestCol, &cc, &ce)) {
+                eb.hasChest = true; eb.chestPos = cc;
             }
         } else if ((t.kind == EK_LOPE || t.kind == EK_SKITTER || t.kind == EK_BLOATER) && !IsBadReadPtr(t.obj, 0x160)) {
             AccumBounds(G.mColliderBounds, Rd<void*>(t.obj, 0x148), &bmin, &bmax, &count); // boj.bsoq
@@ -4583,9 +5416,9 @@ static void TickThirdPersonOnMainThread() {
     static bool s_wasTp = false;
     static void* s_lastCa = nullptr;
     static void* s_lastBz = nullptr;
-    static uint32_t s_tpGoGc = 0;       // GC-pinned GameObject("MortuusModTPBody")
-    static uint32_t s_tpTrGc = 0;       // GC-pinned Transform
-    static uint32_t s_tpAvatarGc = 0;   // GC-pinned bcy managed avatar (prevents Boehm GC UAF crash!)
+    static uintptr_t s_tpGoGc = 0;       // GC-pinned GameObject("MortuusModTPBody") (Unity 6: 64-bit Il2CppGCHandle!)
+    static uintptr_t s_tpTrGc = 0;       // GC-pinned Transform
+    static uintptr_t s_tpAvatarGc = 0;   // GC-pinned bda managed avatar
     static std::string s_tpLastGun;
     static V3 s_tpPrevPos{};
     static bool s_tpHavePrev = false;
@@ -4595,7 +5428,7 @@ static void TickThirdPersonOnMainThread() {
     static float s_tpAaYaw = 0.f;
     static float s_tpAaDir = 1.f;
 
-    auto getPinned = [](uint32_t h) -> Il2CppObject* {
+    auto getPinned = [](uintptr_t h) -> Il2CppObject* {
         return (h && g_gcGet) ? g_gcGet(h) : nullptr;
     };
     auto releaseHandlesOnly = [&]() {
@@ -4603,6 +5436,7 @@ static void TickThirdPersonOnMainThread() {
         if (s_tpAvatarGc && g_gcFree) { g_gcFree(s_tpAvatarGc); s_tpAvatarGc = 0; }
         if (s_tpTrGc     && g_gcFree) { g_gcFree(s_tpTrGc);     s_tpTrGc     = 0; }
         if (s_tpGoGc     && g_gcFree) { g_gcFree(s_tpGoGc);     s_tpGoGc     = 0; }
+        g_liveTpAvatar = nullptr;
         s_lastBz = nullptr;
         s_lastCa = nullptr;
         s_wasTp = false;
@@ -4622,6 +5456,7 @@ static void TickThirdPersonOnMainThread() {
         if (s_tpAvatarGc && g_gcFree) { g_gcFree(s_tpAvatarGc); s_tpAvatarGc = 0; }
         if (s_tpTrGc     && g_gcFree) { g_gcFree(s_tpTrGc);     s_tpTrGc     = 0; }
         if (s_tpGoGc     && g_gcFree) { g_gcFree(s_tpGoGc);     s_tpGoGc     = 0; }
+        g_liveTpAvatar = nullptr;
         s_lastBz = nullptr;
         s_tpLastGun.clear();
         s_tpHavePrev = false;
@@ -4716,6 +5551,7 @@ static void TickThirdPersonOnMainThread() {
                         s_tpGoGc     = g_gcNew(go, false);
                         s_tpTrGc     = g_gcNew(tr, false);
                         s_tpAvatarGc = g_gcNew(av, false);
+                        g_liveTpAvatar = av;
                         s_lastBz = G.bz;
                         s_tpLastGun.clear();
                         curGo = go; curTr = tr; curAv = av; avTreeAlive = true;
@@ -4723,6 +5559,20 @@ static void TickThirdPersonOnMainThread() {
                             Il2CppString* emptyTag = g_api.string_new("");
                             void* tav[1] = { emptyTag }; Il2CppObject* te = nullptr;
                             InvokeObj(G.mBcySetTag, av, tav, &te);
+                        }
+                        if (g_hasAppliedLook && !g_appliedLookStr.empty() && g_api.string_new) {
+                            Il2CppString* ls = g_api.string_new(g_appliedLookStr.c_str());
+                            if (ls) {
+                                Il2CppObject* le = nullptr;
+                                if (G.mBwvFromStr && G.mBdaSetLookBwv) {
+                                    void* fav[1] = { ls };
+                                    Il2CppObject* bv = InvokeObj(G.mBwvFromStr, nullptr, fav, &le);
+                                    if (!le && bv) { void* bav2[1] = { bv }; InvokeObj(G.mBdaSetLookBwv, av, bav2, &le); }
+                                } else if (G.mBdaSetLookStr) {
+                                    void* sav[1] = { ls };
+                                    InvokeObj(G.mBdaSetLookStr, av, sav, &le);
+                                }
+                            }
                         }
                         L("thirdPerson [MT]: spawned GC-pinned local 3D body bcy=%p go=%p", (void*)av, (void*)go);
                     } else if (go && UnityAlive(go) && G.mObjDestroy) {
@@ -4862,72 +5712,169 @@ static void TickThirdPersonOnMainThread() {
 
 static void TickMultiplayerOnMainThread() {
     if (!g_running) return;
-    // 1. Continuous remote freeze clamp (host) or local freeze clamp (non-host)
-    static std::map<void*, V3> s_frozenPos;
-    if (g_mpFreezeAll && g_mpIsHost && G.fNetPlayerAll) {
-        void* npAll = nullptr; void* npLoc = nullptr;
-        g_api.field_static_get_value(G.fNetPlayerAll, &npAll);
-        if (G.fNetPlayerLocal) g_api.field_static_get_value(G.fNetPlayerLocal, &npLoc);
-        if (npAll && !IsBadReadPtr(npAll, 0x20)) {
-            void* items = Rd<void*>(npAll, 0x10);
-            int sz = Rd<int>(npAll, 0x18);
-            for (int i = 0; i < sz && items; ++i) {
-                void* np = Rd<void*>(items, 0x20 + (size_t)i * 8);
-                if (!np || np == npLoc || !UnityAlive(np)) continue;
-                Il2CppObject* tr = G.mGetTransform ? InvokeObj(G.mGetTransform, np, nullptr, nullptr) : nullptr;
-                if (!tr || !UnityAlive(tr)) continue;
-                if (s_frozenPos.find(np) == s_frozenPos.end()) {
-                    V3 p{}; if (GetV3(G.mGetPosition, tr, &p)) s_frozenPos[np] = p;
-                } else {
-                    V3 p = s_frozenPos[np];
-                    if (G.mNpTeleport) { unsigned char flg = 0; void* av[2] = { &p, &flg }; Il2CppObject* e = nullptr; InvokeObj(G.mNpTeleport, np, av, &e); }
-                    if (G.mSetPosition) { void* av[1] = { &p }; Il2CppObject* e = nullptr; InvokeObj(G.mSetPosition, tr, av, &e); }
-                }
-            }
-        }
-    } else if (!s_frozenPos.empty()) {
-        s_frozenPos.clear();
-    }
-    if (!g_mpIsHost && g_hostPolicyFreeze && G.bz && UnityAlive(G.bz) && !IsBadReadPtr(G.bz, 0x30)) {
+    // 1. Local self-freeze clamp (from Host policyFreeze OR incoming MOD "frz" command)
+    bool shouldFreezeSelf = (!g_mpIsHost && g_hostPolicyFreeze) || g_remoteFrozenMe;
+    if (shouldFreezeSelf && G.bz && UnityAlive(G.bz) && !IsBadReadPtr(G.bz, 0x30)) {
         void* motor = Rd<void*>(G.bz, OFF_BZ_MOTOR);
         if (motor && UnityAlive(motor) && !IsBadReadPtr(motor, 0x210)) {
             Wr<float>(motor, OFF_MOTOR_VEL_X, 0.f);
             Wr<float>(motor, OFF_MOTOR_VEL_Y, 0.f);
             Wr<float>(motor, OFF_MOTOR_VEL_Z, 0.f);
+            if (g_remoteFrozenMe && G.mMotorSetPos) {
+                unsigned char bypass = 1; V3 fp = g_remoteFrozenPos;
+                void* av[2] = { &fp, &bypass }; Il2CppObject* e = nullptr;
+                InvokeObj(G.mMotorSetPos, motor, av, &e);
+            }
         }
     }
 
-    // 2. Host anti-fly monitor on remote players (every 250ms)
-    static DWORD lastAfCheck = 0;
-    static std::map<void*, DWORD> s_airStartMs;
-    DWORD now = GetTickCount();
-    if (g_mpIsHost && C.antiFly && now - lastAfCheck >= 250) {
-        lastAfCheck = now;
+    // 1b. 60Hz live teammate snapshot (for Radar & Teammate ESP)
+    if ((C.radarOn || C.espTeammates) && G.fNetPlayerAll && g_mateCsInit) {
         void* npAll = nullptr; void* npLoc = nullptr;
-        if (G.fNetPlayerAll) g_api.field_static_get_value(G.fNetPlayerAll, &npAll);
+        g_api.field_static_get_value(G.fNetPlayerAll, &npAll);
         if (G.fNetPlayerLocal) g_api.field_static_get_value(G.fNetPlayerLocal, &npLoc);
-        if (npAll && !IsBadReadPtr(npAll, 0x20) && G.mLinecast2) {
+        std::vector<TeammateSnap> mates;
+        if (npAll && !IsBadReadPtr(npAll, 0x20)) {
             void* items = Rd<void*>(npAll, 0x10);
             int sz = Rd<int>(npAll, 0x18);
-            for (int i = 0; i < sz && items; ++i) {
+            for (int i = 0; i < sz && items && i < 16; ++i) {
                 void* np = Rd<void*>(items, 0x20 + (size_t)i * 8);
-                if (!np || np == npLoc || !UnityAlive(np)) continue;
+                if (!np || np == npLoc || !UnityAlive(np) || IsBadReadPtr(np, 0x108)) continue;
                 Il2CppObject* tr = G.mGetTransform ? InvokeObj(G.mGetTransform, np, nullptr, nullptr) : nullptr;
                 V3 p{};
                 if (!tr || !UnityAlive(tr) || !GetV3(G.mGetPosition, tr, &p)) continue;
-                V3 pLo{ p.x, p.y - 3.6f, p.z };
-                void* av[2] = { &p, &pLo }; Il2CppObject* e = nullptr;
-                Il2CppObject* r = InvokeObj(G.mLinecast2, nullptr, av, &e);
-                bool hasGround = (!e && r && *(unsigned char*)((char*)r + 0x10) != 0);
-                if (!hasGround) {
-                    if (s_airStartMs.find(np) == s_airStartMs.end()) s_airStartMs[np] = now;
-                    else if (now - s_airStartMs[np] >= 1200) {
-                        V3 pull{ p.x, p.y - 2.5f, p.z };
-                        if (G.mNpTeleport) { unsigned char flg = 0; void* av2[2] = { &pull, &flg }; Il2CppObject* e2 = nullptr; InvokeObj(G.mNpTeleport, np, av2, &e2); }
-                        s_airStartMs[np] = now - 800;
+                TeammateSnap ms;
+                ms.npPtr = np;
+                ms.pos = p;
+                ms.alive = (Rd<unsigned char>(np, 0x6D) != 0);
+                ms.lifeState = (int)Rd<unsigned char>(np, 0x72);
+                void* bcz = Rd<void*>(np, 0xE8);
+                if (bcz && !IsBadReadPtr(bcz, 0x78)) ms.name = ReadIl2CppAscii(Rd<void*>(bcz, 0x68), 48);
+                if (ms.name.empty()) ms.name = "Mate #" + std::to_string(i + 1);
+                void* rCdv = Rd<void*>(np, 0xF8);
+                if (rCdv && UnityAlive(rCdv) && !IsBadReadPtr(rCdv, 0x60)) {
+                    ms.hp = Rd<float>(rCdv, OFF_BVV_HP);
+                    ms.maxHp = std::max(1.f, Rd<float>(rCdv, OFF_BVV_MAXHP));
+                }
+                mates.push_back(std::move(ms));
+            }
+        }
+        if (TryEnterCriticalSection(&g_mateCs)) {
+            g_mates = std::move(mates);
+            LeaveCriticalSection(&g_mateCs);
+        }
+    } else if (g_mateCsInit && !g_mates.empty()) {
+        if (TryEnterCriticalSection(&g_mateCs)) { g_mates.clear(); LeaveCriticalSection(&g_mateCs); }
+    }
+
+    // 2. Fast ~7Hz Steam Lobby "mm_cmd" Command Relay (publish pending + consume incoming MOD commands)
+    DWORD now = GetTickCount();
+    static DWORD lastCmdPoll = 0;
+    static std::map<uint64_t, uint32_t> s_seenCmdSeq;
+    if ((now - lastCmdPoll >= 150 || !g_pendingMpCmd.empty()) && G.mBdnLobby && G.cLobby && g_api.string_new) {
+        lastCmdPoll = now;
+        Il2CppObject* ec = nullptr;
+        Il2CppObject* lobBox = InvokeObj(G.mBdnLobby, nullptr, nullptr, &ec);
+        if (!ec && lobBox && !IsBadReadPtr(lobBox, 0x18) && Rd<uint64_t>(lobBox, 0x10) != 0) {
+            void* lobVal = (char*)lobBox + 0x10;
+            // Publish outgoing command
+            if (!g_pendingMpCmd.empty()) {
+                Il2CppString* sk = g_api.string_new("mm_cmd");
+                Il2CppString* sv = g_api.string_new(g_pendingMpCmd.c_str());
+                if (sk && sv) {
+                    void* av[2] = { sk, sv }; Il2CppObject* ep = nullptr;
+                    if (g_mpIsHost && G.mLobbySetData) InvokeObj(G.mLobbySetData, lobVal, av, &ep);
+                    else if (G.mLobbySetMemData) InvokeObj(G.mLobbySetMemData, lobVal, av, &ep);
+                }
+                g_pendingMpCmd.clear();
+            }
+            // Helper to parse and execute an incoming "mm_cmd" string
+            auto handleCmd = [&](uint64_t senderId, const std::string& raw, bool fromHost) {
+                if (raw.empty()) return;
+                if (!fromHost && g_hostPolicyAntiCrash) return; // Host Anti-Crash blocks non-host MOD commands!
+                uint32_t seq = 0; char op[16]{}; unsigned long long dst = 0; float cx = 0.f, cy = 0.f, cz = 0.f; int iv = 0;
+                if (sscanf(raw.c_str(), "s=%u;o=%15[^;];d=%llu;x=%f;y=%f;z=%f;v=%d", &seq, op, &dst, &cx, &cy, &cz, &iv) < 3) return;
+                if (seq == 0) return;
+                auto it = s_seenCmdSeq.find(senderId);
+                if (it == s_seenCmdSeq.end()) {
+                    // First time seeing this sender: record baseline seq without replaying stale old commands
+                    s_seenCmdSeq[senderId] = seq;
+                    return;
+                }
+                if (seq <= it->second) return;
+                it->second = seq;
+                if (dst != 0 && g_mySteamId != 0 && dst != g_mySteamId) return;
+                if (strcmp(op, "tp") == 0) {
+                    void* bz = ResolvePlayerBzOnMainThread();
+                    void* motor = (bz && UnityAlive(bz) && !IsBadReadPtr(bz, 0x110)) ? Rd<void*>(bz, OFF_BZ_MOTOR) : nullptr;
+                    if (motor && UnityAlive(motor)) {
+                        if (!G.mMotorSetPos) { Il2CppClass* mc = g_api.object_get_class((Il2CppObject*)motor); if (mc) G.mMotorSetPos = FindMethod(mc, "crh", 2); }
+                        if (G.mMotorSetPos) {
+                            V3 dstP{ cx, cy, cz }; unsigned char byp = 1; void* av[2] = { &dstP, &byp }; Il2CppObject* e = nullptr;
+                            InvokeObj(G.mMotorSetPos, motor, av, &e);
+                            Wr<float>(motor, OFF_MOTOR_VEL_X, 0.f); Wr<float>(motor, OFF_MOTOR_VEL_Y, 0.f); Wr<float>(motor, OFF_MOTOR_VEL_Z, 0.f);
+                            L("mm_cmd: executed TP -> (%.1f,%.1f,%.1f)", cx, cy, cz);
+                        }
                     }
-                } else {
-                    s_airStartMs.erase(np);
+                } else if (strcmp(op, "frz") == 0) {
+                    void* bz = ResolvePlayerBzOnMainThread();
+                    V3 p = g_camPos;
+                    if (bz) GetCompPos(bz, &p);
+                    g_remoteFrozenPos = p;
+                    g_remoteFrozenMe = true;
+                    L("mm_cmd: executed FREEZE at (%.1f,%.1f,%.1f)", p.x, p.y, p.z);
+                } else if (strcmp(op, "unfrz") == 0) {
+                    g_remoteFrozenMe = false;
+                    L("mm_cmd: executed UNFREEZE");
+                } else if (strcmp(op, "pts") == 0 && iv > 0 && iv <= 500000) {
+                    if (g_scoreObj && UnityAlive(g_scoreObj) && G.mScoreEie) { void* av[1] = { &iv }; Il2CppObject* e = nullptr; InvokeObj(G.mScoreEie, g_scoreObj, av, &e); }
+                    L("mm_cmd: executed PTS +%d scoreObj=%p", iv, g_scoreObj);
+                } else if (strcmp(op, "rev") == 0) {
+                    QueueMtJob(MT_REVIVE);
+                    L("mm_cmd: executed REVIVE");
+                } else if (strcmp(op, "kill") == 0) {
+                    if (G.bvv && UnityAlive(G.bvv) && !IsBadReadPtr(G.bvv, 0x60)) {
+                        Wr<unsigned char>(G.bvv, OFF_BVV_INVULN, 0);
+                        Wr<float>(G.bvv, OFF_BVV_HP, 0.f);
+                    }
+                    L("mm_cmd: executed KILL");
+                }
+            };
+            // Poll Host's Lobby.GetData("mm_cmd") when we are NOT Host
+            if (!g_mpIsHost && G.mLobbyGetData) {
+                Il2CppString* sk = g_api.string_new("mm_cmd");
+                if (sk) {
+                    void* av[1] = { sk }; Il2CppObject* eg = nullptr;
+                    Il2CppObject* rv = InvokeObj(G.mLobbyGetData, lobVal, av, &eg);
+                    if (!eg && rv) handleCmd(1ull, ReadIl2CppAscii(rv, 160), true);
+                }
+            }
+            // Poll non-host members' "mm_cmd" when Host Anti-Crash is OFF
+            if (!g_hostPolicyAntiCrash && G.mLobbyMembers && G.mLobbyGetMemData) {
+                Il2CppObject* em = nullptr;
+                Il2CppObject* memEnum = InvokeObj(G.mLobbyMembers, lobVal, nullptr, &em);
+                if (!em && memEnum) {
+                    Il2CppClass* ecc = g_api.object_get_class(memEnum);
+                    const MethodInfo* mGetEn = ecc ? FindMethod(ecc, "GetEnumerator", 0) : nullptr;
+                    Il2CppObject* itObj = mGetEn ? InvokeObj(mGetEn, memEnum, nullptr, &em) : nullptr;
+                    if (!em && itObj) {
+                        Il2CppClass* ic = g_api.object_get_class(itObj);
+                        const MethodInfo* mMove = ic ? FindMethod(ic, "MoveNext", 0) : nullptr;
+                        const MethodInfo* mCurr = ic ? FindMethod(ic, "get_Current", 0) : nullptr;
+                        Il2CppString* skCmd = g_api.string_new("mm_cmd");
+                        for (int guard = 0; guard < 16 && mMove && mCurr && skCmd; ++guard) {
+                            Il2CppObject* e3 = nullptr;
+                            Il2CppObject* rM = InvokeObj(mMove, itObj, nullptr, &e3);
+                            if (e3 || !rM || *(unsigned char*)((char*)rM + 0x10) == 0) break;
+                            Il2CppObject* frBox = InvokeObj(mCurr, itObj, nullptr, &e3);
+                            if (e3 || !frBox || IsBadReadPtr(frBox, 0x18)) continue;
+                            uint64_t sid = Rd<uint64_t>(frBox, 0x10);
+                            if (sid == 0 || sid == g_mySteamId) continue;
+                            void* av[2] = { (char*)frBox + 0x10, skCmd };
+                            Il2CppObject* rC = InvokeObj(G.mLobbyGetMemData, lobVal, av, &e3);
+                            if (!e3 && rC) handleCmd(sid, ReadIl2CppAscii(rC, 160), false);
+                        }
+                    }
                 }
             }
         }
@@ -4958,10 +5905,10 @@ static void TickMultiplayerOnMainThread() {
             if (lobId != 0) {
                 inLobby = true;
                 void* lobVal = (char*)lobBox + 0x10; // unboxed struct pointer for ValueType instance methods!
-                // 3a. Broadcast self MOD beacon ("mm_v" = "35")
+                // 3a. Broadcast self MOD beacon ("mm_v" = "37")
                 if (G.mLobbySetMemData) {
                     Il2CppString* sk = g_api.string_new("mm_v");
-                    Il2CppString* sv = g_api.string_new("36");
+                    Il2CppString* sv = g_api.string_new("37");
                     if (sk && sv) { void* av[2] = { sk, sv }; Il2CppObject* e2 = nullptr; InvokeObj(G.mLobbySetMemData, lobVal, av, &e2); }
                 }
                 // 3b. Determine host from Lobby.Owner.IsMe
@@ -5035,6 +5982,7 @@ static void TickMultiplayerOnMainThread() {
                                 if (pi.name.empty()) pi.name = "Player";
                                 if (pi.isMe) {
                                     pi.hasMod = true;
+                                    g_mySteamId = pi.steamId;
                                 } else if (skMod) {
                                     void* av[2] = { frVal, skMod };
                                     Il2CppObject* rMd = InvokeObj(G.mLobbyGetMemData, lobVal, av, &e3);
@@ -5068,18 +6016,58 @@ static void TickMultiplayerOnMainThread() {
                 }
                 bool isMe = (np == npLoc);
                 bool alive = (Rd<unsigned char>(np, 0x6D) != 0);
+                int lifeState = (int)Rd<unsigned char>(np, 0x72);
+                int pts = !IsBadReadPtr(np, 0xC8) ? Rd<int>(np, 0xAC) : 0;
+                uint32_t netId = 0;
+                if (G.mNpNetId) {
+                    Il2CppObject* eN = nullptr;
+                    Il2CppObject* rN = InvokeObj(G.mNpNetId, np, nullptr, &eN);
+                    if (!eN && rN) netId = *(uint32_t*)((char*)rN + 0x10);
+                }
+                float hp = 100.f, maxHp = 100.f;
+                void* rCdv = !IsBadReadPtr(np, 0x108) ? Rd<void*>(np, 0xF8) : nullptr;
+                if (rCdv && UnityAlive(rCdv) && !IsBadReadPtr(rCdv, 0x60)) {
+                    hp = Rd<float>(rCdv, OFF_BVV_HP);
+                    maxHp = std::max(1.f, Rd<float>(rCdv, OFF_BVV_MAXHP));
+                } else if (isMe && G.bvv && UnityAlive(G.bvv) && !IsBadReadPtr(G.bvv, 0x60)) {
+                    hp = Rd<float>(G.bvv, OFF_BVV_HP);
+                    maxHp = std::max(1.f, Rd<float>(G.bvv, OFF_BVV_MAXHP));
+                }
+                V3 pos{}; bool hasPos = false;
+                if (G.mGetTransform && G.mGetPosition) {
+                    Il2CppObject* tr = InvokeObj(G.mGetTransform, np, nullptr, nullptr);
+                    if (tr && UnityAlive(tr) && GetV3(G.mGetPosition, tr, &pos)) hasPos = true;
+                }
+                bool isFrz = (g_mpSingleFrozen.find(np) != g_mpSingleFrozen.end());
                 bool merged = false;
                 for (auto& pi : snap.players) {
-                    if ((isMe && pi.isMe) || (!nm.empty() && pi.name == nm)) {
-                        pi.slot = slot; pi.alive = alive; pi.npPtr = np;
+                    if (pi.npPtr != nullptr) continue;
+                    bool nameEq = (!nm.empty() && _stricmp(pi.name.c_str(), nm.c_str()) == 0);
+                    if ((isMe && pi.isMe) || (!isMe && !pi.isMe && nameEq)) {
+                        pi.slot = slot; pi.alive = alive; pi.lifeState = lifeState;
+                        pi.hp = hp; pi.maxHp = maxHp; pi.points = pts; pi.netId = netId;
+                        pi.pos = pos; pi.hasPos = hasPos; pi.frozen = isFrz; pi.npPtr = np;
                         merged = true; break;
+                    }
+                }
+                if (!merged && !isMe) {
+                    // Fallback: bind unmatched remote NetPlayer to first unmatched non-me Steam Lobby member!
+                    for (auto& pi : snap.players) {
+                        if (!pi.isMe && pi.npPtr == nullptr) {
+                            pi.slot = slot; pi.alive = alive; pi.lifeState = lifeState;
+                            pi.hp = hp; pi.maxHp = maxHp; pi.points = pts; pi.netId = netId;
+                            pi.pos = pos; pi.hasPos = hasPos; pi.frozen = isFrz; pi.npPtr = np;
+                            merged = true; break;
+                        }
                     }
                 }
                 if (!merged) {
                     MpPlayerInfo pi;
                     pi.name = nm.empty() ? ("Player #" + std::to_string(i + 1)) : nm;
                     pi.slot = slot; pi.isMe = isMe; pi.isHost = (slot == 0);
-                    pi.hasMod = isMe; pi.alive = alive; pi.npPtr = np;
+                    pi.hasMod = isMe; pi.alive = alive; pi.lifeState = lifeState;
+                    pi.hp = hp; pi.maxHp = maxHp; pi.points = pts; pi.netId = netId;
+                    pi.pos = pos; pi.hasPos = hasPos; pi.frozen = isFrz; pi.npPtr = np;
                     snap.players.push_back(std::move(pi));
                 }
             }
@@ -5105,7 +6093,12 @@ static void TickMultiplayerOnMainThread() {
         if (C.freezeZombies) { C.freezeZombies = false; L("policy: freezeZombies disabled by host anti-crash"); }
         if (C.autoClear) { C.autoClear = false; L("policy: autoClear disabled by host anti-crash"); }
         if (C.magnetOn) { C.magnetOn = false; L("policy: magnetOn disabled by host anti-crash"); }
+        if (fabsf(C.zombieScaleMul - 1.f) > 0.01f) { C.zombieScaleMul = 1.f; L("policy: zombieScaleMul reset by host anti-crash"); }
+        if (C.timeScaleOn) { C.timeScaleOn = false; L("policy: timeScaleOn disabled by host anti-crash"); }
         C.killAll = false;
+    }
+    if (!isHost && C.timeScaleOn) {
+        C.timeScaleOn = false;
     }
 
     snap.inLobby = inLobby;
@@ -5623,6 +6616,586 @@ static void TickBlackHoleMagnetOnMainThread() {
     s_wasPulling = true;
 }
 
+// ---- v3.7 Main-Thread HUD Telemetry, Zombie Scale, Environment, TimeScale & Freecam/Spectate ----
+static void TickHudTelemetryOnMainThread() {
+    // 1. Live game FPS over 500ms window
+    static DWORD s_fpsStart = 0;
+    static int s_fpsFrames = 0;
+    DWORD now = GetTickCount();
+    if (s_fpsStart == 0) s_fpsStart = now;
+    ++s_fpsFrames;
+    if (now - s_fpsStart >= 500) {
+        LONG fps = (LONG)((s_fpsFrames * 1000) / std::max<DWORD>(1, now - s_fpsStart));
+        InterlockedExchange(&g_gameFps, fps);
+        s_fpsFrames = 0;
+        s_fpsStart = now;
+    }
+
+    // 2. Active timed PowerUp countdowns (PowerUpEffects.bxcv static float[])
+    bool readBuffs = false;
+    if (G.fPowerUpTimers && G.waves && UnityAlive(G.waves)) {
+        void* arr = nullptr;
+        g_api.field_static_get_value(G.fPowerUpTimers, &arr);
+        if (arr && !IsBadReadPtr(arr, 0x3C) && g_api.array_length((Il2CppObject*)arr) >= 7) {
+            float* fp = (float*)((char*)arr + 0x20);
+            for (int i = 0; i < 7; ++i) g_activeBuffSec[i] = (fp[i] > 0.f && fp[i] < 9999.f) ? fp[i] : 0.f;
+            readBuffs = true;
+        }
+    }
+    if (!readBuffs) {
+        for (int i = 0; i < 7; ++i) g_activeBuffSec[i] = 0.f;
+    }
+
+    // 3. Zero-hook Hit & Headshot Marker (monitors local NetPlayer Kills/HeadshotKills/Earned & bnn Earned)
+    static void* s_hmScoreObj = nullptr;
+    static int s_hmLastEarn = -1;
+    static void* s_hmNp = nullptr;
+    static int s_hmKills = -1, s_hmHeads = -1, s_hmNpEarn = -1;
+    if (!C.hitMarkerOn || !G.waves || !UnityAlive(G.waves)) {
+        s_hmScoreObj = nullptr; s_hmLastEarn = -1;
+        s_hmNp = nullptr; s_hmKills = -1; s_hmHeads = -1; s_hmNpEarn = -1;
+        return;
+    }
+    bool hitFired = false, headFired = false;
+    void* npLoc = nullptr;
+    if (G.fNetPlayerLocal) g_api.field_static_get_value(G.fNetPlayerLocal, &npLoc);
+    if (npLoc && UnityAlive(npLoc) && !IsBadReadPtr(npLoc, 0xD0)) {
+        int k = Rd<int>(npLoc, 0xA4);
+        int hk = Rd<int>(npLoc, 0xA8);
+        int ne = Rd<int>(npLoc, 0xC0);
+        if (npLoc != s_hmNp || s_hmKills < 0) {
+            s_hmNp = npLoc; s_hmKills = k; s_hmHeads = hk; s_hmNpEarn = ne;
+        } else {
+            if (hk > s_hmHeads) { headFired = true; hitFired = true; }
+            else if (k > s_hmKills || (ne > s_hmNpEarn && (ne - s_hmNpEarn) < 4000)) { hitFired = true; }
+            s_hmKills = k; s_hmHeads = hk; s_hmNpEarn = ne;
+        }
+    } else {
+        s_hmNp = nullptr; s_hmKills = -1; s_hmHeads = -1; s_hmNpEarn = -1;
+    }
+    if (g_scoreObj && UnityAlive(g_scoreObj) && !IsBadReadPtr(g_scoreObj, OFF_SCORE_EARN + 4)) {
+        int e = Rd<int>(g_scoreObj, OFF_SCORE_EARN);
+        if (g_scoreObj != s_hmScoreObj || s_hmLastEarn < 0) {
+            s_hmScoreObj = g_scoreObj; s_hmLastEarn = e;
+        } else {
+            int d = e - s_hmLastEarn;
+            if (d > 0 && d < 4000) {
+                hitFired = true;
+                int hsPts = std::max(1, (int)roundf(C.scoreHead));
+                int klPts = std::max(1, (int)roundf(C.scoreKill));
+                if (!headFired && hsPts > klPts && d >= hsPts) headFired = true;
+            }
+            s_hmLastEarn = e;
+        }
+    } else {
+        s_hmScoreObj = nullptr; s_hmLastEarn = -1;
+    }
+    if (headFired) {
+        InterlockedExchange(&g_hitMarkerHead, 1);
+        g_hitMarkerUntil = now + 260;
+    } else if (hitFired) {
+        if (now > g_hitMarkerUntil || g_hitMarkerHead == 0) {
+            InterlockedExchange(&g_hitMarkerHead, 0);
+            g_hitMarkerUntil = now + 170;
+        }
+    }
+}
+
+static void TickZombieScaleOnMainThread() {
+    static void* s_lastBlz = nullptr;
+    static float s_blzBaseScale[640] = {};
+    static std::map<void*, V3> s_btgBaseScale;
+    static std::map<void*, V3> s_giantBtgBase;
+    static std::map<void*, V3> s_eliteBaseScale;
+    static bool s_wasScaled = false;
+
+    bool wantScale = g_running && (fabsf(C.zombieScaleMul - 1.0f) > 0.01f) && (g_mpIsHost || !g_hostPolicyAntiCrash);
+    bool matchAlive = (G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, OFF_W_BLZ + 8));
+    if (!matchAlive) {
+        if (s_wasScaled || !s_btgBaseScale.empty() || !s_giantBtgBase.empty() || !s_eliteBaseScale.empty() || s_lastBlz) {
+            memset(s_blzBaseScale, 0, sizeof(s_blzBaseScale));
+            s_btgBaseScale.clear();
+            s_giantBtgBase.clear();
+            s_eliteBaseScale.clear();
+            s_lastBlz = nullptr;
+            s_wasScaled = false;
+        }
+        return;
+    }
+    void* blz = Rd<void*>(G.waves, OFF_W_BLZ);
+    if (blz != s_lastBlz) {
+        memset(s_blzBaseScale, 0, sizeof(s_blzBaseScale));
+        s_btgBaseScale.clear();
+        s_giantBtgBase.clear();
+        s_lastBlz = blz;
+    }
+    // Even at 1.00x slider, keep native Giant Normal Zombies' (baseScale > 1.22x) btg CapsuleCollider
+    // scaled 1:1 with their 3D model so headshots & Bullet Track always hit their giant head!
+    if (!wantScale) {
+        if (s_wasScaled) {
+            if (blz && !IsBadReadPtr(blz, 0x800) && Rd<unsigned char>(blz, 0x7C8) == 0) {
+                void* zsBuf = Rd<void*>(blz, 0x648);
+                int zsLen = std::min(640, Rd<int>(blz, 0x650));
+                if (zsBuf && zsLen > 0 && !IsBadReadPtr(zsBuf, (size_t)zsLen * 0xA4)) {
+                    for (int i = 0; i < zsLen; ++i) {
+                        if (s_blzBaseScale[i] > 0.01f) {
+                            char* zs = (char*)zsBuf + (size_t)i * 0xA4;
+                            memcpy(zs + 0x4C, &s_blzBaseScale[i], 4);
+                        }
+                    }
+                }
+            }
+            if (G.mTrSetScale) {
+                for (auto& kv : s_btgBaseScale) {
+                    if (kv.first && UnityAlive(kv.first)) {
+                        V3 sc = kv.second; void* av[1] = { &sc }; Il2CppObject* e = nullptr;
+                        InvokeObj(G.mTrSetScale, kv.first, av, &e);
+                    }
+                }
+                for (auto& kv : s_eliteBaseScale) {
+                    if (kv.first && UnityAlive(kv.first)) {
+                        V3 sc = kv.second; void* av[1] = { &sc }; Il2CppObject* e = nullptr;
+                        InvokeObj(G.mTrSetScale, kv.first, av, &e);
+                    }
+                }
+            }
+            memset(s_blzBaseScale, 0, sizeof(s_blzBaseScale));
+            s_btgBaseScale.clear();
+            s_eliteBaseScale.clear();
+            s_wasScaled = false;
+        }
+        // On END unload, restore any Giant Normal Zombie btg scales we adjusted
+        if (!g_running && !s_giantBtgBase.empty() && G.mTrSetScale) {
+            for (auto& kv : s_giantBtgBase) {
+                if (kv.first && UnityAlive(kv.first)) {
+                    V3 sc = kv.second; void* av[1] = { &sc }; Il2CppObject* e = nullptr;
+                    InvokeObj(G.mTrSetScale, kv.first, av, &e);
+                }
+            }
+            s_giantBtgBase.clear();
+        }
+        // Sync native Giant Normal Zombies' btg CapsuleCollider to their true ZombieState.Scale (when g_running)
+        if (g_running && blz && !IsBadReadPtr(blz, 0x800) && Rd<unsigned char>(blz, 0x7C8) == 0 && G.mGetTransform && G.mTrGetScale && G.mTrSetScale) {
+            void* zsBuf = Rd<void*>(blz, 0x648);
+            int zsLen = Rd<int>(blz, 0x650);
+            void* activeArr = Rd<void*>(blz, 0x6D8);
+            void* btgArr = Rd<void*>(blz, 0x6E0);
+            int btgCap = (btgArr && !IsBadReadPtr(btgArr, 0x20)) ? (int)g_api.array_length((Il2CppObject*)btgArr) : 0;
+            if (zsBuf && activeArr && btgArr && !IsBadReadPtr(activeArr, 0x20)) {
+                zsLen = std::min(zsLen, std::min(640, std::min((int)g_api.array_length((Il2CppObject*)activeArr), btgCap)));
+                if (zsLen > 0 && !IsBadReadPtr(zsBuf, (size_t)zsLen * 0xA4)) {
+                    for (int i = 0; i < zsLen; ++i) {
+                        if (((unsigned char*)activeArr)[0x20 + i] == 0) continue;
+                        float curSc = 1.f; memcpy(&curSc, (char*)zsBuf + (size_t)i * 0xA4 + 0x4C, 4);
+                        if (curSc <= 1.22f || curSc > 5.f) continue;
+                        void* btg = Rd<void*>(btgArr, 0x20 + (size_t)i * 8);
+                        if (!btg || !UnityAlive(btg)) continue;
+                        Il2CppObject* tr = InvokeObj(G.mGetTransform, btg, nullptr, nullptr);
+                        if (!tr || !UnityAlive(tr)) continue;
+                        V3 bCur{};
+                        if (!GetV3(G.mTrGetScale, tr, &bCur) || fabsf(bCur.x - curSc) > 0.03f) {
+                            if (s_giantBtgBase.find(tr) == s_giantBtgBase.end()) {
+                                s_giantBtgBase[tr] = (bCur.x > 0.05f && bCur.x < 10.f) ? bCur : V3{ 1.f, 1.f, 1.f };
+                            }
+                            V3 bWant{ curSc, curSc, curSc }; void* av[1] = { &bWant }; Il2CppObject* e = nullptr;
+                            InvokeObj(G.mTrSetScale, tr, av, &e);
+                        }
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    float mul = std::max(0.30f, std::min(3.00f, C.zombieScaleMul));
+    if (blz && !IsBadReadPtr(blz, 0x800) && Rd<unsigned char>(blz, 0x7C8) == 0) {
+        void* zsBuf = Rd<void*>(blz, 0x648);
+        int zsLen = Rd<int>(blz, 0x650);
+        void* activeArr = Rd<void*>(blz, 0x6D8);
+        void* btgArr = Rd<void*>(blz, 0x6E0); // bwvc: btg[] proxy GameObjects holding CapsuleCollider hitboxes!
+        int btgCap = (btgArr && !IsBadReadPtr(btgArr, 0x20)) ? (int)g_api.array_length((Il2CppObject*)btgArr) : 0;
+        if (zsBuf && activeArr && !IsBadReadPtr(activeArr, 0x20)) {
+            int arrLen = (int)g_api.array_length((Il2CppObject*)activeArr);
+            zsLen = std::min(zsLen, std::min(640, arrLen));
+            if (zsLen > 0 && !IsBadReadPtr(zsBuf, (size_t)zsLen * 0xA4)) {
+                for (int i = 0; i < zsLen; ++i) {
+                    if (((unsigned char*)activeArr)[0x20 + i] == 0) { s_blzBaseScale[i] = 0.f; continue; }
+                    char* zs = (char*)zsBuf + (size_t)i * 0xA4;
+                    float cur = 0.f; memcpy(&cur, zs + 0x4C, 4);
+                    if (s_blzBaseScale[i] <= 0.01f) {
+                        s_blzBaseScale[i] = (cur > 0.1f && cur < 5.f) ? cur : 1.0f;
+                    }
+                    float want = s_blzBaseScale[i] * mul;
+                    if (fabsf(cur - want) > 0.005f) memcpy(zs + 0x4C, &want, 4);
+
+                    // Synchronously scale btg proxy Transform so CapsuleCollider hitboxes match the 3D mesh 1:1!
+                    if (btgArr && i < btgCap && G.mGetTransform && G.mTrGetScale && G.mTrSetScale) {
+                        void* btg = Rd<void*>(btgArr, 0x20 + (size_t)i * 8);
+                        if (btg && UnityAlive(btg)) {
+                            Il2CppObject* tr = InvokeObj(G.mGetTransform, btg, nullptr, nullptr);
+                            if (tr && UnityAlive(tr)) {
+                                auto it = s_btgBaseScale.find(tr);
+                                if (it == s_btgBaseScale.end()) {
+                                    V3 bs{ 1.f, 1.f, 1.f };
+                                    GetV3(G.mTrGetScale, tr, &bs);
+                                    if (bs.x < 0.05f || bs.x > 10.f) bs = { 1.f, 1.f, 1.f };
+                                    s_btgBaseScale[tr] = bs;
+                                    it = s_btgBaseScale.find(tr);
+                                }
+                                V3 bWant{ it->second.x * mul, it->second.y * mul, it->second.z * mul };
+                                V3 bCur{};
+                                if (!GetV3(G.mTrGetScale, tr, &bCur) || fabsf(bCur.x - bWant.x) > 0.005f) {
+                                    void* av[1] = { &bWant }; Il2CppObject* e = nullptr;
+                                    InvokeObj(G.mTrSetScale, tr, av, &e);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    auto scaleList = [&](FieldInfo* fList) {
+        if (!fList || !G.mGetTransform || !G.mTrGetScale || !G.mTrSetScale) return;
+        void* lst = nullptr; g_api.field_static_get_value(fList, &lst);
+        if (!lst || IsBadReadPtr(lst, 0x20)) return;
+        void* items = Rd<void*>(lst, 0x10);
+        int sz = Rd<int>(lst, 0x18);
+        if (!items || IsBadReadPtr(items, 0x20) || sz <= 0) return;
+        int cap = (int)g_api.array_length((Il2CppObject*)items);
+        sz = std::min(sz, std::min(cap, 64));
+        for (int i = 0; i < sz; ++i) {
+            void* o = Rd<void*>(items, 0x20 + (size_t)i * 8);
+            if (!o || !UnityAlive(o) || IsBadReadPtr(o, 0x90)) continue;
+            if (Rd<unsigned char>(o, OFF_ZOMBIE_DEAD) != 0) continue;
+            Il2CppObject* tr = InvokeObj(G.mGetTransform, o, nullptr, nullptr);
+            if (!tr || !UnityAlive(tr)) continue;
+            auto it = s_eliteBaseScale.find(tr);
+            if (it == s_eliteBaseScale.end()) {
+                V3 bs{ 1.f, 1.f, 1.f };
+                GetV3(G.mTrGetScale, tr, &bs);
+                if (bs.x < 0.05f || bs.x > 10.f) bs = { 1.f, 1.f, 1.f };
+                s_eliteBaseScale[tr] = bs;
+                it = s_eliteBaseScale.find(tr);
+            }
+            V3 want{ it->second.x * mul, it->second.y * mul, it->second.z * mul };
+            void* av[1] = { &want }; Il2CppObject* e = nullptr;
+            InvokeObj(G.mTrSetScale, tr, av, &e);
+        }
+    };
+    scaleList(G.fBwnLiving);
+    scaleList(G.fBvnJugs);
+    for (auto it = s_btgBaseScale.begin(); it != s_btgBaseScale.end(); ) {
+        if (!UnityAlive(it->first)) it = s_btgBaseScale.erase(it);
+        else ++it;
+    }
+    for (auto it = s_eliteBaseScale.begin(); it != s_eliteBaseScale.end(); ) {
+        if (!UnityAlive(it->first)) it = s_eliteBaseScale.erase(it);
+        else ++it;
+    }
+    s_wasScaled = true;
+}
+
+static void TickEnvironmentOnMainThread() {
+    static bool s_fogSaved = false, s_fogWasOn = false;
+    static unsigned char s_origFroxel = 1;
+    static float s_origRsFogDen = 0.01f;
+    static void* s_savedBrutal = nullptr;
+    static float s_origBrutalHaze = 0.f, s_origBrutalMist = 0.f, s_origBrutalShadowFloor = 0.f;
+
+    static bool s_fbSaved = false, s_fbWasOn = false;
+    static unsigned char s_origBoeBal = 1;
+    static float s_origBoeLift = 0.f;
+
+    bool wantFog = g_running && C.noFog;
+    bool wantFb  = g_running && C.fullbright;
+    if (!wantFog && !s_fogWasOn && !wantFb && !s_fbWasOn) return;
+
+    // Resolve live BrutalStyleProfile from boe.<brtf> -> brtk(LightingRig) -> Style(+0x20)
+    void* brutal = nullptr;
+    if (G.fBoeInst) {
+        void* boeInst = nullptr;
+        g_api.field_static_get_value(G.fBoeInst, &boeInst);
+        if (boeInst && UnityAlive(boeInst) && !IsBadReadPtr(boeInst, 0x28)) {
+            void* rig = Rd<void*>(boeInst, 0x20);
+            if (rig && !IsBadReadPtr(rig, 0x38)) {
+                void* st = Rd<void*>(rig, 0x20);
+                if (st && UnityAlive(st) && !IsBadReadPtr(st, 0x170)) brutal = st;
+            }
+        }
+    }
+    if (brutal && brutal != s_savedBrutal) {
+        s_savedBrutal = brutal;
+        s_origBrutalShadowFloor = Rd<float>(brutal, 0x24);
+        s_origBrutalHaze        = Rd<float>(brutal, 0x130);
+        s_origBrutalMist        = Rd<float>(brutal, 0x168);
+    }
+
+    // 1. No Fog (paired with HookLightingRigRie so boe.Update cannot overwrite FogDensity/LowMist/SceneFogDensity)
+    if (wantFog) {
+        if (!s_fogSaved) {
+            if (G.mRsGetFogDen) { Il2CppObject* e = nullptr; Il2CppObject* r = InvokeObj(G.mRsGetFogDen, nullptr, nullptr, &e); if (!e && r) s_origRsFogDen = *(float*)((char*)r + 0x10); }
+            if (G.fCinemaFroxelFog) g_api.field_static_get_value(G.fCinemaFroxelFog, &s_origFroxel);
+            s_fogSaved = true;
+        }
+        if (G.mRsSetFogDen) { float z = 0.f; void* av[1] = { &z }; Il2CppObject* e = nullptr; InvokeObj(G.mRsSetFogDen, nullptr, av, &e); }
+        if (G.fCinemaFroxelFog) { unsigned char off = 0; g_api.field_static_set_value(G.fCinemaFroxelFog, &off); }
+        if (brutal) { Wr<float>(brutal, 0x130, 0.f); Wr<float>(brutal, 0x168, 0.f); }
+        s_fogWasOn = true;
+    } else if (s_fogWasOn) {
+        if (s_fogSaved) {
+            if (G.mRsSetFogDen) { void* av[1] = { &s_origRsFogDen }; Il2CppObject* e = nullptr; InvokeObj(G.mRsSetFogDen, nullptr, av, &e); }
+            if (G.fCinemaFroxelFog) g_api.field_static_set_value(G.fCinemaFroxelFog, &s_origFroxel);
+        }
+        if (brutal && brutal == s_savedBrutal) { Wr<float>(brutal, 0x130, s_origBrutalHaze); Wr<float>(brutal, 0x168, s_origBrutalMist); }
+        s_fogWasOn = false; s_fogSaved = false;
+    }
+
+    // 2. Fullbright Night Vision (paired with HookLightingRigRie)
+    if (wantFb) {
+        if (!s_fbSaved) {
+            if (G.fBoeBalance) g_api.field_static_get_value(G.fBoeBalance, &s_origBoeBal);
+            if (G.fBoeDarkLift) g_api.field_static_get_value(G.fBoeDarkLift, &s_origBoeLift);
+            s_fbSaved = true;
+        }
+        if (G.fBoeBalance) { unsigned char off = 0; g_api.field_static_set_value(G.fBoeBalance, &off); }
+        if (G.fBoeDarkLift) { float dl = 0.45f; g_api.field_static_set_value(G.fBoeDarkLift, &dl); }
+        if (brutal) { Wr<float>(brutal, 0x24, 0.55f); }
+        s_fbWasOn = true;
+    } else if (s_fbWasOn) {
+        if (s_fbSaved) {
+            if (G.fBoeBalance) g_api.field_static_set_value(G.fBoeBalance, &s_origBoeBal);
+            if (G.fBoeDarkLift) g_api.field_static_set_value(G.fBoeDarkLift, &s_origBoeLift);
+        }
+        if (brutal && brutal == s_savedBrutal) { Wr<float>(brutal, 0x24, s_origBrutalShadowFloor); }
+        s_fbWasOn = false; s_fbSaved = false;
+    }
+}
+
+static void TickTimeScaleOnMainThread() {
+    static bool s_tsActive = false;
+    static float s_origFixed = 0.02f;
+    static bool s_haveOrigFixed = false;
+    bool matchAlive = (G.waves && UnityAlive(G.waves));
+    bool want = g_running && C.timeScaleOn && g_mpIsHost && matchAlive;
+    if (!G.mTimeSetScale) return;
+    if (want) {
+        if (!s_haveOrigFixed && G.mTimeGetFixed) {
+            Il2CppObject* e = nullptr;
+            Il2CppObject* r = InvokeObj(G.mTimeGetFixed, nullptr, nullptr, &e);
+            if (!e && r) {
+                float fd = *(float*)((char*)r + 0x10);
+                if (fd > 0.002f && fd < 0.2f) s_origFixed = fd;
+            }
+            s_haveOrigFixed = true;
+        }
+        float ts = std::max(0.10f, std::min(5.00f, C.timeScale));
+        void* av[1] = { &ts }; Il2CppObject* e = nullptr;
+        InvokeObj(G.mTimeSetScale, nullptr, av, &e);
+        if (G.mTimeSetFixed) {
+            float fd = std::max(0.002f, s_origFixed * std::min(1.0f, ts));
+            void* fav[1] = { &fd }; Il2CppObject* fe = nullptr;
+            InvokeObj(G.mTimeSetFixed, nullptr, fav, &fe);
+        }
+        s_tsActive = true;
+    } else if (s_tsActive) {
+        float one = 1.0f; void* av[1] = { &one }; Il2CppObject* e = nullptr;
+        InvokeObj(G.mTimeSetScale, nullptr, av, &e);
+        if (G.mTimeSetFixed) {
+            float fd = s_origFixed; void* fav[1] = { &fd }; Il2CppObject* fe = nullptr;
+            InvokeObj(G.mTimeSetFixed, nullptr, fav, &fe);
+        }
+        s_tsActive = false;
+    }
+}
+
+static void TickFreecamAndSpectateOnMainThread() {
+    static bool s_fcActive = false;
+    static unsigned char s_fcOrigReadIn = 1, s_fcOrigExtCam = 0;
+    static V3 s_fcPos{};
+    static float s_fcYaw = 0.f, s_fcPitch = 0.f;
+    static ULONGLONG s_fcLastMs = 0;
+
+    static bool s_specActive = false;
+    static unsigned char s_specOrigExtCam = 0;
+    static float s_specYaw = 0.f, s_specPitch = 16.f;
+
+    void* bz = ResolvePlayerBzOnMainThread();
+    bool bzAlive = (bz && UnityAlive(bz) && !IsBadReadPtr(bz, 0xA4));
+    bool matchAlive = bzAlive && (G.waves && UnityAlive(G.waves)) && (G.cam && UnityAlive(G.cam));
+    if (!matchAlive) {
+        if (s_fcActive || s_specActive || g_spectateNp) {
+            s_fcActive = false; s_specActive = false;
+            g_spectateNp = nullptr; g_spectateName.clear();
+        }
+        return;
+    }
+
+    // Mutually exclusive: Freecam overrides Spectate
+    if (C.freecamOn && g_spectateNp) { g_spectateNp = nullptr; g_spectateName.clear(); }
+
+    Il2CppObject* camTr = G.mGetTransform ? InvokeObj(G.mGetTransform, G.cam, nullptr, nullptr) : nullptr;
+    if (!camTr || !UnityAlive(camTr)) return;
+
+    // Read native Unity mouse delta without touching Win32 RawInput registration (never steal WM_INPUT from Unity!)
+    auto readUnityMouseDelta = [&](float& outDx, float& outDy) {
+        outDx = 0.f; outDy = 0.f;
+        bool got = false;
+        if (G.mMouseCur && G.mMouseDelta) {
+            Il2CppObject* e = nullptr;
+            Il2CppObject* mObj = InvokeObj(G.mMouseCur, nullptr, nullptr, &e);
+            if (!e && mObj) {
+                Il2CppObject* dCtrl = InvokeObj(G.mMouseDelta, mObj, nullptr, &e);
+                if (!e && dCtrl) {
+                    if (!G.mV2CtrlRead) {
+                        Il2CppClass* dc = g_api.object_get_class(dCtrl);
+                        if (dc) G.mV2CtrlRead = FindMethod(dc, "ReadValue", 0);
+                    }
+                    if (G.mV2CtrlRead) {
+                        Il2CppObject* v2 = InvokeObj(G.mV2CtrlRead, dCtrl, nullptr, &e);
+                        if (!e && v2 && !IsBadReadPtr(v2, 0x18)) {
+                            outDx = *(float*)((char*)v2 + 0x10);
+                            outDy = -(*(float*)((char*)v2 + 0x14)); // screen Y up -> pitch down
+                            got = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (!got && G.mInputAxisRaw && g_api.string_new) {
+            static Il2CppString* s_mx = nullptr;
+            static Il2CppString* s_my = nullptr;
+            if (!s_mx) s_mx = g_api.string_new("Mouse X");
+            if (!s_my) s_my = g_api.string_new("Mouse Y");
+            Il2CppObject* e = nullptr;
+            void* ax[1] = { s_mx };
+            Il2CppObject* rx = InvokeObj(G.mInputAxisRaw, nullptr, ax, &e);
+            if (!e && rx) outDx = *(float*)((char*)rx + 0x10) * 10.f;
+            void* ay[1] = { s_my }; e = nullptr;
+            Il2CppObject* ry = InvokeObj(G.mInputAxisRaw, nullptr, ay, &e);
+            if (!e && ry) outDy = -(*(float*)((char*)ry + 0x10)) * 10.f;
+        }
+    };
+
+    // 1. Freecam
+    if (g_running && C.freecamOn) {
+        if (s_specActive) {
+            Wr<unsigned char>(bz, 0x9D, s_specOrigExtCam);
+            s_specActive = false;
+        }
+        if (!s_fcActive) {
+            s_fcOrigReadIn = Rd<unsigned char>(bz, 0x9C);
+            s_fcOrigExtCam = Rd<unsigned char>(bz, 0x9D);
+            GetV3(G.mGetPosition, camTr, &s_fcPos);
+            V3 fwd{ 0.f, 0.f, 1.f };
+            if (G.mTrGetFwd) GetV3(G.mTrGetFwd, camTr, &fwd);
+            s_fcYaw = atan2f(fwd.x, fwd.z) * 57.2957795f;
+            float fy = std::max(-0.999f, std::min(0.999f, fwd.y));
+            s_fcPitch = asinf(-fy) * 57.2957795f;
+            s_fcLastMs = (ULONGLONG)GetTickCount();
+            s_fcActive = true;
+            L("freecam [MT]: ON at (%.1f,%.1f,%.1f) yaw=%.1f pitch=%.1f", s_fcPos.x, s_fcPos.y, s_fcPos.z, s_fcYaw, s_fcPitch);
+        }
+        Wr<unsigned char>(bz, 0x9C, 0); // ReadPlayerInput = false
+        Wr<unsigned char>(bz, 0x9D, 1); // ExternalCamera = true
+
+        ULONGLONG nowMs = (ULONGLONG)GetTickCount();
+        float dt = std::max(0.001f, std::min(0.05f, (float)(nowMs - s_fcLastMs) * 0.001f));
+        s_fcLastMs = nowMs;
+
+        bool canInput = !g_menuOpen && (GetForegroundWindow() == g_game);
+        if (canInput) {
+            float mdx = 0.f, mdy = 0.f;
+            readUnityMouseDelta(mdx, mdy);
+            s_fcYaw += mdx * 0.16f;
+            s_fcPitch = std::max(-89.f, std::min(89.f, s_fcPitch + mdy * 0.16f));
+            if (GetAsyncKeyState(VK_RIGHT) & 0x8000) s_fcYaw += 110.f * dt;
+            if (GetAsyncKeyState(VK_LEFT)  & 0x8000) s_fcYaw -= 110.f * dt;
+            if (GetAsyncKeyState(VK_DOWN)  & 0x8000) s_fcPitch = std::min(89.f, s_fcPitch + 90.f * dt);
+            if (GetAsyncKeyState(VK_UP)    & 0x8000) s_fcPitch = std::max(-89.f, s_fcPitch - 90.f * dt);
+        }
+        float yr = s_fcYaw * 0.0174532925f;
+        float pr = s_fcPitch * 0.0174532925f;
+        V3 fwd{ sinf(yr) * cosf(pr), -sinf(pr), cosf(yr) * cosf(pr) };
+        V3 right{ cosf(yr), 0.f, -sinf(yr) };
+        if (canInput) {
+            float spd = std::max(2.f, std::min(50.f, C.freecamSpeed));
+            if (GetAsyncKeyState(VK_SHIFT) & 0x8000) spd *= 2.5f;
+            float mvF = 0.f, mvR = 0.f, mvU = 0.f;
+            if (GetAsyncKeyState('W') & 0x8000) mvF += 1.f;
+            if (GetAsyncKeyState('S') & 0x8000) mvF -= 1.f;
+            if (GetAsyncKeyState('D') & 0x8000) mvR += 1.f;
+            if (GetAsyncKeyState('A') & 0x8000) mvR -= 1.f;
+            if ((GetAsyncKeyState(VK_SPACE) & 0x8000) || (GetAsyncKeyState('E') & 0x8000)) mvU += 1.f;
+            if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState('Q') & 0x8000)) mvU -= 1.f;
+            s_fcPos.x += (fwd.x * mvF + right.x * mvR) * spd * dt;
+            s_fcPos.y += (fwd.y * mvF + mvU) * spd * dt;
+            s_fcPos.z += (fwd.z * mvF + right.z * mvR) * spd * dt;
+        }
+        if (G.mSetPosition) { void* av[1] = { &s_fcPos }; Il2CppObject* e = nullptr; InvokeObj(G.mSetPosition, camTr, av, &e); }
+        if (G.mTrSetRot && G.mQuatEuler) {
+            float rx = s_fcPitch, ry = s_fcYaw, rz = 0.f;
+            void* eav[3] = { &rx, &ry, &rz }; Il2CppObject* qe = nullptr;
+            Il2CppObject* qBox = InvokeObj(G.mQuatEuler, nullptr, eav, &qe);
+            if (!qe && qBox) { void* rav[1] = { (char*)qBox + 0x10 }; InvokeObj(G.mTrSetRot, camTr, rav, &qe); }
+        }
+        return;
+    } else if (s_fcActive) {
+        Wr<unsigned char>(bz, 0x9C, s_fcOrigReadIn);
+        Wr<unsigned char>(bz, 0x9D, s_fcOrigExtCam);
+        s_fcActive = false;
+        L("freecam [MT]: OFF restored ReadPlayerInput=%u ExternalCamera=%u", (unsigned)s_fcOrigReadIn, (unsigned)s_fcOrigExtCam);
+    }
+
+    // 2. Temporary Spectate Teammate
+    void* specNp = (void*)g_spectateNp;
+    if (g_running && specNp) {
+        if (!UnityAlive(specNp)) {
+            g_spectateNp = nullptr; g_spectateName.clear();
+        } else {
+            Il2CppObject* tTr = G.mGetTransform ? InvokeObj(G.mGetTransform, specNp, nullptr, nullptr) : nullptr;
+            V3 tp{};
+            if (!tTr || !UnityAlive(tTr) || !GetV3(G.mGetPosition, tTr, &tp)) {
+                g_spectateNp = nullptr; g_spectateName.clear();
+            } else {
+                if (!s_specActive) {
+                    s_specOrigExtCam = Rd<unsigned char>(bz, 0x9D);
+                    s_specYaw = 0.f; s_specPitch = 16.f;
+                    s_specActive = true;
+                    L("spectate [MT]: ON target=%p", specNp);
+                }
+                Wr<unsigned char>(bz, 0x9D, 1);
+                if (!g_menuOpen && GetForegroundWindow() == g_game) {
+                    float mdx = 0.f, mdy = 0.f;
+                    readUnityMouseDelta(mdx, mdy);
+                    s_specYaw += mdx * 0.18f;
+                    s_specPitch = std::max(-35.f, std::min(75.f, s_specPitch + mdy * 0.18f));
+                }
+                float yr = s_specYaw * 0.0174532925f;
+                float pr = s_specPitch * 0.0174532925f;
+                float dist = 3.2f;
+                V3 pivot{ tp.x, tp.y + 1.45f, tp.z };
+                V3 camP{ pivot.x - sinf(yr) * cosf(pr) * dist,
+                         pivot.y + sinf(pr) * dist,
+                         pivot.z - cosf(yr) * cosf(pr) * dist };
+                if (G.mSetPosition) { void* av[1] = { &camP }; Il2CppObject* e = nullptr; InvokeObj(G.mSetPosition, camTr, av, &e); }
+                if (G.mTrSetRot && G.mQuatEuler) {
+                    float rx = s_specPitch, ry = s_specYaw, rz = 0.f;
+                    void* eav[3] = { &rx, &ry, &rz }; Il2CppObject* qe = nullptr;
+                    Il2CppObject* qBox = InvokeObj(G.mQuatEuler, nullptr, eav, &qe);
+                    if (!qe && qBox) { void* rav[1] = { (char*)qBox + 0x10 }; InvokeObj(G.mTrSetRot, camTr, rav, &qe); }
+                }
+                return;
+            }
+        }
+    }
+    if (s_specActive) {
+        Wr<unsigned char>(bz, 0x9D, s_specOrigExtCam);
+        s_specActive = false;
+        L("spectate [MT]: OFF restored");
+    }
+}
+
 static void HookMainTick(void* self, const MethodInfo* m) {
     ++g_mtTicks;
     if (g_hookedInteractor && self && UnityAlive(self)) g_liveInteractor = self;
@@ -5637,6 +7210,11 @@ static void HookMainTick(void* self, const MethodInfo* m) {
     TickMultiplayerOnMainThread();
     TickGhostClearAggroOnMainThread();
     TickBlackHoleMagnetOnMainThread();
+    TickHudTelemetryOnMainThread();
+    TickZombieScaleOnMainThread();
+    TickEnvironmentOnMainThread();
+    TickTimeScaleOnMainThread();
+    TickFreecamAndSpectateOnMainThread();
     SyncBlzFreezeOnMainThread();
     UpdateVisibilityOnMainThread();
     UpdateEliteBoundsOnMainThread();
@@ -5805,23 +7383,8 @@ static void ApplyZombieSpeed() {
 
 // ------------------------------------------------------------------ feature apply
 static void ApplyDevCheats() {
-    if (!S.haveDev) return;
-    SetStB(G.cDev, "GodMode", C.god ? 1 : S.devGod);
-    SetStB(G.cDev, "OneHitKill", C.oneHitKill ? 1 : S.devOneHit);
-    float baseDmg = (S.devDmg > 0.05f ? S.devDmg : 1.0f);
-    float basePts = (S.devPts > 0.05f ? S.devPts : 1.0f);
-    SetStF(G.cDev, "DamageMultiplier", (fabsf(C.dmgMul - 1.f) > 0.005f) ? C.dmgMul : baseDmg);
-    SetStF(G.cDev, "PointsMultiplier", (fabsf(C.pointsMul - 1.f) > 0.005f) ? C.pointsMul : basePts);
-    SetStF(G.cDev, "SpeedMultiplier", (S.devSpd > 0.05f ? S.devSpd : 1.0f));
-    static int once = 0;
-    if (once++ < 3) {
-        FieldInfo* fg = g_api.class_get_field_from_name(G.cDev, "GodMode");
-        FieldInfo* fd = g_api.class_get_field_from_name(G.cDev, "DamageMultiplier");
-        unsigned char gv = 0; float dv = 0.f;
-        if (fg) g_api.field_static_get_value(fg, &gv);
-        if (fd) g_api.field_static_get_value(fd, &dv);
-        L("devcheats readback: GodMode=%d DamageMultiplier=%.2f", (int)gv, dv);
-    }
+    // Brutalist.Dungeon.DevCheats is stripped/unused in Mortuus Demo gameplay (only referenced by debug reset class `fa`).
+    // Real GodMode / OneHitKill / WeaponDamage / SelfPointsMul / Speed are applied via live hooks and gameplay fields.
 }
 
 static void ApplyZombieHealth() {
@@ -6084,16 +7647,6 @@ static void ApplyBuffDrop() {
 static void ApplyGunDebug() {
     // Brutalist.Guns.GunDebug is unused by real weapon code; never write to it so enchantments stay clean.
 }
-#define OFF_SCORE_INF   0x20
-#define OFF_SCORE_HIT   0x30
-#define OFF_SCORE_KILL  0x34
-#define OFF_SCORE_HEAD  0x38
-#define OFF_SCORE_PTS   0x40
-#define OFF_SCORE_EARN  0x44
-static void* g_scoreObj = nullptr;
-static bool g_scoreSaved = false;
-static unsigned char g_origScoreInf = 0;
-static int g_origScoreHit = 10, g_origScoreKill = 100, g_origScoreHead = 150;
 
 static void RestoreScoreState(bool fullRestore, bool refreshHud) {
     if (!g_scoreObj || !UnityAlive(g_scoreObj) || IsBadReadPtr(g_scoreObj, 0x68)) return;
@@ -6666,10 +8219,10 @@ static void ApplyAntiAimHook() {
     if (C.antiAim && G.mNpSync) {
         if (!g_npAntiAimHooked) {
             unsigned char* fn = *(unsigned char**)G.mNpSync;
-            // Verify 11-byte RIP-free prologue of NetPlayer.mmo: 40 53 56 57 48 81 EC 90 00 00 00
+            // Verify 11-byte RIP-free prologue of NetPlayer.mnd: 40 53 56 57 48 81 EC 90 00 00 00
             if (fn && !IsBadReadPtr(fn, 16) && fn[0] == 0x40 && fn[1] == 0x53 && fn[2] == 0x56 && fn[3] == 0x57 && fn[4] == 0x48 && fn[5] == 0x81) {
                 g_npAntiAimHooked = InstallCaveTrampoline(PATCH_NP_ANTIAIM, fn, 11, 0x400, 0x420, (void*)&HookNpSync, (void**)&g_origNpSync);
-                L("antiAim: hooked NetPlayer.mmo fn=%p ok=%d", (void*)fn, g_npAntiAimHooked ? 1 : 0);
+                L("antiAim: hooked NetPlayer.mnd fn=%p ok=%d", (void*)fn, g_npAntiAimHooked ? 1 : 0);
             }
         }
     } else if (g_npAntiAimHooked) {
@@ -6677,6 +8230,72 @@ static void ApplyAntiAimHook() {
         g_npAntiAimHooked = false;
         g_origNpSync = nullptr;
         L("antiAim: unhooked");
+    }
+}
+
+// ---- v3.7 LightingRig.rie(ref LightingState) hook for 100% real No Fog + Fullbright ----
+typedef void(__cdecl* FnLightingRigRie)(void*, void*, const MethodInfo*);
+static FnLightingRigRie g_origLightingRie = nullptr;
+static bool g_lightingHooked = false;
+
+static void __cdecl HookLightingRigRie(void* self, void* statePtr, const MethodInfo* mi) {
+    if (!g_origLightingRie) return;
+    if ((!C.noFog && !C.fullbright) || !statePtr || IsBadReadPtr(statePtr, 0x130)) {
+        g_origLightingRie(self, statePtr, mi);
+        return;
+    }
+    // Copy unboxed LightingState (0x130 bytes) so we never mutate LightingRig.Authored
+    alignas(16) unsigned char buf[0x130];
+    memcpy(buf, statePtr, 0x130);
+    auto rdF = [&](size_t off) -> float { float v = 0.f; memcpy(&v, buf + off, 4); return v; };
+    auto wrF = [&](size_t off, float v) { memcpy(buf + off, &v, 4); };
+    if (C.noFog) {
+        wrF(0x60, 0.f);  // Haze.a
+        wrF(0x70, 0.f);  // Mist.a
+        wrF(0x94, 0.f);  // ShaftIntensity
+        wrF(0x98, 0.f);  // PracticalScatter
+        wrF(0xB4, 0.f);  // SunScatter
+        wrF(0xB8, 0.f);  // LampScatter
+        wrF(0xC4, 0.f);  // FogDensity (Cinema)
+        wrF(0xCC, 0.f);  // LowMist (Cinema)
+        wrF(0xF8, 0.f);  // SceneFogDensity (RenderSettings)
+    }
+    if (C.fullbright) {
+        if (rdF(0x20) < 2.2f) wrF(0x20, 2.2f);   // SunIntensity
+        // AmbientSky (+0x24), AmbientEquator (+0x34), AmbientGround (+0x44) RGB >= 0.85
+        for (size_t base : { (size_t)0x24, (size_t)0x34, (size_t)0x44 }) {
+            for (size_t c = 0; c < 3; ++c) {
+                if (rdF(base + c * 4) < 0.85f) wrF(base + c * 4, 0.85f);
+            }
+            wrF(base + 12, 1.0f);
+        }
+        if (rdF(0x9C) < 2.4f) wrF(0x9C, 2.4f);   // AmbientStrength
+        if (rdF(0xC0) < 1.5f) wrF(0xC0, 1.5f);   // SkyExposure
+        if (rdF(0xE0) < 0.55f) wrF(0xE0, 0.55f); // ShadowLift
+        wrF(0x12C, 0.f);                         // Night = 0
+    }
+    g_origLightingRie(self, buf, mi);
+}
+
+static void ApplyEnvironmentHook() {
+    bool need = g_running && (C.noFog || C.fullbright);
+    if (need && G.mLightingRie) {
+        if (!g_lightingHooked) {
+            unsigned char* fn = *(unsigned char**)G.mLightingRie;
+            // Verified 15-byte RIP-free prologue of LightingRig.rie (0x223F450):
+            // 48 89 5c 24 08 | 48 89 6c 24 10 | 48 89 74 24 18
+            if (fn && !IsBadReadPtr(fn, 16) && fn[0] == 0x48 && fn[1] == 0x89 && fn[2] == 0x5C &&
+                fn[5] == 0x48 && fn[6] == 0x89 && fn[7] == 0x6C && fn[10] == 0x48 && fn[11] == 0x89 && fn[12] == 0x74) {
+                g_lightingHooked = InstallCaveTrampoline(PATCH_LIGHTING_RIE, fn, 15, 0x600, 0x620, (void*)&HookLightingRigRie, (void**)&g_origLightingRie);
+                L("env: hooked LightingRig.rie fn=%p ok=%d (noFog=%d fb=%d)", (void*)fn, g_lightingHooked ? 1 : 0, C.noFog ? 1 : 0, C.fullbright ? 1 : 0);
+            }
+        }
+    } else if (g_lightingHooked) {
+        RestorePatch(PATCH_LIGHTING_RIE);
+        g_lightingHooked = false;
+        Sleep(20);
+        g_origLightingRie = nullptr;
+        L("env: unhooked LightingRig.rie");
     }
 }
 
@@ -6766,7 +8385,7 @@ static void ScanWorldTargets(bool forceFull) {
         return;
     }
 
-    bool needScan = forceFull || C.wesp || (g_menuOpen && (g_tab == 17 || g_tab == 18));
+    bool needScan = forceFull || C.wesp || C.radarOn || (g_menuOpen && (g_tab == 17 || g_tab == 18));
     if (!needScan) return;
 
     DWORD now = GetTickCount();
@@ -7666,6 +9285,45 @@ static void FireActions() {
         if (!g_mpIsHost && g_hostPolicyAntiCrash) L("mp: killAll blocked by host anti-crash");
         else if (g_mtTicks > 0) QueueMtJob(MT_MP_KILL_ALL);
     }
+    if (g_mpSingleTpToFire) {
+        g_mpSingleTpToFire = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_MP_SINGLE_TP_TO, "", g_mpSelPtr);
+    }
+    if (g_mpSinglePullFire) {
+        g_mpSinglePullFire = false;
+        if (!g_mpIsHost && g_hostPolicyAntiCrash) L("mp: single pull blocked by host anti-crash");
+        else if (g_mtTicks > 0) QueueMtJob(MT_MP_SINGLE_PULL, "", g_mpSelPtr);
+    }
+    if (g_mpSingleReviveFire) {
+        g_mpSingleReviveFire = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_MP_SINGLE_REVIVE, "", g_mpSelPtr);
+    }
+    if (g_mpSinglePtsFire) {
+        g_mpSinglePtsFire = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_MP_SINGLE_POINTS, "", g_mpSelPtr, 5000);
+    }
+    if (g_mpSingleFreezeFire) {
+        g_mpSingleFreezeFire = false;
+        if (!g_mpIsHost && g_hostPolicyAntiCrash) L("mp: single freeze blocked by host anti-crash");
+        else if (g_mtTicks > 0) QueueMtJob(MT_MP_SINGLE_FREEZE, "", g_mpSelPtr);
+    }
+    if (g_mpSingleKillFire) {
+        g_mpSingleKillFire = false;
+        if (!g_mpIsHost && g_hostPolicyAntiCrash) L("mp: single kill blocked by host anti-crash");
+        else if (g_mtTicks > 0) QueueMtJob(MT_MP_SINGLE_KILL, "", g_mpSelPtr);
+    }
+    if (g_weatherApplyFire) {
+        g_weatherApplyFire = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_APPLY_WEATHER, "", nullptr, C.weatherSel);
+    }
+    if (g_lookApplyFire) {
+        g_lookApplyFire = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_APPLY_LOOK);
+    }
+    if (g_lookResetFire) {
+        g_lookResetFire = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_RESET_LOOK);
+    }
     if (C.wantDoors) {
         C.wantDoors = false;
         if (g_mtTicks > 0) QueueMtJob(MT_POWER_ON);
@@ -7798,37 +9456,69 @@ static const wchar_t* VkDisplayName(int vk) {
     return s_buf;
 }
 
+static bool CopyCamViewMatrix(float out[16]);
+
 static void DoAimbot(const RECT& /*client*/) {
     std::vector<Target> snap; { TargGuard g; snap = g_targets; }
     if (!C.aim || snap.empty()) {
         g_aimHave = false;
         g_aimHasLock = false;
+        g_aimLockOnScreen = false;
         return;
     }
     V3 center{ (float)G.pixW * 0.5f, (float)G.pixH * 0.5f, 0.f };
     float maxR2 = C.aimFov * C.aimFov;
+    float vm[16];
+    bool haveVm = CopyCamViewMatrix(vm);
     float bestMetric = 1e18f;
     V3 bestScreen{};
+    V3 bestWorld{};
+    bool bestOnScreen = false;
     bool bestVis = false;
     bool have = false;
     for (auto& t : snap) {
-        if (!t.onOk) continue;
         if (C.aimVisOnly && !t.visible) continue;
         V3 aimPt = TargetPartPos(t, C.aimPart);
         V3 s{};
-        if (!WorldToScreen(aimPt, &s)) continue;
-        float dx = s.x - center.x, dy = s.y - center.y;
-        float d2 = dx * dx + dy * dy;
-        if (d2 > maxR2) continue;
-        float metric = (C.aimPriority == 1) ? t.dist : d2;
-        if (metric < bestMetric) {
-            bestMetric = metric;
-            bestScreen = s;
-            bestVis = t.visible;
-            have = true;
+        bool projOk = WorldToScreen(aimPt, &s);
+        if (!C.aim360) {
+            if (!projOk) continue;
+            float dx = s.x - center.x, dy = s.y - center.y;
+            float d2 = dx * dx + dy * dy;
+            if (d2 > maxR2) continue;
+            float metric = (C.aimPriority == 1) ? t.dist : d2;
+            if (metric < bestMetric) {
+                bestMetric = metric;
+                bestScreen = s;
+                bestWorld = aimPt;
+                bestOnScreen = true;
+                bestVis = t.visible;
+                have = true;
+            }
+        } else {
+            // 360-degree omnidirectional aimbot: rank all enemies around the player!
+            float ang = 0.f;
+            if (haveVm) {
+                float cx = vm[0] * aimPt.x + vm[4] * aimPt.y + vm[8]  * aimPt.z + vm[12];
+                float cy = vm[1] * aimPt.x + vm[5] * aimPt.y + vm[9]  * aimPt.z + vm[13];
+                float cz = vm[2] * aimPt.x + vm[6] * aimPt.y + vm[10] * aimPt.z + vm[14];
+                ang = atan2f(sqrtf(cx * cx + cy * cy), -cz);
+            } else {
+                ang = t.dist;
+            }
+            float metric = (C.aimPriority == 1) ? t.dist : ang;
+            if (metric < bestMetric) {
+                bestMetric = metric;
+                bestScreen = s;
+                bestWorld = aimPt;
+                bestOnScreen = projOk && s.x >= -80.f && s.x <= (float)G.pixW + 80.f && s.y >= -80.f && s.y <= (float)G.pixH + 80.f;
+                bestVis = t.visible;
+                have = true;
+            }
         }
     }
     g_aimHasLock = have;
+    g_aimLockOnScreen = have && bestOnScreen;
     if (!have) { g_aimHave = false; return; }
     g_aimLockX = bestScreen.x;
     g_aimLockY = bestScreen.y;
@@ -7836,8 +9526,8 @@ static void DoAimbot(const RECT& /*client*/) {
 
     if (g_menuOpen) { g_aimHave = false; return; }
 
-    // Auto-triggerbot: visible + inside FOV circle -> fire click pulse
-    if (C.aimTrigger && bestVis && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
+    // Auto-triggerbot: visible + on-screen lock -> fire click pulse
+    if (C.aimTrigger && bestVis && bestOnScreen && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
         static DWORD s_lastTrig = 0;
         DWORD now = GetTickCount();
         if (now - s_lastTrig >= 75) {
@@ -7854,10 +9544,23 @@ static void DoAimbot(const RECT& /*client*/) {
         return;
     }
 
-    float dx = bestScreen.x - center.x, dy = bestScreen.y - center.y;
-    RECT cr{}; if (g_game) GetClientRect(g_game, &cr);
-    float scale = (cr.right - cr.left) > 0 ? (float)(cr.right - cr.left) / (float)G.pixW : 1.f;
-    dx *= scale; dy *= scale;
+    float dx = 0.f, dy = 0.f;
+    if (bestOnScreen) {
+        dx = bestScreen.x - center.x;
+        dy = bestScreen.y - center.y;
+        RECT cr{}; if (g_game) GetClientRect(g_game, &cr);
+        float scale = (cr.right - cr.left) > 0 ? (float)(cr.right - cr.left) / (float)G.pixW : 1.f;
+        dx *= scale; dy *= scale;
+    } else if (C.aim360 && haveVm) {
+        // Off-screen or behind player: convert 3D camera-space yaw/pitch error into mouse delta
+        float cx = vm[0] * bestWorld.x + vm[4] * bestWorld.y + vm[8]  * bestWorld.z + vm[12];
+        float cy = vm[1] * bestWorld.x + vm[5] * bestWorld.y + vm[9]  * bestWorld.z + vm[13];
+        float cz = vm[2] * bestWorld.x + vm[6] * bestWorld.y + vm[10] * bestWorld.z + vm[14];
+        float yawErr = atan2f(cx, -cz);
+        float pitchErr = -atan2f(cy, std::max(0.01f, sqrtf(cx * cx + cz * cz)));
+        dx = std::max(-320.f, std::min(320.f, yawErr * 620.f));
+        dy = std::max(-220.f, std::min(220.f, pitchErr * 620.f));
+    }
     float s = std::max(0.f, std::min(1.f, C.aimStrength / 10.f));
     float factor = (s >= 0.995f) ? 1.f : powf(s, 1.35f);
     g_aimDx = (int)roundf(dx * factor);
@@ -7909,8 +9612,30 @@ static unsigned char HookBulletTrackXvn(void* self, V3* origin, V3* dir, void* h
                 const BtCand& c = localCands[i];
                 if (!c.obj || !UnityAlive(c.obj) || IsBadReadPtr(c.obj, 0x90)) continue;
                 if (Rd<unsigned char>(c.obj, OFF_ZOMBIE_DEAD) != 0) continue;
-                float dt = std::min(0.05f, (float)(nowMs - c.stampMs) * 0.001f);
-                V3 aimPos = V3Add(c.worldPos, V3Mul(c.vel, dt));
+                V3 aimPos{};
+                bool gotLive = false;
+                // Zero-lag Main-Thread live pose read right at shot instant (eliminates close-range head-sway misses!)
+                if (c.kind == EK_ZOMBIE || c.kind == EK_GIANT) {
+                    V3 lh{}, lc{}, ll{};
+                    if (ReadHordeZombiePose(c.obj, &lh, &lc, &ll, nullptr, nullptr, nullptr, nullptr, true)) {
+                        aimPos = (c.part == 1) ? lc : ((c.part == 2) ? ll : lh);
+                        gotLive = true;
+                    }
+                } else if (c.kind == EK_BOSS && G.mColliderBounds && !IsBadReadPtr(c.obj, 0x170)) {
+                    // Live Boss head (+0x160 byac) / chest (+0x168 byad) collider center on Main Thread!
+                    if (c.part == 0 || c.part == 1) {
+                        void* col = Rd<void*>(c.obj, c.part == 0 ? 0x160 : 0x168);
+                        V3 cc{}, ce{};
+                        if (col && ReadBoundsMethod(G.mColliderBounds, col, &cc, &ce)) {
+                            aimPos = cc;
+                            gotLive = true;
+                        }
+                    }
+                }
+                if (!gotLive) {
+                    float dt = std::min(0.05f, (float)(nowMs - c.stampMs) * 0.001f);
+                    aimPos = V3Add(c.worldPos, V3Mul(c.vel, dt));
+                }
                 V3 delta = V3Sub(aimPos, *origin);
                 float len = V3Len(delta);
                 if (len > 0.05f && len < 500.f) {
@@ -7918,8 +9643,8 @@ static unsigned char HookBulletTrackXvn(void* self, V3* origin, V3* dir, void* h
                     useDir = &localDir;
                     static int btLogs = 0;
                     if (btLogs++ < 5) {
-                        L("bt [MT]: redirected shot -> cand[%d] (%.1f,%.1f,%.1f) prob=%.0f%%",
-                          i, aimPos.x, aimPos.y, aimPos.z, C.btChancePct);
+                        L("bt [MT]: redirected shot -> cand[%d] kind=%d part=%d live=%d (%.1f,%.1f,%.1f) prob=%.0f%%",
+                          i, c.kind, c.part, gotLive ? 1 : 0, aimPos.x, aimPos.y, aimPos.z, C.btChancePct);
                     }
                     break;
                 }
@@ -7982,33 +9707,52 @@ static void DoBulletTrack() {
     std::vector<Target> snap; { TargGuard g; snap = g_targets; }
     if (!C.bt || snap.empty()) {
         g_btHasLock = false;
+        g_btLockOnScreen = false;
         if (g_btCsInit) { EnterCriticalSection(&g_btCs); g_btCandCount = 0; LeaveCriticalSection(&g_btCs); }
         InterlockedExchange(&g_btLockReady, 0);
         return;
     }
     V3 center{ (float)G.pixW * 0.5f, (float)G.pixH * 0.5f, 0.f };
     float maxR2 = C.btFov * C.btFov;
-    struct RankedCand { float metric; BtCand cand; V3 screen; };
+    float vm[16];
+    bool haveVm = CopyCamViewMatrix(vm);
+    struct RankedCand { float metric; BtCand cand; V3 screen; bool onScr; };
     std::vector<RankedCand> ranked;
     ranked.reserve(snap.size());
     DWORD nowMs = GetTickCount();
     for (auto& t : snap) {
-        if (!t.onOk) continue;
         if (C.btVisOnly && !t.visible) continue;
         V3 aimPt = TargetPartPos(t, C.btPart);
         V3 s{};
-        if (!WorldToScreen(aimPt, &s)) continue;
-        float dx = s.x - center.x, dy = s.y - center.y;
-        float d2 = dx * dx + dy * dy;
-        if (d2 > maxR2) continue;
-        float metric = (C.btPriority == 1) ? t.dist : d2;
+        bool projOk = WorldToScreen(aimPt, &s);
+        float metric = 0.f;
+        bool onScr = projOk && s.x >= -80.f && s.x <= (float)G.pixW + 80.f && s.y >= -80.f && s.y <= (float)G.pixH + 80.f;
+        if (!C.bt360) {
+            if (!projOk) continue;
+            float dx = s.x - center.x, dy = s.y - center.y;
+            float d2 = dx * dx + dy * dy;
+            if (d2 > maxR2) continue;
+            metric = (C.btPriority == 1) ? t.dist : d2;
+        } else {
+            // 360-degree silent bullet track: locks enemies even directly behind player!
+            float ang = t.dist;
+            if (haveVm) {
+                float cx = vm[0] * aimPt.x + vm[4] * aimPt.y + vm[8]  * aimPt.z + vm[12];
+                float cy = vm[1] * aimPt.x + vm[5] * aimPt.y + vm[9]  * aimPt.z + vm[13];
+                float cz = vm[2] * aimPt.x + vm[6] * aimPt.y + vm[10] * aimPt.z + vm[14];
+                ang = atan2f(sqrtf(cx * cx + cy * cy), -cz);
+            }
+            metric = (C.btPriority == 1) ? t.dist : ang;
+        }
         BtCand c{};
         c.obj = t.obj;
+        c.kind = t.kind;
+        c.part = C.btPart;
         c.worldPos = aimPt;
         auto vit = g_velocity.find(t.obj);
         if (vit != g_velocity.end()) c.vel = vit->second;
         c.stampMs = nowMs;
-        ranked.push_back({ metric, c, s });
+        ranked.push_back({ metric, c, s, onScr });
     }
     int cnt = std::min(4, (int)ranked.size());
     if (cnt > 1) {
@@ -8022,6 +9766,7 @@ static void DoBulletTrack() {
         LeaveCriticalSection(&g_btCs);
     }
     g_btHasLock = (cnt > 0);
+    g_btLockOnScreen = (cnt > 0) && ranked[0].onScr;
     if (cnt > 0) {
         g_btLockX = ranked[0].screen.x;
         g_btLockY = ranked[0].screen.y;
@@ -8208,7 +9953,7 @@ static void ApplyKeyboard() {
         g_mainCat = kOrder[nxt][0];
         g_catSub[g_mainCat] = kOrder[nxt][1];
         g_tab = kOrder[nxt][2];
-        g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_colorDragMode = 0; CancelNumericEdit();
+        g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_bindFreecamKey = false; g_bindTimeKey = false; g_colorDragMode = 0; CancelNumericEdit();
         L("tab -> cat=%d sub=%d page=%d", g_mainCat, g_catSub[g_mainCat], g_tab);
     }
     int n = (int)g_rows.size();
@@ -8471,12 +10216,12 @@ static void SegmentedRow(Graphics& g, float x, float y, float w, const wchar_t* 
 static void DrawAimAndBtVisuals(Graphics& g, int w, int h, float scale, float vscale) {
     float cx = w * 0.5f, cy = h * 0.5f;
     if (C.aim) {
-        if (C.aimDrawFov) {
+        if (C.aimDrawFov && !C.aim360) {
             float r = C.aimFov * scale;
             Pen fovPen(Color(165, 198, 178, 255), 1.4f);
             g.DrawEllipse(&fovPen, cx - r, cy - r, r * 2.f, r * 2.f);
         }
-        if (C.aimDrawLine && g_aimHasLock) {
+        if (C.aimDrawLine && g_aimHasLock && g_aimLockOnScreen) {
             float tx = g_aimLockX * scale, ty = g_aimLockY * vscale;
             Pen linePen(Color(220, 210, 185, 255), 1.6f);
             g.DrawLine(&linePen, cx, cy, tx, ty);
@@ -8485,12 +10230,12 @@ static void DrawAimAndBtVisuals(Graphics& g, int w, int h, float scale, float vs
         }
     }
     if (C.bt) {
-        if (C.btDrawFov) {
+        if (C.btDrawFov && !C.bt360) {
             float r = C.btFov * scale;
             Pen fovPen(Color(165, 118, 235, 255), 1.4f);
             g.DrawEllipse(&fovPen, cx - r, cy - r, r * 2.f, r * 2.f);
         }
-        if (C.btDrawLine && g_btHasLock) {
+        if (C.btDrawLine && g_btHasLock && g_btLockOnScreen) {
             float tx = g_btLockX * scale, ty = g_btLockY * vscale;
             Pen linePen(Color(220, 118, 235, 255), 1.6f);
             g.DrawLine(&linePen, cx, cy, tx, ty);
@@ -8500,26 +10245,351 @@ static void DrawAimAndBtVisuals(Graphics& g, int w, int h, float scale, float vs
     }
 }
 
+static Color RgbColor(int rgb, BYTE a = 255);
 static void DrawIsland(Graphics& g, int w, int h) {
     (void)h;
-    if (!C.esp || !C.espIsland) return;
-    int liveCnt = 0; { TargGuard tg; liveCnt = (int)g_targets.size(); }
-    int remTotal = liveCnt + g_waveRemain;
-    wchar_t txt[64];
-    if (g_waveRemain > 0) swprintf(txt, 64, T(L"剩余僵尸 %d (场上 %d)", L"剩餘殭屍 %d (場上 %d)", L"Zombies %d (Live %d)"), remTotal, liveCnt);
-    else swprintf(txt, 64, T(L"剩余僵尸 %d", L"剩餘殭屍 %d", L"Zombies %d"), liveCnt);
-    RectF mb{}; g.MeasureString(txt, -1, g_fontB, PointF(0, 0), &mb);
-    float iw = std::max(210.f, mb.Width + 62.f), ih = 44.f;
+    bool showZ = (C.esp && C.espIsland);
+    bool showExtra = C.espIsland && (C.islandBuffs || C.islandFps);
+    bool showCamBanner = C.freecamOn || (g_spectateNp != nullptr);
+    if (!showZ && !showExtra && !showCamBanner) return;
+
+    std::wstring line;
+    if (showZ) {
+        int liveCnt = 0; { TargGuard tg; liveCnt = (int)g_targets.size(); }
+        int remTotal = liveCnt + g_waveRemain;
+        wchar_t zbuf[64];
+        if (g_waveRemain > 0) swprintf(zbuf, 64, T(L"剩余僵尸 %d (场上 %d)", L"剩餘殭屍 %d (場上 %d)", L"Zombies %d (Live %d)"), remTotal, liveCnt);
+        else swprintf(zbuf, 64, T(L"剩余僵尸 %d", L"剩餘殭屍 %d", L"Zombies %d"), liveCnt);
+        line += zbuf;
+    }
+    if (C.espIsland && C.islandBuffs) {
+        static const wchar_t* kBuffShortSC[7] = { L"满弹", L"核弹", L"一击", L"双倍", L"修窗", L"双伤", L"无限" };
+        static const wchar_t* kBuffShortTC[7] = { L"滿彈", L"核彈", L"一擊", L"雙倍", L"修窗", L"雙傷", L"無限" };
+        static const wchar_t* kBuffShortEN[7] = { L"AMMO", L"NUKE", L"INSTA", L"2xPTS", L"CARP", L"2xDMG", L"INF" };
+        for (int i = 0; i < 7; ++i) {
+            float sec = g_activeBuffSec[i];
+            if (sec > 0.1f) {
+                wchar_t bb[48];
+                swprintf(bb, 48, L"%ls %ls %.0fs", line.empty() ? L"" : L"  |  ", T(kBuffShortSC[i], kBuffShortTC[i], kBuffShortEN[i]), sec);
+                line += bb;
+            }
+        }
+    }
+    if (C.espIsland && C.islandFps && g_gameFps > 0) {
+        wchar_t fb[32];
+        swprintf(fb, 32, L"%ls %ld FPS", line.empty() ? L"" : L"  |  ", (long)g_gameFps);
+        line += fb;
+    }
+    if (C.freecamOn) {
+        wchar_t cb[64];
+        swprintf(cb, 64, L"%ls %ls", line.empty() ? L"" : L"  |  ", T(L"自由视角 (WASD/Shift)", L"自由視角 (WASD/Shift)", L"FREECAM (WASD/Shift)"));
+        line += cb;
+    } else if (g_spectateNp != nullptr) {
+        wchar_t sb[96];
+        swprintf(sb, 96, L"%ls %ls %ls", line.empty() ? L"" : L"  |  ",
+                 T(L"观战中:", L"觀戰中:", L"SPECTATING:"),
+                 g_spectateName.empty() ? T(L"队友", L"隊友", L"Teammate") : Widen(g_spectateName).c_str());
+        line += sb;
+    }
+    if (line.empty()) return;
+
+    Font* fnt = (line.size() > 26) ? g_fontSB : g_fontB;
+    RectF mb{}; g.MeasureString(line.c_str(), -1, fnt, PointF(0, 0), &mb);
+    float iw = std::max(210.f, std::min((float)w - 40.f, mb.Width + 62.f)), ih = 44.f;
     float ix = (w - iw) * 0.5f, iy = 14.f;
     FillRound(g, RectF(ix - 3, iy - 3, iw + 6, ih + 6), 23, Color(140, 0, 0, 0));
     FillRound(g, RectF(ix, iy, iw, ih), 21, Color(248, 14, 15, 22));
-    StrokeRound(g, RectF(ix + 0.5f, iy + 0.5f, iw - 1, ih - 1), 21, Accent(210), 1.4f);
-    SolidBrush dot(Color(255, 118, 235, 255));
+    StrokeRound(g, RectF(ix + 0.5f, iy + 0.5f, iw - 1, ih - 1), 21,
+                showCamBanner ? Color(230, 56, 217, 255) : Accent(210), 1.4f);
+    SolidBrush dot(showCamBanner ? Color(255, 255, 198, 66) : Color(255, 118, 235, 255));
     g.FillEllipse(&dot, (REAL)(ix + 16), (REAL)(iy + ih * 0.5f - 4.5f), (REAL)9, (REAL)9);
-    TextOutlined(g, txt, RectF(ix + 16.f, iy, iw - 24.f, ih), Color(255, 255, 255, 255), g_fontB, true);
+    TextOutlined(g, line.c_str(), RectF(ix + 22.f, iy, iw - 30.f, ih), Color(255, 255, 255, 255), fnt, true);
 }
 
-static Color RgbColor(int rgb, BYTE a = 255) {
+static bool CopyCamViewMatrix(float out[16]) {
+    if (!g_vpValid || g_vpDisabled) return false;
+    for (;;) {
+        LONG s1 = g_vpSeq;
+        if (s1 & 1) continue;
+        memcpy(out, g_camViewMat, 64);
+        if (g_vpSeq == s1) break;
+    }
+    return true;
+}
+
+static void DrawRadar(Graphics& g, int w, int h) {
+    if (!C.radarOn) return;
+    float vm[16];
+    if (!CopyCamViewMatrix(vm)) return;
+
+    float sz = std::max(120.f, std::min(260.f, C.radarSize));
+    float range = std::max(20.f, std::min(120.f, C.radarRange));
+    float margin = 22.f;
+    float rx = margin, ry = margin;
+    if (C.radarPos == 1)      { rx = (float)w - sz - margin; ry = margin; }
+    else if (C.radarPos == 2) { rx = margin;                 ry = (float)h - sz - margin; }
+    else if (C.radarPos == 3) { rx = (float)w - sz - margin; ry = (float)h - sz - margin; }
+    float cx = rx + sz * 0.5f, cy = ry + sz * 0.5f;
+    float rad = sz * 0.5f - 4.f;
+
+    // Horizontal right & forward axes from Unity worldToCameraMatrix (OpenGL row2 = -forward)
+    float rX = vm[0], rZ = vm[8];
+    float rLen = sqrtf(rX * rX + rZ * rZ);
+    if (rLen > 0.001f) { rX /= rLen; rZ /= rLen; } else { rX = 1.f; rZ = 0.f; }
+    float fX = -vm[2], fZ = -vm[10];
+    float fLen = sqrtf(fX * fX + fZ * fZ);
+    if (fLen > 0.001f) { fX /= fLen; fZ /= fLen; } else { fX = 0.f; fZ = 1.f; }
+
+    // Panel background & grid rings
+    FillRound(g, RectF(rx - 2.f, ry - 2.f, sz + 4.f, sz + 4.f), 14.f, Color(140, 0, 0, 0));
+    FillRound(g, RectF(rx, ry, sz, sz), 12.f, Color(235, 14, 16, 24));
+    StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, sz - 1.f, sz - 1.f), 12.f, Accent(195), 1.4f);
+
+    Pen penGrid(Color(55, 165, 175, 210), 1.f);
+    Pen penFov(Color(65, 124, 92, 255), 1.1f);
+    g.DrawEllipse(&penGrid, cx - rad * 0.5f, cy - rad * 0.5f, rad, rad);
+    g.DrawEllipse(&penGrid, cx - rad, cy - rad, rad * 2.f, rad * 2.f);
+    g.DrawLine(&penGrid, cx - rad, cy, cx + rad, cy);
+    g.DrawLine(&penGrid, cx, cy - rad, cx, cy + rad);
+    g.DrawLine(&penFov, cx, cy, cx - rad * 0.58f, cy - rad * 0.80f);
+    g.DrawLine(&penFov, cx, cy, cx + rad * 0.58f, cy - rad * 0.80f);
+
+    // Pre-allocated brushes (zero allocations inside entity loops)
+    SolidBrush brNormal(Color(255, 255, 88, 96));
+    SolidBrush brElite(Color(255, 255, 186, 48));
+    SolidBrush brBoss(Color(255, 214, 92, 255));
+    SolidBrush brMate(RgbColor(C.colTeammate, 255));
+    SolidBrush brDowned(Color(255, 255, 56, 72));
+    SolidBrush brPower(Color(255, 72, 255, 138));
+    SolidBrush brSelf(Color(255, 255, 255, 255));
+    Pen penRing(Color(220, 255, 255, 255), 1.2f);
+
+    auto mapPt = [&](V3 wp, float& px, float& py) -> bool {
+        float dx = wp.x - g_camPos.x, dz = wp.z - g_camPos.z;
+        float lx = dx * rX + dz * rZ;
+        float ly = dx * fX + dz * fZ;
+        float sc = (rad - 6.f) / range;
+        float ox = lx * sc, oy = -ly * sc;
+        float d = sqrtf(ox * ox + oy * oy);
+        if (d > rad - 5.f) {
+            float k = (rad - 5.f) / d;
+            ox *= k; oy *= k;
+        }
+        px = cx + ox; py = cy + oy;
+        return (dx * dx + dz * dz) <= (range * range * 1.44f);
+    };
+
+    // 1. Active Ground Power-Ups
+    {
+        WorldSnapshot ws;
+        if (CopyWorldSnapshot(&ws)) {
+            for (const auto& it : ws.items) {
+                if (it.cat != WC_POWERUP) continue;
+                float px, py;
+                if (!mapPt(it.pos, px, py)) continue;
+                g.FillRectangle(&brPower, px - 3.f, py - 3.f, 6.f, 6.f);
+            }
+        }
+    }
+
+    // 2. Zombies, Elites & Bosses
+    {
+        std::vector<Target> snap; { TargGuard tg; snap = g_targets; }
+        for (const auto& t : snap) {
+            float px, py;
+            if (!mapPt(t.world, px, py)) continue;
+            if (t.kind == EK_BOSS) {
+                g.FillEllipse(&brBoss, px - 5.f, py - 5.f, 10.f, 10.f);
+                g.DrawEllipse(&penRing, px - 5.f, py - 5.f, 10.f, 10.f);
+            } else if (t.kind != EK_ZOMBIE) {
+                g.FillEllipse(&brElite, px - 3.8f, py - 3.8f, 7.6f, 7.6f);
+            } else {
+                g.FillEllipse(&brNormal, px - 2.6f, py - 2.6f, 5.2f, 5.2f);
+            }
+        }
+    }
+
+    // 3. Teammates (pulsing red ring when Downed!)
+    if (g_mateCsInit) {
+        std::vector<TeammateSnap> ms;
+        EnterCriticalSection(&g_mateCs); ms = g_mates; LeaveCriticalSection(&g_mateCs);
+        bool pulse = ((GetTickCount() / 260) & 1) != 0;
+        for (const auto& m : ms) {
+            float px, py;
+            mapPt(m.pos, px, py);
+            if (m.lifeState == 1) {
+                g.FillEllipse(pulse ? &brDowned : &brMate, px - 4.8f, py - 4.8f, 9.6f, 9.6f);
+                g.DrawEllipse(&penRing, px - 6.5f, py - 6.5f, 13.f, 13.f);
+            } else {
+                g.FillEllipse(&brMate, px - 4.f, py - 4.f, 8.f, 8.f);
+            }
+        }
+    }
+
+    // 4. Local Player chevron at center
+    PointF tri[3] = { PointF(cx, cy - 5.5f), PointF(cx - 4.2f, cy + 4.2f), PointF(cx + 4.2f, cy + 4.2f) };
+    g.FillPolygon(&brSelf, tri, 3);
+    wchar_t rlb[24]; swprintf(rlb, 24, L"%.0fm", range);
+    Text(g, rlb, RectF(rx + sz - 48.f, ry + sz - 20.f, 44.f, 18.f), DimC(), g_fontS, false, true);
+}
+
+static void DrawOffscreenArrows(Graphics& g, int w, int h) {
+    if (!C.offscreenArrows) return;
+    float vm[16];
+    if (!CopyCamViewMatrix(vm)) return;
+
+    std::vector<Target> snap; { TargGuard tg; snap = g_targets; }
+    if (snap.empty()) return;
+
+    float maxD = std::max(15.f, std::min(120.f, C.offscreenRange));
+    float cx = w * 0.5f, cy = h * 0.5f;
+    float radX = std::min(cx - 46.f, 340.f);
+    float radY = std::min(cy - 46.f, 220.f);
+
+    SolidBrush brNorm(Color(215, 255, 86, 96));
+    SolidBrush brElite(Color(240, 255, 192, 48));
+    SolidBrush brBoss(Color(255, 220, 96, 255));
+    Pen penOut(Color(210, 10, 12, 18), 1.4f);
+
+    int drawn = 0;
+    for (const auto& t : snap) {
+        if (t.onOk || t.dist > maxD) continue;
+        if (++drawn > 24) break;
+        float camX = vm[0] * t.world.x + vm[4] * t.world.y + vm[8]  * t.world.z + vm[12];
+        float camY = vm[1] * t.world.x + vm[5] * t.world.y + vm[9]  * t.world.z + vm[13];
+        float camZ = vm[2] * t.world.x + vm[6] * t.world.y + vm[10] * t.world.z + vm[14];
+        float dx = camX;
+        float dy = -camY;
+        if (camZ > 0.f) dy += camZ * 0.55f; // behind player -> push toward lower arc
+        float dl = sqrtf(dx * dx + dy * dy);
+        if (dl < 0.001f) { dx = 0.f; dy = 1.f; dl = 1.f; }
+        dx /= dl; dy /= dl;
+
+        float px = cx + dx * radX;
+        float py = cy + dy * radY;
+        float s = (t.kind == EK_BOSS) ? 13.f : ((t.kind != EK_ZOMBIE) ? 10.5f : 8.5f);
+        float nx = -dy, ny = dx;
+        PointF pts[3] = {
+            PointF(px + dx * s, py + dy * s),
+            PointF(px - dx * s * 0.65f + nx * s * 0.7f, py - dy * s * 0.65f + ny * s * 0.7f),
+            PointF(px - dx * s * 0.65f - nx * s * 0.7f, py - dy * s * 0.65f - ny * s * 0.7f)
+        };
+        SolidBrush* br = (t.kind == EK_BOSS) ? &brBoss : ((t.kind != EK_ZOMBIE) ? &brElite : &brNorm);
+        g.FillPolygon(br, pts, 3);
+        g.DrawPolygon(&penOut, pts, 3);
+    }
+}
+
+static void DrawTeammateESP(Graphics& g, const RECT& client) {
+    if (!C.espTeammates || !g_mateCsInit) return;
+    std::vector<TeammateSnap> mates;
+    EnterCriticalSection(&g_mateCs); mates = g_mates; LeaveCriticalSection(&g_mateCs);
+    if (mates.empty()) return;
+
+    float scale = (float)(client.right - client.left) / (float)G.pixW;
+    float vscale = (float)(client.bottom - client.top) / (float)G.pixH;
+    float swMax = (float)(client.right - client.left) + 80.f;
+    float shMax = (float)(client.bottom - client.top) + 80.f;
+    bool pulse = ((GetTickCount() / 280) & 1) != 0;
+
+    Pen penMate(RgbColor(C.colTeammate, 240), 2.f);
+    Pen penDown(Color(255, 255, 64, 80), 2.5f);
+    Pen penBack(Color(180, 0, 0, 0), 4.f);
+    SolidBrush brBg(Color(195, 8, 10, 16));
+    SolidBrush brShadow(Color(220, 0, 0, 0));
+    SolidBrush brTxt(RgbColor(C.colTeammate, 255));
+    SolidBrush brDownTxt(Color(255, 255, 92, 104));
+    SolidBrush brHpOk(Color(255, 80, 245, 145));
+    SolidBrush brHpLo(Color(255, 255, 82, 82));
+    StringFormat sf;
+    sf.SetAlignment(StringAlignmentCenter);
+    sf.SetLineAlignment(StringAlignmentCenter);
+    sf.SetTrimming(StringTrimmingNone);
+    sf.SetFormatFlags(StringFormatFlagsNoWrap);
+
+    for (const auto& m : mates) {
+        V3 sFeet{}, sHead{};
+        V3 headW{ m.pos.x, m.pos.y + 1.80f, m.pos.z };
+        if (!WorldToScreen(m.pos, &sFeet) || !WorldToScreen(headW, &sHead)) continue;
+        float fx = sFeet.x * scale, fy = sFeet.y * vscale;
+        float hx = sHead.x * scale, hy = sHead.y * vscale;
+        if (fx < -80.f || fx > swMax || fy < -80.f || fy > shMax) continue;
+        float bh = std::max(24.f, fabsf(fy - hy));
+        float bw = std::max(14.f, bh * 0.48f);
+        RectF box(hx - bw * 0.5f, std::min(hy, fy), bw, bh);
+        bool downed = (m.lifeState == 1);
+
+        g.DrawRectangle(&penBack, box);
+        g.DrawRectangle(downed && pulse ? &penDown : &penMate, box);
+        float ratio = std::max(0.f, std::min(1.f, m.hp / std::max(1.f, m.maxHp)));
+        g.FillRectangle(&brBg, box.X - 6.f, box.Y, 4.f, box.Height);
+        g.FillRectangle(ratio < 0.35f ? &brHpLo : &brHpOk, box.X - 6.f, box.Y + box.Height * (1.f - ratio), 4.f, box.Height * ratio);
+
+        float dist = V3Len(V3Sub(m.pos, g_camPos));
+        wchar_t lb[128];
+        swprintf(lb, 128, L"%ls  %.0fHP  %.0fm", Widen(m.name).c_str(), m.hp, dist);
+        float pw = std::max(90.f, (float)wcslen(lb) * 8.5f + 16.f);
+        RectF nr(hx - pw * 0.5f, box.Y - 23.f, pw, 20.f);
+        g.FillRectangle(&brBg, nr);
+        g.DrawString(lb, -1, g_fontS, RectF(nr.X + 1.f, nr.Y + 1.f, nr.Width, nr.Height), &sf, &brShadow);
+        g.DrawString(lb, -1, g_fontS, nr, &sf, &brTxt);
+
+        if (downed) {
+            const wchar_t* dmsg = T(L"[倒地求救!]", L"[倒地求救!]", L"[DOWNED!]");
+            RectF dr(hx - 62.f, box.Y - 46.f, 124.f, 22.f);
+            g.FillRectangle(&brBg, dr);
+            g.DrawString(dmsg, -1, g_fontSB, dr, &sf, pulse ? &brDownTxt : &brTxt);
+        }
+    }
+}
+
+static void DrawCustomCrosshairAndHitMarker(Graphics& g, int w, int h) {
+    float cx = w * 0.5f, cy = h * 0.5f;
+    if (C.crosshairOn) {
+        float sz = std::max(4.f, std::min(24.f, C.crosshairSize));
+        float gp = std::max(0.f, std::min(14.f, C.crosshairGap));
+        float th = std::max(1.f, std::min(4.f, C.crosshairThick));
+        Pen penOut(Color(210, 0, 0, 0), th + 2.f);
+        Pen penCh(RgbColor(C.colCrosshair, 255), th);
+        SolidBrush brOut(Color(210, 0, 0, 0));
+        SolidBrush brCh(RgbColor(C.colCrosshair, 255));
+        if (C.crosshairStyle == 0 || C.crosshairStyle == 2) {
+            g.DrawLine(&penOut, cx - gp - sz, cy, cx - gp, cy);
+            g.DrawLine(&penOut, cx + gp, cy, cx + gp + sz, cy);
+            g.DrawLine(&penOut, cx, cy - gp - sz, cx, cy - gp);
+            g.DrawLine(&penOut, cx, cy + gp, cx, cy + gp + sz);
+            g.DrawLine(&penCh,  cx - gp - sz, cy, cx - gp, cy);
+            g.DrawLine(&penCh,  cx + gp, cy, cx + gp + sz, cy);
+            g.DrawLine(&penCh,  cx, cy - gp - sz, cx, cy - gp);
+            g.DrawLine(&penCh,  cx, cy + gp, cx, cy + gp + sz);
+        }
+        if (C.crosshairStyle == 1 || C.crosshairStyle == 2) {
+            float dr = th + 1.5f;
+            g.FillEllipse(&brOut, cx - dr - 1.f, cy - dr - 1.f, (dr + 1.f) * 2.f, (dr + 1.f) * 2.f);
+            g.FillEllipse(&brCh,  cx - dr, cy - dr, dr * 2.f, dr * 2.f);
+        }
+    }
+    if (C.hitMarkerOn && GetTickCount() < g_hitMarkerUntil) {
+        bool isHead = (g_hitMarkerHead != 0);
+        Color hc = isHead ? Color(255, 255, 58, 72) : Color(255, 255, 255, 255);
+        Pen penO(Color(200, 0, 0, 0), isHead ? 4.2f : 3.4f);
+        Pen penH(hc, isHead ? 2.4f : 1.8f);
+        float d1 = 5.5f, d2 = isHead ? 15.f : 12.f;
+        g.DrawLine(&penO, cx - d2, cy - d2, cx - d1, cy - d1);
+        g.DrawLine(&penO, cx + d1, cy - d1, cx + d2, cy - d2);
+        g.DrawLine(&penO, cx - d2, cy + d2, cx - d1, cy + d1);
+        g.DrawLine(&penO, cx + d1, cy + d1, cx + d2, cy + d2);
+        g.DrawLine(&penH, cx - d2, cy - d2, cx - d1, cy - d1);
+        g.DrawLine(&penH, cx + d1, cy - d1, cx + d2, cy - d2);
+        g.DrawLine(&penH, cx - d2, cy + d2, cx - d1, cy + d1);
+        g.DrawLine(&penH, cx + d1, cy + d1, cx + d2, cy + d2);
+        if (isHead) {
+            TextOutlined(g, L"HEADSHOT", RectF(cx - 60.f, cy + 18.f, 120.f, 20.f), hc, g_fontSB, true);
+        }
+    }
+}
+
+static Color RgbColor(int rgb, BYTE a) {
     return Color(a, (BYTE)((rgb >> 16) & 0xFF), (BYTE)((rgb >> 8) & 0xFF), (BYTE)(rgb & 0xFF));
 }
 static void RgbToHsv(int rgb, float& h, float& s, float& v) {
@@ -8670,7 +10740,7 @@ static void DrawESP(Graphics& g, const RECT& client) {
             float x1 = t.bx1 * scale, y1 = t.by1 * vscale;
             float x2 = t.bx2 * scale, y2 = t.by2 * vscale;
             float bw = x2 - x1, bh = y2 - y1;
-            if (bh < 5.f || bh > 1500.f || bw < 3.f || bw > 2400.f) continue;
+            if (bh < 3.f || bh > 4500.f || bw < 2.f || bw > 4500.f) continue;
             box = RectF(x1, y1, bw, bh);
             if (C.espHead) {
                 V3 shHead{};
@@ -8684,7 +10754,7 @@ static void DrawESP(Graphics& g, const RECT& client) {
             float fy = t.sf.y * vscale;
             if (hx < -50.f || hx > (float)G.pixW + 50.f || hy < -50.f || hy > (float)G.pixH + 50.f) continue;
             float hgt = fabsf(fy - hy);
-            if (hgt < 6 || hgt > 1400) continue;
+            if (hgt < 4 || hgt > 4200) continue;
             float wid = hgt * 0.36f;
             box = RectF(hx - wid * 0.5f, hy, wid, hgt);
         }
@@ -8927,7 +10997,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         }
     }
 
-    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.6.1  |  目标 %d", L"v3.6.1  |  目標 %d", L"v3.6.1  |  Targets %d"), (int)g_targets.size());
+    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.7.0  |  目标 %d", L"v3.7.0  |  目標 %d", L"v3.7.0  |  Targets %d"), (int)g_targets.size());
     Text(g, vbuf, RectF(x + mw - 256, y + 6, 232, 50), TextC(), g_fontSB, false, true);
 
     // Header drag trigger (exclude language pill rect)
@@ -8945,11 +11015,11 @@ static void DrawMenu(Graphics& g, int w, int h) {
     struct SubTabDef { const wchar_t* sc; const wchar_t* tc; const wchar_t* en; int pageId; };
     struct MainCatDef { const wchar_t* sc; const wchar_t* tc; const wchar_t* en; int subCount; SubTabDef subs[4]; };
     static const MainCatDef kNav[7] = {
-        { L"透视战斗", L"透視戰鬥", L"Combat", 3, {
+        { L"透视战斗", L"透視戰鬥", L"Combat", 4, {
             { L"ESP 透视", L"ESP 透視", L"ESP", 0 },
             { L"自瞄",     L"自瞄",     L"Aimbot", 1 },
             { L"子弹追踪", L"子彈追蹤", L"Bullet Track", 2 },
-            { L"", L"", L"", -1 }
+            { L"雷达与HUD", L"雷達與HUD", L"Radar & HUD", 19 }
         }},
         { L"武器装备", L"武器裝備", L"Loadout", 4, {
             { L"武器调校", L"武器調校", L"Weapon", 3 },
@@ -8969,10 +11039,10 @@ static void DrawMenu(Graphics& g, int w, int h) {
             { L"机动强化",   L"機動強化",   L"Parkour", 16 },
             { L"", L"", L"", -1 }
         }},
-        { L"世界环境", L"世界環境", L"World", 2, {
+        { L"世界环境", L"世界環境", L"World", 3, {
             { L"世界透视",   L"世界透視",   L"World ESP", 17 },
             { L"传送与彩蛋", L"傳送與彩蛋", L"TP & Quests", 18 },
-            { L"", L"", L"", -1 },
+            { L"环境与镜头", L"環境與鏡頭", L"Env & Cam", 20 },
             { L"", L"", L"", -1 }
         }},
         { L"联机功能", L"連線功能", L"Co-op", 2, {
@@ -9016,7 +11086,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         if (Clicked(sx + 10.f, iy, sw - 20.f, 44.f)) {
             g_mainCat = i;
             g_tab = kNav[g_mainCat].subs[g_catSub[g_mainCat]].pageId;
-            g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_colorDragMode = 0;
+            g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_bindFreecamKey = false; g_bindTimeKey = false; g_colorDragMode = 0;
             CancelNumericEdit();
         }
     }
@@ -9050,7 +11120,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
             if (Clicked(curX, subY, tw, subH)) {
                 g_catSub[g_mainCat] = s;
                 g_tab = cat.subs[s].pageId;
-                g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_colorDragMode = 0;
+                g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_bindFreecamKey = false; g_bindTimeKey = false; g_colorDragMode = 0;
                 CancelNumericEdit();
             }
             curX += tw + 14.f;
@@ -9084,6 +11154,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
     };
     auto DrawLockTab = [&](bool isAim) {
         bool* pOn = isAim ? &C.aim : &C.bt;
+        bool* p360 = isAim ? &C.aim360 : &C.bt360;
         bool* pVis = isAim ? &C.aimVisOnly : &C.btVisOnly;
         bool* pFovDraw = isAim ? &C.aimDrawFov : &C.btDrawFov;
         bool* pLineDraw = isAim ? &C.aimDrawLine : &C.btDrawLine;
@@ -9097,12 +11168,14 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sec(isAim ? T(L"自瞄", L"自瞄", L"Aimbot") : T(L"子弹追踪", L"子彈追蹤", L"Bullet Track"));
         Tog(isAim ? T(L"开启自瞄", L"開啟自瞄", L"Enable Aimbot")
                   : T(L"开启子弹追踪 (静默弹道)", L"開啟子彈追蹤 (靜默彈道)", L"Enable Bullet Track (Silent)"), pOn);
+        Tog(isAim ? T(L"360° 全向自瞄 (含身后目标)", L"360° 全向自瞄 (含身後目標)", L"360° Omnidirectional Aimbot")
+                  : T(L"360° 全向子追 (含身后目标)", L"360° 全向子追 (含身後目標)", L"360° Omnidirectional Bullet Track"), p360);
         Tog(T(L"漏打 (仅在视野/无掩体时启用)", L"漏打 (僅在視野/無掩體時啟用)", L"Visible Only (Line-of-Sight)"), pVis);
         if (isAim) Tog(T(L"自动扳机 (无掩体且在范围内开火)", L"自動扳機 (無掩體且在範圍內開火)", L"Auto Trigger (Fire When Locked)"), &C.aimTrigger);
         Tog(T(L"显示范围圈", L"顯示範圍圈", L"Draw FOV Circle"), pFovDraw);
         Tog(isAim ? T(L"自瞄准线 (中心射线指向目标)", L"自瞄準線 (中心射線指向目標)", L"Aim Snapline (Center to Target)")
                   : T(L"子追准线 (中心射线指向目标)", L"子追準線 (中心射線指向目標)", L"Track Snapline (Center to Target)"), pLineDraw);
-        Sld(T(L"范围圈大小", L"範圍圈大小", L"FOV Radius"), pFov, 20.f, 800.f, L"%.0f px");
+        Sld(T(L"范围圈大小", L"範圍圈大小", L"FOV Radius"), pFov, 20.f, 1500.f, L"%.0f px");
         if (isAim) {
             SldH(T(L"自瞄强度", L"自瞄強度", L"Aim Strength"), &C.aimStrength, 0.f, 10.f, L"%.1f",
                  T(L"自瞄强度：数字越大自瞄强度越大，10.0 时始终保持在指定部位",
@@ -9351,6 +11424,25 @@ static void DrawMenu(Graphics& g, int w, int h) {
                               L"普通屍潮、菁英怪與 Boss 均忽略本機玩家；關閉後立即恢復正常仇恨。",
                               L"Normal horde, elites & bosses ignore local player; restores cleanly on OFF."),
                          RectF(rx + 14.f, gy + 90.f, rw - 28.f, 54.f), DimC(), g_fontS);
+
+                // Card 3: v3.7 Zombie Size Scaling (0.30x - 3.00x, locked by Host Anti-Crash)
+                float sy3 = gy + 154.f + 14.f;
+                float sCardH = lockedCtrl ? 156.f : 148.f;
+                FillRound(g, RectF(rx, sy3, rw, sCardH), 10.f, Color(255, 24, 27, 38));
+                StrokeRound(g, RectF(rx + 0.5f, sy3 + 0.5f, rw - 1.f, sCardH - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+                Text(g, T(L"僵尸体型缩放 (0.3x - 3.0x)", L"殭屍體型縮放 (0.3x - 3.0x)", L"Zombie Size Scaling (0.3x-3.0x)"), RectF(rx + 14.f, sy3 + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+                if (lockedCtrl) {
+                    C.zombieScaleMul = 1.0f;
+                    DrawAntiCrashNotice(g, rx + 14.f, sy3 + 42.f, rw - 28.f);
+                    TextWrap(g, T(L"房主防崩溃已锁定僵尸体型缩放。", L"房主防崩潰已鎖定殭屍體型縮放。", L"Locked by Host Anti-Crash."),
+                             RectF(rx + 14.f, sy3 + 88.f, rw - 28.f, 44.f), DimC(), g_fontS);
+                } else {
+                    SliderReset(g, rx + 14.f, sy3 + 44.f, rw - 28.f, T(L"体型倍率 (巨人/迷你)", L"體型倍率 (巨人/迷你)", L"Scale Multiplier"), &C.zombieScaleMul, 0.30f, 3.00f, L"x%.2f", 1.0f);
+                    TextWrap(g, T(L"实时缩放普通尸潮与精英/Boss 体型，重置为 1.00x 或按 END 卸载自动还原。",
+                                  L"即時縮放普通屍潮與菁英/Boss 體型，重置為 1.00x 或按 END 卸載自動還原。",
+                                  L"Scales horde & elite/boss models live; restores cleanly on 1.00x or END."),
+                             RectF(rx + 14.f, sy3 + 98.f, rw - 28.f, 44.f), DimC(), g_fontS);
+                }
             }
         }
     } else if (g_tab == 5) {
@@ -9422,9 +11514,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Tog(T(L"启用自定义最大血量", L"啟用自訂最大血量", L"Custom Max Health"), &C.customMaxHpOn);
         NumRE(T(L"最大血量上限 (10-999999)", L"最大血量上限 (10-999999)", L"Max Health (10-999999)"), &C.customMaxHp, 10.f, 999999.f, 100.f, L"");
         SldR(T(L"玩家速度倍率 (上限 x20)", L"玩家速度倍率 (上限 x20)", L"Player Speed (Max x20)"), &C.playerSpeedMul, 1.f, 20.f, L"x%.2f", 1.f);
-        SldR(T(L"伤害倍率", L"傷害倍率", L"Damage Multiplier"), &C.dmgMul, 0.1f, 50.f, L"x%.2f");
-        SldR(T(L"本人点数倍率 (仅自己)", L"本人點數倍率 (僅自己)", L"Self Points Mul (Local)"), &C.selfPointsMul, 0.1f, 100.f, L"x%.1f");
-        SldR(T(L"全体点数倍率 (联机全员)", L"全體點數倍率 (連線全員)", L"Global Points Mul (All)"), &C.pointsMul, 0.1f, 100.f, L"x%.1f");
+        SldR(T(L"点数倍率", L"點數倍率", L"Points Multiplier"), &C.selfPointsMul, 0.1f, 100.f, L"x%.1f");
         Sec(T(L"点数", L"點數", L"Scoring"));
         Tog(T(L"无限点数 (HUD 显示无限)", L"無限點數 (HUD 顯示無限)", L"Infinite Points (HUD)"), &C.scoreBoost);
         SldR(T(L"命中得分", L"命中得分", L"Points Per Hit"), &C.scoreHit, 0.f, 100000.f, L"%.0f", 10.f);
@@ -9996,24 +12086,126 @@ static void DrawMenu(Graphics& g, int w, int h) {
                      RectF(rx + 14.f, ry + (lockedSum ? 236.f : 202.f), rw - 28.f, 82.f), DimC(), g_fontS);
         }
     } else if (g_tab == 13) {
-        // ---- Tab 13: Multiplayer -> Players (Image 1 Left 4 buttons + Live MOD Detection List) ----
-        Sec(T(L"玩家批量控制 (联机)", L"玩家批次控制 (連線)", L"Player Controls (Co-op)"));
+        // ---- Tab 13: Multiplayer -> Players (Bulk + Targeted Single-Player Controls + Clickable Room List) ----
+        MpSnapshot ms; CopyMpSnapshot(&ms);
+        if (ms.players.empty()) {
+            g_mpSelPtr = nullptr; g_mpSelSteamId = 0; g_mpSelName.clear(); g_mpSelHasMod = false; g_mpSelIsMe = false; g_mpSelIdx = -1;
+        } else {
+            int foundIdx = -1;
+            for (size_t i = 0; i < ms.players.size(); ++i) {
+                if ((g_mpSelPtr && ms.players[i].npPtr == g_mpSelPtr) ||
+                    (g_mpSelSteamId && ms.players[i].steamId == g_mpSelSteamId)) { foundIdx = (int)i; break; }
+            }
+            if (foundIdx < 0) {
+                foundIdx = 0;
+                for (size_t i = 0; i < ms.players.size(); ++i) {
+                    if (!ms.players[i].isMe) { foundIdx = (int)i; break; }
+                }
+            }
+            g_mpSelIdx = foundIdx;
+            g_mpSelPtr = ms.players[foundIdx].npPtr;
+            g_mpSelSteamId = ms.players[foundIdx].steamId;
+            g_mpSelName = ms.players[foundIdx].name;
+            g_mpSelHasMod = ms.players[foundIdx].hasMod;
+            g_mpSelIsMe = ms.players[foundIdx].isMe;
+        }
+        bool hasSelPl = (g_mpSelIdx >= 0 && g_mpSelIdx < (int)ms.players.size());
+        bool selIsMe = hasSelPl && ms.players[g_mpSelIdx].isMe;
+        bool selFrozen = hasSelPl && ms.players[g_mpSelIdx].frozen;
+        bool selSpec = hasSelPl && (g_spectateNp != nullptr && g_spectateNp == ms.players[g_mpSelIdx].npPtr);
+
+        Sec(T(L"玩家批量控制 (联机)", L"玩家批次控制 (連線)", L"Bulk Player Controls (Co-op)"));
         bool lockedMp = (!g_mpIsHost && g_hostPolicyAntiCrash);
         if (lockedMp) {
             DrawAntiCrashNotice(g, cx, cy, colW); cy += 42.f;
-            LockedButton(g, cx, cy, colW, T(L"所有人传送到我", L"所有人傳送到我", L"Teleport All Players To Me")); cy += rowB;
-            LockedButton(g, cx, cy, colW, T(L"冻结所有玩家",   L"凍結所有玩家",   L"Freeze All Players"));         cy += rowB;
-            LockedButton(g, cx, cy, colW, T(L"解冻所有玩家",   L"解凍所有玩家",   L"Unfreeze All Players"));       cy += rowB;
-            LockedButton(g, cx, cy, colW, T(L"杀死所有玩家",   L"殺死所有玩家",   L"Kill All Players"));           cy += rowB;
+            float hw = (colW - 8.f) * 0.5f;
+            LockedButton(g, cx, cy, hw, T(L"所有人传送到我", L"所有人傳送到我", L"TP All To Me"));
+            LockedButton(g, cx + hw + 8.f, cy, hw, T(L"冻结所有玩家", L"凍結所有玩家", L"Freeze All")); cy += rowB;
+            LockedButton(g, cx, cy, hw, T(L"解冻所有玩家", L"解凍所有玩家", L"Unfreeze All"));
+            LockedButton(g, cx + hw + 8.f, cy, hw, T(L"杀死所有玩家", L"殺死所有玩家", L"Kill All")); cy += rowB + 8.f;
         } else {
-            Btn(T(L"所有人传送到我", L"所有人傳送到我", L"Teleport All Players To Me"), &g_mpTpAllFire);
-            Btn(T(L"冻结所有玩家",   L"凍結所有玩家",   L"Freeze All Players"),         &g_mpFreezeAllFire);
-            Btn(T(L"解冻所有玩家",   L"解凍所有玩家",   L"Unfreeze All Players"),       &g_mpUnfreezeAllFire);
-            Btn(T(L"杀死所有玩家",   L"殺死所有玩家",   L"Kill All Players"),           &g_mpKillAllFire);
+            float hw = (colW - 8.f) * 0.5f;
+            Button(g, cx, cy, hw, T(L"所有人传送到我", L"所有人傳送到我", L"TP All To Me"), &g_mpTpAllFire);
+            Button(g, cx + hw + 8.f, cy, hw, T(L"冻结所有玩家", L"凍結所有玩家", L"Freeze All"), &g_mpFreezeAllFire); cy += rowB;
+            Button(g, cx, cy, hw, T(L"解冻所有玩家", L"解凍所有玩家", L"Unfreeze All"), &g_mpUnfreezeAllFire);
+            Button(g, cx + hw + 8.f, cy, hw, T(L"杀死所有玩家", L"殺死所有玩家", L"Kill All"), &g_mpKillAllFire); cy += rowB + 8.f;
         }
 
-        // Right column: Live Room Player List + MOD Detection
-        MpSnapshot ms; CopyMpSnapshot(&ms);
+        // Left Column Bottom Card: Targeted Single-Player Controls (Support ALWAYS allowed; Control guarded by AntiCrash)
+        {
+            float cardH = lockedMp ? 386.f : 344.f;
+            FillRound(g, RectF(cx, cy, colW, cardH), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, cardH - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"选中玩家定向操作 (右侧点选)", L"選中玩家定向操作 (右側點選)", L"Selected Player Actions (Click Right)"),
+                 RectF(cx + 14.f, cy + 10.f, colW - 28.f, 24.f), SecC(), g_fontSB);
+            float py = cy + 38.f;
+            if (hasSelPl) {
+                const auto& sp = ms.players[g_mpSelIdx];
+                const wchar_t* stTxt = (sp.lifeState == 1) ? T(L"倒地!", L"倒地!", L"DOWNED!")
+                    : ((sp.lifeState == 2 || !sp.alive) ? T(L"已死亡", L"已死亡", L"DEAD") : T(L"存活", L"存活", L"Alive"));
+                wchar_t ib[160];
+                float dist = sp.hasPos ? V3Len(V3Sub(sp.pos, g_camPos)) : 0.f;
+                swprintf(ib, 160, L"%ls  |  HP %.0f/%.0f  |  %ls  |  %.0fm", Widen(sp.name).c_str(), sp.hp, sp.maxHp, stTxt, dist);
+                Text(g, ib, RectF(cx + 14.f, py, colW - 28.f, 22.f), ValueC(), g_fontSB);
+            } else {
+                Text(g, T(L"暂无选中玩家 (联机进局后自动列出)", L"暫無選中玩家 (連線進局後自動列出)", L"No player selected (auto-listed in co-op)"),
+                     RectF(cx + 14.f, py, colW - 28.f, 22.f), DimC(), g_fontS);
+            }
+            py += 28.f;
+            Text(g, T(L"辅助操作 (非房主始终可用)", L"輔助操作 (非房主始終可用)", L"Support Ops (Always Available)"),
+                 RectF(cx + 14.f, py, colW - 28.f, 20.f), Color(255, 118, 235, 255), g_fontS);
+            py += 24.f;
+            float hw = (colW - 36.f) * 0.5f;
+            Button(g, cx + 14.f, py, hw, T(L"传送到他身边", L"傳送到他身邊", L"Teleport To Player"), &g_mpSingleTpToFire);
+            Button(g, cx + 14.f + hw + 8.f, py, hw, T(L"单独复活 / 满血", L"單獨復活 / 滿血", L"Revive & Full Heal"), &g_mpSingleReviveFire);
+            py += rowB;
+            Button(g, cx + 14.f, py, hw, T(L"给队友加点 +5000", L"給隊友加點 +5000", L"Give +5000 Points"), &g_mpSinglePtsFire);
+            const wchar_t* specLb = selSpec
+                ? T(L"退出队友观战", L"退出隊友觀戰", L"Stop Spectating")
+                : T(L"临时观战此玩家", L"臨時觀戰此玩家", L"Spectate Player");
+            Button(g, cx + 14.f + hw + 8.f, py, hw, specLb, &g_mpSingleSpecFire);
+            if (g_mpSingleSpecFire) {
+                g_mpSingleSpecFire = false;
+                if (selSpec) {
+                    g_spectateNp = nullptr; g_spectateName.clear();
+                    SetMpToast(T(L"已退出队友观战", L"已退出隊友觀戰", L"Stopped spectating"), 2500);
+                } else if (hasSelPl && !selIsMe && ms.players[g_mpSelIdx].npPtr) {
+                    C.freecamOn = false;
+                    g_spectateNp = ms.players[g_mpSelIdx].npPtr;
+                    g_spectateName = ms.players[g_mpSelIdx].name;
+                    SetMpToast(T(L"已切换至队友观战视角（再点退出）", L"已切換至隊友觀戰視角（再點退出）", L"Spectating teammate (click again to exit)"), 3500);
+                } else {
+                    SetMpToast(T(L"请选择一名其他队友再开启观战", L"請選擇一名其他隊友再開啟觀戰", L"Select another teammate to spectate"), 2500);
+                }
+            }
+            py += rowB + 4.f;
+            FillRound(g, RectF(cx + 14.f, py, colW - 28.f, 1.f), 0.5f, Color(65, 255, 255, 255));
+            py += 8.f;
+            Text(g, T(L"控制操作 (受房主防崩溃策略约束)", L"控制操作 (受房主防崩潰策略約束)", L"Control Ops (Host Anti-Crash Guarded)"),
+                 RectF(cx + 14.f, py, colW - 28.f, 20.f), DimC(), g_fontS);
+            py += 24.f;
+            const wchar_t* frzLb = selFrozen
+                ? T(L"解除单人冻结", L"解除單人凍結", L"Unfreeze Player")
+                : T(L"单人冻结定身", L"單人凍結定身", L"Freeze Player");
+            if (lockedMp) {
+                DrawAntiCrashNotice(g, cx + 14.f, py, colW - 28.f); py += 42.f;
+                LockedButton(g, cx + 14.f, py, hw, T(L"拉他到我身边", L"拉他到我身邊", L"Pull To Me"));
+                LockedButton(g, cx + 14.f + hw + 8.f, py, hw, frzLb); py += rowB;
+                LockedButton(g, cx + 14.f, py, colW - 28.f, T(L"单人击杀选中玩家", L"單人擊殺選中玩家", L"Kill Selected Player"));
+            } else {
+                Button(g, cx + 14.f, py, hw, T(L"拉他到我身边", L"拉他到我身邊", L"Pull To Me"), &g_mpSinglePullFire);
+                Button(g, cx + 14.f + hw + 8.f, py, hw, frzLb, &g_mpSingleFreezeFire); py += rowB;
+                Button(g, cx + 14.f, py, colW - 28.f, T(L"单人击杀选中玩家", L"單人擊殺選中玩家", L"Kill Selected Player"), &g_mpSingleKillFire);
+            }
+            py += rowB + 2.f;
+            std::wstring toast; DWORD until = 0;
+            if (g_bmCsInit) { EnterCriticalSection(&g_bmCs); toast = g_mpToast; until = g_mpToastUntil; LeaveCriticalSection(&g_bmCs); }
+            if (!toast.empty() && GetTickCount() < until) {
+                Text(g, toast.c_str(), RectF(cx + 14.f, py, colW - 28.f, 24.f), ValueC(), g_fontS, true);
+            }
+        }
+
+        // Right column: Clickable Live Room Player List + Status + MOD Detection
         float rx = cx + 520.f;
         float rw = (x + mw - 22.f) - rx;
         if (rw > 200.f) {
@@ -10021,7 +12213,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
             float rh = mh - hh - subH - 40.f;
             FillRound(g, RectF(rx, ry, rw, rh), 10.f, Color(255, 24, 27, 38));
             StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, rh - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
-            Text(g, T(L"房间玩家与本 MOD 检测", L"房間玩家與本 MOD 偵測", L"Room Players & Mod Detection"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            Text(g, T(L"房间玩家列表 (点击选中目标)", L"房間玩家列表 (點擊選中目標)", L"Room Players (Click to Select)"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
             wchar_t roleBuf[128];
             swprintf(roleBuf, 128, T(L"身份: %ls  |  大厅: %ls  |  人数: %d", L"身份: %ls  |  大廳: %ls  |  人數: %d", L"Role: %ls | Lobby: %ls | Count: %d"),
                      ms.isHost ? T(L"房主", L"房主", L"Host") : T(L"客机", L"客機", L"Client"),
@@ -10040,22 +12232,45 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 Text(g, T(L"暂无联机玩家 (加入或创建 Steam 房间后自动读取)", L"暫無連線玩家 (加入或建立 Steam 房間後自動讀取)", L"No co-op players yet (auto-reads in Steam lobby)"),
                      RectF(rx + 14.f, py, rw - 28.f, 44.f), DimC(), g_fontS);
             } else {
-                for (size_t i = 0; i < ms.players.size() && py + 44.f < ry + rh - 10.f; ++i) {
+                for (size_t i = 0; i < ms.players.size() && py + 58.f < ry + rh - 10.f; ++i) {
                     const auto& p = ms.players[i];
-                    FillRound(g, RectF(rx + 12.f, py, rw - 24.f, 38.f), 7.f, p.hasMod ? Color(255, 28, 44, 58) : Color(255, 30, 33, 46));
-                    StrokeRound(g, RectF(rx + 12.5f, py + 0.5f, rw - 25.f, 37.f), 7.f, p.hasMod ? ValueC() : Color(70, 255, 255, 255), 1.f);
-                    std::wstring wnm = Widen(p.name);
+                    bool isSel = ((int)i == g_mpSelIdx);
+                    bool hov = MouseIn(rx + 12.f, py, rw - 24.f, 52.f);
+                    Color bgCol = isSel ? Color(255, 48, 42, 86) : (hov ? Color(255, 36, 40, 58) : (p.hasMod ? Color(255, 26, 38, 52) : Color(255, 28, 31, 44)));
+                    Color bdCol = isSel ? Accent(255) : (p.lifeState == 1 ? Color(235, 255, 76, 88) : (p.hasMod ? ValueC() : Color(70, 255, 255, 255)));
+                    FillRound(g, RectF(rx + 12.f, py, rw - 24.f, 52.f), 8.f, bgCol);
+                    StrokeRound(g, RectF(rx + 12.5f, py + 0.5f, rw - 25.f, 51.f), 8.f, bdCol, isSel ? 1.8f : 1.0f);
+                    std::wstring wnm = isSel ? L"▸ " : L"";
+                    wnm += Widen(p.name);
                     if (p.isHost) wnm += T(L" [房主]", L" [房主]", L" [Host]");
                     if (p.isMe)   wnm += T(L" (我)", L" (我)", L" (Me)");
-                    Text(g, wnm.c_str(), RectF(rx + 20.f, py, rw - 148.f, 38.f), TextC(), g_fontS);
-                    const wchar_t* badge = p.hasMod ? T(L"已开本MOD", L"已開本MOD", L"MOD ON") : T(L"未检测到", L"未偵測到", L"No Mod");
-                    Text(g, badge, RectF(rx + rw - 132.f, py, 114.f, 38.f), p.hasMod ? ValueC() : DimC(), g_fontSB, false, true);
-                    py += 44.f;
+                    Text(g, wnm.c_str(), RectF(rx + 20.f, py + 4.f, rw - 130.f, 22.f), TextC(), g_fontSB);
+                    const wchar_t* badge = p.hasMod ? T(L"MOD ON", L"MOD ON", L"MOD ON") : T(L"原版", L"原版", L"Vanilla");
+                    Text(g, badge, RectF(rx + rw - 114.f, py + 4.f, 96.f, 22.f), p.hasMod ? ValueC() : DimC(), g_fontS, false, true);
+
+                    wchar_t sub[128];
+                    const wchar_t* st = (p.lifeState == 1) ? T(L"倒地求救!", L"倒地求救!", L"DOWNED!")
+                        : ((p.lifeState == 2 || !p.alive) ? T(L"已阵亡", L"已陣亡", L"BledOut") : T(L"正常", L"正常", L"Up"));
+                    float dist = p.hasPos ? V3Len(V3Sub(p.pos, g_camPos)) : 0.f;
+                    swprintf(sub, 128, L"HP %.0f  |  %ls%ls  |  %.0fm",
+                             p.hp, st, p.frozen ? T(L" [冻结]", L" [凍結]", L" [FRZ]") : L"", dist);
+                    Text(g, sub, RectF(rx + 20.f, py + 27.f, rw - 40.f, 20.f),
+                         p.lifeState == 1 ? Color(255, 255, 110, 118) : DimC(), g_fontS);
+
+                    if (Clicked(rx + 12.f, py, rw - 24.f, 52.f)) {
+                        g_mpSelIdx = (int)i;
+                        g_mpSelPtr = p.npPtr;
+                        g_mpSelSteamId = p.steamId;
+                        g_mpSelName = p.name;
+                        g_mpSelHasMod = p.hasMod;
+                        g_mpSelIsMe = p.isMe;
+                    }
+                    py += 58.f;
                 }
             }
         }
     } else if (g_tab == 14) {
-        // ---- Tab 14: Multiplayer -> Fun & Protections (Anti-Aim + Anti-Fly/Crash + Third Person) ----
+        // ---- Tab 14: Multiplayer -> Fun & Protections (Anti-Aim + Avatar Look + Host Protections + Third Person) ----
         Sec(T(L"反自瞄 (他人视角头朝地 + 360°旋转)", L"反自瞄 (他人視角頭朝地 + 360°旋轉)", L"Anti-Aim (Remote Spin & Pitch)"));
         Tog(T(L"反自瞄", L"反自瞄", L"Enable Anti-Aim"), &C.antiAim);
         SldR(T(L"Yaw 速度", L"Yaw 速度", L"Yaw Speed"), &C.aaYawSpeed, 0.f, 2000.f, L"%.0f", 500.f);
@@ -10064,13 +12279,85 @@ static void DrawMenu(Graphics& g, int w, int h) {
         SldR(T(L"最小 Yaw", L"最小 Yaw", L"Min Yaw"),   &C.aaMinYaw,  -180.f, 180.f, L"%.0f", -180.f);
         SldR(T(L"Pitch (-90 头朝地)", L"Pitch (-90 頭朝地)", L"Pitch (-90 Look Down)"), &C.aaPitch, -90.f, 90.f, L"%.0f", -90.f);
 
+        // Left Column Bottom Card: v3.7 Avatar Look Customization (7 LookPiece toggles + 6 color presets + Apply/Reset)
+        {
+            float ly = cy + 6.f;
+            float lCardH = 296.f;
+            FillRound(g, RectF(cx, ly, colW, lCardH), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(cx + 0.5f, ly + 0.5f, colW - 1.f, lCardH - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"角色外观换装 (联机 + 本地第三视角同步)", L"角色外觀換裝 (連線 + 本機第三視角同步)", L"Avatar Look Customizer (Co-op + 3rd Person)"),
+                 RectF(cx + 14.f, ly + 10.f, colW - 28.f, 24.f), SecC(), g_fontSB);
+            const wchar_t* kPieceLb[7] = {
+                T(L"兜帽", L"兜帽", L"Hood"),
+                T(L"护目镜", L"護目鏡", L"Goggles"),
+                T(L"战术背心", L"戰術背心", L"Vest"),
+                T(L"枪套", L"槍套", L"Holster"),
+                T(L"护腕", L"護腕", L"Wraps"),
+                T(L"臂带", L"臂帶", L"Bands"),
+                T(L"围巾", L"圍巾", L"Scarf")
+            };
+            float pby = ly + 40.f;
+            for (int r = 0; r < 2; ++r) {
+                int cnt = (r == 0) ? 4 : 3;
+                int start = (r == 0) ? 0 : 4;
+                float bw = (colW - 28.f - (cnt - 1) * 6.f) / (float)cnt;
+                for (int k = 0; k < cnt; ++k) {
+                    int idx = start + k;
+                    float bx = cx + 14.f + k * (bw + 6.f);
+                    bool on = g_lookPieces[idx];
+                    bool hov = MouseIn(bx, pby, bw, 32.f);
+                    FillRound(g, RectF(bx, pby, bw, 32.f), 7.f, on ? Color(255, 58, 48, 108) : (hov ? Color(255, 40, 44, 62) : Color(255, 30, 33, 46)));
+                    StrokeRound(g, RectF(bx + 0.5f, pby + 0.5f, bw - 1.f, 31.f), 7.f, on ? Accent(240) : Color(80, 145, 155, 190), 1.1f);
+                    wchar_t pb[40]; swprintf(pb, 40, L"%ls %ls", on ? L"✓" : L"✕", kPieceLb[idx]);
+                    Text(g, pb, RectF(bx, pby, bw, 32.f), on ? TextC() : DimC(), g_fontS, true);
+                    if (Clicked(bx, pby, bw, 32.f)) g_lookPieces[idx] = !g_lookPieces[idx];
+                }
+                pby += 38.f;
+            }
+            Text(g, T(L"配色主题预设", L"配色主題預設", L"Color Theme Presets"), RectF(cx + 14.f, pby + 2.f, colW - 28.f, 20.f), DimC(), g_fontS);
+            pby += 24.f;
+            const wchar_t* kThemeLb[6] = {
+                T(L"战术暗紫", L"戰術暗紫", L"Violet Ops"),
+                T(L"绯红突击", L"緋紅突擊", L"Crimson"),
+                T(L"极地幽灵", L"極地幽靈", L"Arctic"),
+                T(L"特战橄榄", L"特戰橄欖", L"Olive"),
+                T(L"黑金涂装", L"黑金塗裝", L"BlackGold"),
+                T(L"赛博霓虹", L"賽博霓虹", L"CyberNeon")
+            };
+            for (int r = 0; r < 2; ++r) {
+                float bw = (colW - 28.f - 12.f) / 3.f;
+                for (int k = 0; k < 3; ++k) {
+                    int idx = r * 3 + k;
+                    float bx = cx + 14.f + k * (bw + 6.f);
+                    bool act = (C.lookPreset == idx);
+                    bool hov = MouseIn(bx, pby, bw, 32.f);
+                    FillRound(g, RectF(bx, pby, bw, 32.f), 7.f, act ? Accent(215) : (hov ? Color(255, 42, 46, 66) : Color(255, 30, 33, 46)));
+                    StrokeRound(g, RectF(bx + 0.5f, pby + 0.5f, bw - 1.f, 31.f), 7.f, act ? ValueC() : Color(80, 145, 155, 190), 1.1f);
+                    Text(g, kThemeLb[idx], RectF(bx, pby, bw, 32.f), act ? TextC() : DimC(), g_fontS, true);
+                    if (Clicked(bx, pby, bw, 32.f)) C.lookPreset = idx;
+                }
+                pby += 38.f;
+            }
+            pby += 6.f;
+            float hw = (colW - 36.f) * 0.5f;
+            Button(g, cx + 14.f, pby, hw, T(L"立即应用外观", L"立即套用外觀", L"Apply Look Now"), &g_lookApplyFire);
+            Button(g, cx + 14.f + hw + 8.f, pby, hw, T(L"还原默认外观", L"還原預設外觀", L"Reset Look"), &g_lookResetFire);
+            {
+                std::wstring toast; DWORD until = 0;
+                if (g_bmCsInit) { EnterCriticalSection(&g_bmCs); toast = g_mpToast; until = g_mpToastUntil; LeaveCriticalSection(&g_bmCs); }
+                if (!toast.empty() && GetTickCount() < until) {
+                    Text(g, toast.c_str(), RectF(cx + 14.f, pby + 42.f, colW - 28.f, 22.f), ValueC(), g_fontS, true);
+                }
+            }
+        }
+
         // Right column Top: Host Protections (Anti-Fly & Anti-Crash)
         float rx = cx + 520.f;
         float rw = (x + mw - 22.f) - rx;
         if (rw > 200.f) {
             float ry = contentTop;
             bool showNonHostWarn = (!g_mpIsHost && g_nonHostWarnUntil > GetTickCount());
-            float hpCardH = showNonHostWarn ? 298.f : 258.f;
+            float hpCardH = showNonHostWarn ? 306.f : 266.f;
             FillRound(g, RectF(rx, ry, rw, hpCardH), 10.f, Color(255, 24, 27, 38));
             StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, hpCardH - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
             Text(g, T(L"房主防护 (仅房主生效)", L"房主防護 (僅房主生效)", L"Host Protections"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
@@ -10093,10 +12380,10 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 Text(g, wmsg, RectF(rx + 20.f, pcy, rw - 40.f, 34.f), Color(255, 255, 195, 180), g_fontS, true);
                 pcy += 40.f;
             }
-            TextWrap(g, T(L"通过 Steam 大厅实时下发：\n• 防飞：禁用非房主飞天、无限冲刺/多段跳、跳跃/重力与传送\n• 防崩溃：禁用非房主召唤、控怪/吸怪、主动刷Buff、直通Boss与玩家控制（保留世界透视）",
-                          L"透過 Steam 大廳即時下發：\n• 防飛：停用非房主飛天、無限衝刺/多段跳、跳躍/重力與傳送\n• 防崩潰：停用非房主召喚、控怪/吸怪、主動刷Buff、直通Boss與玩家控制（保留世界透視）",
-                          L"Synced via Steam Lobby:\n• Anti-Fly: blocks fly, air-dash/multi-jump, jump/gravity & teleport\n• Anti-Crash: blocks Summon, Enemy/Magnet, Buff Spawn, Boss Entry & Players (World ESP kept)"),
-                     RectF(rx + 14.f, pcy, rw - 28.f, 114.f), DimC(), g_fontS);
+            TextWrap(g, T(L"通过 Steam 大厅实时下发：\n• 防飞：禁用非房主飞天、无限冲刺/多段跳、跳跃/重力与传送\n• 防崩溃：禁用非房主召唤、控怪/吸怪/体型、刷Buff、直通Boss、拉人/冻结/击杀与变速（保留救援/世界透视/HUD）",
+                          L"透過 Steam 大廳即時下發：\n• 防飛：停用非房主飛天、無限衝刺/多段跳、跳躍/重力與傳送\n• 防崩潰：停用非房主召喚、控怪/吸怪/體型、刷Buff、直通Boss、拉人/凍結/擊殺與變速（保留救援/世界透視/HUD）",
+                          L"Synced via Steam Lobby:\n• Anti-Fly: blocks fly, air-dash/multi-jump, jump/gravity & teleport\n• Anti-Crash: blocks Summon, Enemy/Scale, Buff Spawn, Boss, Pull/Freeze/Kill & TimeScale (keeps Rescue/World ESP/HUD)"),
+                     RectF(rx + 14.f, pcy, rw - 28.f, 122.f), DimC(), g_fontS);
 
             // Right column Bottom: Third Person Camera + Local 3D Body + Distance + FOV + Custom Hotkey
             float ty = ry + hpCardH + 14.f;
@@ -10105,7 +12392,6 @@ static void DrawMenu(Graphics& g, int w, int h) {
             Text(g, T(L"第三视角 (本地3D模型 + 过肩镜头)", L"第三視角 (本機3D模型 + 過肩鏡頭)", L"Third Person (3D Body + Cam)"), RectF(rx + 14.f, ty + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
             float tcy = ty + 44.f;
             Toggle(g, rx + 14.f, tcy, rw - 28.f, T(L"开启第三视角", L"開啟第三視角", L"Enable Third Person"), &C.thirdPerson); tcy += rowT;
-            // Custom Hotkey row (works even when menu is closed)
             {
                 wchar_t kbuf[64];
                 if (g_bindTpKey) {
@@ -10121,7 +12407,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 Text(g, kbuf, RectF(rx + 20.f, tcy, rw - 40.f, 36.f), g_bindTpKey ? TextC() : (C.tpKey > 0 ? ValueC() : DimC()), g_fontS, true);
                 if (Clicked(rx + 14.f, tcy, rw - 28.f, 36.f)) {
                     bool was = g_bindTpKey;
-                    g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_bindTpKey = !was;
+                    g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_bindFreecamKey = false; g_bindTimeKey = false; g_bindTpKey = !was;
                 }
                 tcy += 44.f;
             }
@@ -10461,6 +12747,190 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 Button(g, rx + 14.f, qcy, rw - 28.f, T(L"直通 Mother Boss 战", L"直通 Mother Boss 戰", L"Enter Mother Boss Fight"), &g_enterMotherBossFire);
             }
         }
+    } else if (g_tab == 19) {
+        // ---- Tab 19: Combat -> Radar & HUD (2D Radar + Offscreen Arrows + Teammate ESP + Island + Crosshair/HitMarker) ----
+        Sec(T(L"2D 旋转战术雷达", L"2D 旋轉戰術雷達", L"2D Rotating Tactical Radar"));
+        Tog(T(L"开启 2D 战术雷达", L"開啟 2D 戰術雷達", L"Enable 2D Minimap Radar"), &C.radarOn);
+        const wchar_t* rPosLb[4] = {
+            T(L"左上角", L"左上角", L"Top-L"),
+            T(L"右上角", L"右上角", L"Top-R"),
+            T(L"左下角", L"左下角", L"Bot-L"),
+            T(L"右下角", L"右下角", L"Bot-R")
+        };
+        SegmentedRow(g, cx, cy, colW, rPosLb, 4, &C.radarPos, 36.f); cy += 44.f;
+        SldR(T(L"雷达尺寸 (px)", L"雷達尺寸 (px)", L"Radar Size (px)"), &C.radarSize, 120.f, 260.f, L"%.0f", 176.f);
+        SldR(T(L"雷达扫描半径 (m)", L"雷達掃描半徑 (m)", L"Radar Range (m)"), &C.radarRange, 20.f, 120.f, L"%.0fm", 55.f);
+
+        Sec(T(L"屏幕外敌人方向箭头", L"螢幕外敵人方向箭頭", L"Off-Screen Enemy Arrows"));
+        Tog(T(L"开启屏幕外方向箭头", L"開啟螢幕外方向箭頭", L"Enable Off-Screen Arrows"), &C.offscreenArrows);
+        SldR(T(L"预警最大距离 (m)", L"預警最大距離 (m)", L"Warning Range (m)"), &C.offscreenRange, 15.f, 120.f, L"%.0fm", 65.f);
+
+        Sec(T(L"队友透视与倒地预警", L"隊友透視與倒地預警", L"Teammate ESP & Downed Alert"));
+        Tog(T(L"开启队友 ESP (含倒地闪烁预警)", L"開啟隊友 ESP (含倒地閃爍預警)", L"Enable Teammate ESP (Downed Alert)"), &C.espTeammates);
+        {
+            static const int kMateCols[6] = { 0x38D9FF, 0x4DFF9E, 0x9B7BFF, 0xFFD84A, 0xFF72C6, 0xFFFFFF };
+            float swb = (colW - 30.f) / 6.f;
+            for (int i = 0; i < 6; ++i) {
+                float bx = cx + i * (swb + 6.f);
+                bool act = (C.colTeammate == kMateCols[i]);
+                FillRound(g, RectF(bx, cy, swb, 26.f), 6.f, RgbColor(kMateCols[i], 235));
+                StrokeRound(g, RectF(bx + 0.5f, cy + 0.5f, swb - 1.f, 25.f), 6.f, act ? TextC() : Color(120, 0, 0, 0), act ? 2.2f : 1.f);
+                if (Clicked(bx, cy, swb, 26.f)) C.colTeammate = kMateCols[i];
+            }
+            cy += 34.f;
+        }
+
+        // Right Column: Extended Dynamic Island + Standalone Crosshair & HitMarker
+        float rx = cx + 520.f;
+        float rw = (x + mw - 22.f) - rx;
+        if (rw > 200.f) {
+            float ry = contentTop;
+            FillRound(g, RectF(rx, ry, rw, 152.f), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, 151.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"顶部灵动岛扩展", L"頂部靈動島擴展", L"Dynamic Island Extensions"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            Toggle(g, rx + 14.f, ry + 42.f, rw - 28.f, T(L"显示实时 Buff 倒计时", L"顯示即時 Buff 倒數計時", L"Show Active Power-Up Timers"), &C.islandBuffs);
+            Toggle(g, rx + 14.f, ry + 84.f, rw - 28.f, T(L"显示实时游戏帧率 (FPS)", L"顯示即時遊戲幀率 (FPS)", L"Show Live Game FPS"), &C.islandFps);
+            Text(g, T(L"需开启顶部灵动岛 (ESP 页默认已开)", L"需開啟頂部靈動島 (ESP 頁預設已開)", L"Requires Top Island (enabled in ESP tab)"),
+                 RectF(rx + 14.f, ry + 126.f, rw - 28.f, 20.f), DimC(), g_fontS);
+
+            float chy = ry + 166.f;
+            float chH = 406.f;
+            FillRound(g, RectF(rx, chy, rw, chH), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, chy + 0.5f, rw - 1.f, chH - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"独立自定义准星与命中反馈", L"獨立自訂準星與命中回饋", L"Custom Crosshair & Hit Feedback"), RectF(rx + 14.f, chy + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            float ccy = chy + 42.f;
+            Toggle(g, rx + 14.f, ccy, rw - 28.f, T(L"开启独立准星 (推荐第三视角)", L"開啟獨立準星 (推薦第三視角)", L"Enable Custom Crosshair"), &C.crosshairOn); ccy += rowT;
+            const wchar_t* chStyleLb[3] = {
+                T(L"十字", L"十字", L"Cross"),
+                T(L"圆点", L"圓點", L"Dot"),
+                T(L"十字+点", L"十字+點", L"Cross+Dot")
+            };
+            SegmentedRow(g, rx + 14.f, ccy, rw - 28.f, chStyleLb, 3, &C.crosshairStyle, 34.f); ccy += 42.f;
+            SliderReset(g, rx + 14.f, ccy, rw - 28.f, T(L"准星长度", L"準星長度", L"Length"), &C.crosshairSize, 4.f, 24.f, L"%.0fpx", 10.f); ccy += rowS;
+            SliderReset(g, rx + 14.f, ccy, rw - 28.f, T(L"中心间隙", L"中心間隙", L"Gap"), &C.crosshairGap, 0.f, 14.f, L"%.0fpx", 4.f); ccy += rowS;
+            SliderReset(g, rx + 14.f, ccy, rw - 28.f, T(L"线条粗细", L"線條粗細", L"Thickness"), &C.crosshairThick, 1.f, 4.f, L"%.1fpx", 2.f); ccy += rowS;
+            {
+                static const int kChCols[6] = { 0x4DFF9E, 0x38D9FF, 0xFF4C60, 0xFFD84A, 0xFF66D9, 0xFFFFFF };
+                float swb = (rw - 28.f - 30.f) / 6.f;
+                for (int i = 0; i < 6; ++i) {
+                    float bx = rx + 14.f + i * (swb + 6.f);
+                    bool act = (C.colCrosshair == kChCols[i]);
+                    FillRound(g, RectF(bx, ccy, swb, 24.f), 6.f, RgbColor(kChCols[i], 240));
+                    StrokeRound(g, RectF(bx + 0.5f, ccy + 0.5f, swb - 1.f, 23.f), 6.f, act ? TextC() : Color(120, 0, 0, 0), act ? 2.2f : 1.f);
+                    if (Clicked(bx, ccy, swb, 24.f)) C.colCrosshair = kChCols[i];
+                }
+                ccy += 34.f;
+            }
+            Toggle(g, rx + 14.f, ccy, rw - 28.f, T(L"命中 / 爆头屏幕脉冲提示 (零Hook)", L"命中 / 爆頭螢幕脈衝提示 (零Hook)", L"Hit & Headshot Screen Pulse"), &C.hitMarkerOn);
+        }
+    } else if (g_tab == 20) {
+        // ---- Tab 20: World -> Env & Cam (No Fog + Fullbright + Weather + Art Style + Freecam + TimeScale) ----
+        Sec(T(L"视觉去雾与夜视增强", L"視覺去霧與夜視增強", L"Visibility & Lighting"));
+        Tog(T(L"去除全图迷雾与体积雾 (No Fog)", L"去除全圖迷霧與體積霧 (No Fog)", L"Disable Scene & Volumetric Fog"), &C.noFog);
+        Tog(T(L"全亮夜视模式 (暗处提亮)", L"全亮夜視模式 (暗處提亮)", L"Fullbright Night Vision"), &C.fullbright);
+
+        Sec(T(L"实时天气切换 (Weather)", L"即時天氣切換 (Weather)", L"Live Weather Control"));
+        {
+            const wchar_t* wLb[7] = {
+                T(L"自动", L"自動", L"Auto"),
+                T(L"晴朗", L"晴朗", L"Clear"),
+                T(L"多云", L"多雲", L"Cloudy"),
+                T(L"小雨", L"小雨", L"Rain"),
+                T(L"暴风雨", L"暴風雨", L"Storm"),
+                T(L"小雪", L"小雪", L"Snow"),
+                T(L"暴风雪", L"暴風雪", L"Blizz")
+            };
+            for (int r = 0; r < 2; ++r) {
+                int cnt = (r == 0) ? 4 : 3;
+                int start = (r == 0) ? 0 : 4;
+                float bw = (colW - (cnt - 1) * 6.f) / (float)cnt;
+                for (int k = 0; k < cnt; ++k) {
+                    int idx = start + k;
+                    float bx = cx + k * (bw + 6.f);
+                    bool act = (C.weatherSel == idx);
+                    bool hov = MouseIn(bx, cy, bw, 34.f);
+                    FillRound(g, RectF(bx, cy, bw, 34.f), 7.f, act ? Accent(215) : (hov ? Color(255, 42, 46, 66) : Color(255, 30, 33, 46)));
+                    StrokeRound(g, RectF(bx + 0.5f, cy + 0.5f, bw - 1.f, 33.f), 7.f, act ? ValueC() : Color(80, 145, 155, 190), 1.1f);
+                    Text(g, wLb[idx], RectF(bx, cy, bw, 34.f), act ? TextC() : DimC(), g_fontS, true);
+                    if (Clicked(bx, cy, bw, 34.f)) C.weatherSel = idx;
+                }
+                cy += 40.f;
+            }
+            Btn(T(L"立即应用选中天气", L"立即套用選中天氣", L"Apply Selected Weather"), &g_weatherApplyFire);
+        }
+
+        // Right Column Top: Freecam; Bottom: Bullet Time / TimeScale (Solo/Host Only)
+        float rx = cx + 520.f;
+        float rw = (x + mw - 22.f) - rx;
+        if (rw > 200.f) {
+            float ry = contentTop;
+            FillRound(g, RectF(rx, ry, rw, 272.f), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, 271.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"自由视角 (Freecam / 灵魂出窍)", L"自由視角 (Freecam / 靈魂出竅)", L"Freecam (Detached Camera)"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            float fcy = ry + 42.f;
+            Toggle(g, rx + 14.f, fcy, rw - 28.f, T(L"开启自由视角 (与观战互斥)", L"開啟自由視角 (與觀戰互斥)", L"Enable Freecam"), &C.freecamOn); fcy += rowT;
+            SliderReset(g, rx + 14.f, fcy, rw - 28.f, T(L"镜头飞行速度", L"鏡頭飛行速度", L"Camera Speed"), &C.freecamSpeed, 2.f, 50.f, L"%.0f", 14.f); fcy += rowS;
+            {
+                wchar_t kbuf[64];
+                if (g_bindFreecamKey) swprintf(kbuf, 64, T(L"快捷键: 请按键 (DEL清除)...", L"快捷鍵: 請按鍵 (DEL清除)...", L"Hotkey: Press key (DEL clear)..."));
+                else if (C.freecamKey > 0) swprintf(kbuf, 64, T(L"自由视角快捷键: [%ls]", L"自由視角快捷鍵: [%ls]", L"Freecam Hotkey: [%ls]"), VkDisplayName(C.freecamKey));
+                else swprintf(kbuf, 64, T(L"自由视角快捷键: 未绑定 (点击设置)", L"自由視角快捷鍵: 未綁定 (點擊設定)", L"Freecam Hotkey: Unbound (Click)"));
+                bool khov = MouseIn(rx + 14.f, fcy, rw - 28.f, 36.f);
+                FillRound(g, RectF(rx + 14.f, fcy, rw - 28.f, 36.f), 8.f, g_bindFreecamKey ? Color(255, 190, 95, 45) : (khov ? Color(255, 58, 62, 88) : Color(255, 34, 38, 54)));
+                StrokeRound(g, RectF(rx + 14.5f, fcy + 0.5f, rw - 29.f, 35.f), 8.f, g_bindFreecamKey ? ValueC() : Color(140, 145, 165, 220), 1.2f);
+                Text(g, kbuf, RectF(rx + 20.f, fcy, rw - 40.f, 36.f), g_bindFreecamKey ? TextC() : (C.freecamKey > 0 ? ValueC() : DimC()), g_fontS, true);
+                if (Clicked(rx + 14.f, fcy, rw - 28.f, 36.f)) {
+                    bool was = g_bindFreecamKey;
+                    g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_bindTimeKey = false;
+                    g_bindFreecamKey = !was;
+                }
+                fcy += 44.f;
+            }
+            TextWrap(g, T(L"关菜单后：WASD 移动，Space/E 上升，Ctrl/Q 下降，Shift 2.5x 加速，鼠标环顾。关闭/回主菜单/END 自动还原。",
+                          L"關選單後：WASD 移動，Space/E 上升，Ctrl/Q 下降，Shift 2.5x 加速，滑鼠環顧。關閉/回主選單/END 自動還原。",
+                          L"Close menu: WASD move, Space/E up, Ctrl/Q down, Shift 2.5x, Mouse look. Auto-restores on OFF/Menu/END."),
+                     RectF(rx + 14.f, fcy, rw - 28.f, 64.f), DimC(), g_fontS);
+
+            float tsy = ry + 286.f;
+            bool tsLocked = (!g_mpIsHost);
+            float tsH = tsLocked ? 220.f : 272.f;
+            FillRound(g, RectF(rx, tsy, rw, tsH), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, tsy + 0.5f, rw - 1.f, tsH - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"子弹时间 / 全局变速 (仅单人/房主)", L"子彈時間 / 全域變速 (僅單人/房主)", L"Bullet Time / TimeScale (Host Only)"), RectF(rx + 14.f, tsy + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            float tcy = tsy + 42.f;
+            if (tsLocked) {
+                C.timeScaleOn = false;
+                if (g_hostPolicyAntiCrash) { DrawAntiCrashNotice(g, rx + 14.f, tcy, rw - 28.f); tcy += 42.f; }
+                LockedToggle(g, rx + 14.f, tcy, rw - 28.f, T(L"开启全局时间倍率", L"開啟全域時間倍率", L"Enable TimeScale")); tcy += rowT + 6.f;
+                TextWrap(g, T(L"当前为联机客机身份：为避免联机同步异常，全局变速仅限单人或房主开启。",
+                              L"目前為連線客機身份：為避免連線同步異常，全域變速僅限單人或房主開啟。",
+                              L"Client detected: Global TimeScale is restricted to Solo / Host to prevent desync."),
+                         RectF(rx + 14.f, tcy, rw - 28.f, 58.f), DimC(), g_fontS);
+            } else {
+                Toggle(g, rx + 14.f, tcy, rw - 28.f, T(L"开启子弹时间 / 全局变速", L"開啟子彈時間 / 全域變速", L"Enable TimeScale"), &C.timeScaleOn); tcy += rowT;
+                SliderReset(g, rx + 14.f, tcy, rw - 28.f, T(L"时间倍率 (0.10x - 5.00x)", L"時間倍率 (0.10x - 5.00x)", L"Time Scale"), &C.timeScale, 0.10f, 5.00f, L"x%.2f", 1.0f); tcy += rowS;
+                {
+                    wchar_t kbuf[64];
+                    if (g_bindTimeKey) swprintf(kbuf, 64, T(L"快捷键: 请按键 (DEL清除)...", L"快捷鍵: 請按鍵 (DEL清除)...", L"Hotkey: Press key (DEL clear)..."));
+                    else if (C.timeScaleKey > 0) swprintf(kbuf, 64, T(L"子弹时间快捷键: [%ls]", L"子彈時間快捷鍵: [%ls]", L"TimeScale Hotkey: [%ls]"), VkDisplayName(C.timeScaleKey));
+                    else swprintf(kbuf, 64, T(L"子弹时间快捷键: 未绑定 (点击设置)", L"子彈時間快捷鍵: 未綁定 (點擊設定)", L"TimeScale Hotkey: Unbound (Click)"));
+                    bool khov = MouseIn(rx + 14.f, tcy, rw - 28.f, 36.f);
+                    FillRound(g, RectF(rx + 14.f, tcy, rw - 28.f, 36.f), 8.f, g_bindTimeKey ? Color(255, 190, 95, 45) : (khov ? Color(255, 58, 62, 88) : Color(255, 34, 38, 54)));
+                    StrokeRound(g, RectF(rx + 14.5f, tcy + 0.5f, rw - 29.f, 35.f), 8.f, g_bindTimeKey ? ValueC() : Color(140, 145, 165, 220), 1.2f);
+                    Text(g, kbuf, RectF(rx + 20.f, tcy, rw - 40.f, 36.f), g_bindTimeKey ? TextC() : (C.timeScaleKey > 0 ? ValueC() : DimC()), g_fontS, true);
+                    if (Clicked(rx + 14.f, tcy, rw - 28.f, 36.f)) {
+                        bool was = g_bindTimeKey;
+                        g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_bindFreecamKey = false;
+                        g_bindTimeKey = !was;
+                    }
+                    tcy += 44.f;
+                }
+                TextWrap(g, T(L"同步缩放物理步长，慢动作丝滑不卡顿；回主菜单或按 END 卸载自动还原 1.00x。",
+                              L"同步縮放物理步長，慢動作絲滑不卡頓；回主選單或按 END 卸載自動還原 1.00x。",
+                              L"Scales fixedDeltaTime for silky slow-mo; auto-restores 1.00x on Menu/END."),
+                         RectF(rx + 14.f, tcy, rw - 28.f, 54.f), DimC(), g_fontS);
+            }
+        }
     }
     if (!g_tooltipText.empty()) {
         float tw = 310.f, th = 78.f;
@@ -10546,9 +13016,13 @@ static void RenderFrame() {
     float rVScale = (float)(client.bottom - client.top) / (float)G.pixH;
     DrawRays(g, w, h, rScale, rVScale);
     DrawWorldESP(g, client);
+    DrawTeammateESP(g, client);
     DrawESP(g, client);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     DrawAimAndBtVisuals(g, w, h, rScale, rVScale);
+    DrawOffscreenArrows(g, w, h);
+    DrawRadar(g, w, h);
+    DrawCustomCrosshairAndHitMarker(g, w, h);
     DrawIsland(g, w, h);
     if (g_menuOpen) { DrawMenu(g, w, h); ApplyKeyboard(); }
 
@@ -10857,7 +13331,8 @@ static DWORD WINAPI Worker(LPVOID) {
         g_hotkeyPrev[VK_END] = kEnd;
 
         // Global custom hotkey for Instant Refill Ammo (works even when UI is closed!)
-        if (C.refillKey > 0 && C.refillKey < 255 && !g_bindRefillKey && !g_bindTpKey && !g_bindAimKey && !g_bindBtKey && !g_bindMagnetKey && !g_bindDashKey && !g_editFloatPtr) {
+        bool anyBind = g_bindRefillKey || g_bindTpKey || g_bindAimKey || g_bindBtKey || g_bindMagnetKey || g_bindDashKey || g_bindFreecamKey || g_bindTimeKey;
+        if (C.refillKey > 0 && C.refillKey < 255 && !anyBind && !g_editFloatPtr) {
             SHORT sr = GetAsyncKeyState(C.refillKey);
             int kr = (sr & 0x8000) != 0;
             if ((kr && !g_hotkeyPrev[C.refillKey]) || ((sr & 1) && !kr && !g_hotkeyPrev[C.refillKey])) {
@@ -10870,7 +13345,7 @@ static DWORD WINAPI Worker(LPVOID) {
             g_hotkeyPrev[C.refillKey] = kr;
         }
         // Global custom hotkey for Third Person toggle (works even when UI is closed!)
-        if (C.tpKey > 0 && C.tpKey < 255 && !g_bindTpKey && !g_bindRefillKey && !g_bindAimKey && !g_bindBtKey && !g_bindMagnetKey && !g_bindDashKey && !g_editFloatPtr) {
+        if (C.tpKey > 0 && C.tpKey < 255 && !anyBind && !g_editFloatPtr) {
             SHORT st = GetAsyncKeyState(C.tpKey);
             int kt = (st & 0x8000) != 0;
             if ((kt && !g_hotkeyPrev[C.tpKey]) || ((st & 1) && !kt && !g_hotkeyPrev[C.tpKey])) {
@@ -10879,11 +13354,34 @@ static DWORD WINAPI Worker(LPVOID) {
             }
             g_hotkeyPrev[C.tpKey] = kt;
         }
+        // Global custom hotkey for Freecam toggle
+        if (C.freecamKey > 0 && C.freecamKey < 255 && !anyBind && !g_editFloatPtr) {
+            SHORT sf = GetAsyncKeyState(C.freecamKey);
+            int kf = (sf & 0x8000) != 0;
+            if ((kf && !g_hotkeyPrev[C.freecamKey]) || ((sf & 1) && !kf && !g_hotkeyPrev[C.freecamKey])) {
+                C.freecamOn = !C.freecamOn;
+                if (C.freecamOn) { g_spectateNp = nullptr; g_spectateName.clear(); }
+                L("hotkey: freecam -> %d (vk=%d)", C.freecamOn ? 1 : 0, C.freecamKey);
+            }
+            g_hotkeyPrev[C.freecamKey] = kf;
+        }
+        // Global custom hotkey for Bullet Time / TimeScale toggle (Solo/Host only)
+        if (C.timeScaleKey > 0 && C.timeScaleKey < 255 && !anyBind && !g_editFloatPtr) {
+            SHORT sts = GetAsyncKeyState(C.timeScaleKey);
+            int kts = (sts & 0x8000) != 0;
+            if ((kts && !g_hotkeyPrev[C.timeScaleKey]) || ((sts & 1) && !kts && !g_hotkeyPrev[C.timeScaleKey])) {
+                if (g_mpIsHost) {
+                    C.timeScaleOn = !C.timeScaleOn;
+                    L("hotkey: timeScaleOn -> %d (vk=%d)", C.timeScaleOn ? 1 : 0, C.timeScaleKey);
+                }
+            }
+            g_hotkeyPrev[C.timeScaleKey] = kts;
+        }
 
         bool forceRender = false;
         if (g_menuOpen) {
             if ((g_colorDragMode != 0 || g_menuDragging) && g_mdown) forceRender = true;
-            if ((g_bindAimKey || g_bindBtKey || g_bindRefillKey || g_bindTpKey || g_bindMagnetKey || g_bindDashKey) && !g_mdown) {
+            if (anyBind && !g_mdown) {
                 for (int vk = 2; vk < 254; ++vk) {
                     if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_LWIN || vk == VK_RWIN) continue;
                     SHORT ks = GetAsyncKeyState(vk);
@@ -10906,6 +13404,14 @@ static DWORD WINAPI Worker(LPVOID) {
                             if (g_bindDashKey) {
                                 if (vk != VK_DELETE && vk != VK_BACK) C.dashKey = vk;
                             }
+                            if (g_bindFreecamKey) {
+                                if (vk == VK_DELETE || vk == VK_BACK) C.freecamKey = 0;
+                                else C.freecamKey = vk;
+                            }
+                            if (g_bindTimeKey) {
+                                if (vk == VK_DELETE || vk == VK_BACK) C.timeScaleKey = 0;
+                                else C.timeScaleKey = vk;
+                            }
                         }
                         g_bindAimKey = false;
                         g_bindBtKey = false;
@@ -10913,6 +13419,8 @@ static DWORD WINAPI Worker(LPVOID) {
                         g_bindTpKey = false;
                         g_bindMagnetKey = false;
                         g_bindDashKey = false;
+                        g_bindFreecamKey = false;
+                        g_bindTimeKey = false;
                         g_keyLatch[vk] = false;
                         g_keyPrev[vk] = true;
                         g_hotkeyPrev[vk] = 1;
@@ -10980,7 +13488,7 @@ static DWORD WINAPI Worker(LPVOID) {
             if (!G.waves || !UnityAlive(G.waves)) { G.waves = nullptr; auto v = FindAll(G.cWaves); if (!v.empty() && UnityAlive(v[0])) { G.waves = (Il2CppObject*)v[0]; L("waves instance %p", G.waves); } }
             ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyWeaponTune();
             ApplyElementChance(); ApplyBuffDrop(); ApplySelfPointsMul(); ApplyBulletTrackHook();
-            ApplyScoreBoost(); ApplyWaves(); ApplyLoopMode(); ApplyAntiAimHook(); ApplyGhostInvisibility(); ApplyFlyNoclip(); FireActions();
+            ApplyScoreBoost(); ApplyWaves(); ApplyLoopMode(); ApplyAntiAimHook(); ApplyGhostInvisibility(); ApplyEnvironmentHook(); ApplyFlyNoclip(); FireActions();
             ScanWorldTargets(false);
         }
         RECT cr{}; GetClientRect(g_game, &cr);
@@ -11016,20 +13524,24 @@ static DWORD WINAPI Worker(LPVOID) {
             // but wake early (>=6ms) on UI click/keypress so clicks feel instant.
             static ULONGLONG lastRender = 0;
             static bool wasRendering = false;
-            bool any = g_menuOpen || (C.esp && C.espIsland) || (C.aim && (C.aimDrawFov || C.aimDrawLine)) || (C.bt && (C.btDrawFov || C.btDrawLine));
+            bool hitActive = C.hitMarkerOn && (GetTickCount() < g_hitMarkerUntil);
+            bool any = g_menuOpen || (C.esp && C.espIsland) || (C.espIsland && (C.islandBuffs || C.islandFps)) ||
+                       C.radarOn || C.offscreenArrows || C.espTeammates || C.crosshairOn || hitActive ||
+                       C.freecamOn || (g_spectateNp != nullptr) ||
+                       (C.aim && (C.aimDrawFov || C.aimDrawLine)) || (C.bt && (C.btDrawFov || C.btDrawLine));
             if (!any && C.esp) { TargGuard g; for (auto& t : g_targets) { if (t.onOk) { any = true; break; } } }
             if (!any && C.wesp && g_worldCsInit) {
                 EnterCriticalSection(&g_worldCs);
                 any = !g_worldSnap.items.empty();
                 LeaveCriticalSection(&g_worldCs);
             }
-            ULONGLONG minFrameMs = forceRender ? 6 : ((g_menuOpen || C.aim || C.bt) ? 16 : 22);
+            ULONGLONG minFrameMs = forceRender ? 6 : ((g_menuOpen || C.aim || C.bt || C.radarOn || C.offscreenArrows || hitActive) ? 16 : 22);
             bool due = (now - lastRender >= minFrameMs);
             if (any && !C.pauseOverlay && due) {
                 lastRender = now;
-                if (C.esp || C.wesp || C.aim || C.bt) {
+                if (C.esp || C.wesp || C.aim || C.bt || C.radarOn || C.offscreenArrows || C.espTeammates) {
                     g_camPos = CameraPos();
-                    if (C.esp || C.aim || C.bt) UpdateTargetsFast();
+                    if (C.esp || C.aim || C.bt || C.radarOn || C.offscreenArrows) UpdateTargetsFast();
                 }
                 ULONGLONG t0 = GetTickCount();
                 RenderFrame();
@@ -11076,9 +13588,19 @@ static DWORD WINAPI Worker(LPVOID) {
     C.ghostInvis = false;
     C.forceFullAuto = false;
     C.wesp = false;
+    C.zombieScaleMul = 1.f;
+    C.noFog = false;
+    C.fullbright = false;
+    C.freecamOn = false;
+    C.timeScaleOn = false;
+    C.timeScale = 1.f;
+    if (C.weatherSel != 0 && g_mtTicks > 0) QueueMtJob(MT_APPLY_WEATHER, "", nullptr, 0);
+    g_spectateNp = nullptr;
+    g_spectateName.clear();
+    g_mpSingleFrozen.clear();
     RestoreFreeze();
     InterlockedExchange(&g_mtSpeedSync, 1);
-    Sleep(140);
+    Sleep(160);
 
     UninstallMainTickHook();
     Sleep(120);
@@ -11127,6 +13649,7 @@ BOOL APIENTRY DllMain(HMODULE h, DWORD reason, LPVOID) {
         InitializeCriticalSection(&g_btCs); g_btCsInit = true;
         InitializeCriticalSection(&g_worldCs); g_worldCsInit = true;
         InitializeCriticalSection(&g_bmCs); g_bmCsInit = true;
+        InitializeCriticalSection(&g_mateCs); g_mateCsInit = true;
         CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
     }
     return TRUE;
