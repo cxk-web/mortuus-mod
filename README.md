@@ -4,7 +4,7 @@
 
 #### 专为 Mortuus Demo（Unity IL2CPP）打造的原生 C++17 暗色玻璃全功能修改器
 
-[![Version](https://img.shields.io/badge/Version-v3.7.0-3B82F6?style=for-the-badge)](https://github.com/cxk-web/mortuus-mod/releases)
+[![Version](https://img.shields.io/badge/Version-v3.7.1-3B82F6?style=for-the-badge)](https://github.com/cxk-web/mortuus-mod/releases)
 [![Engine](https://img.shields.io/badge/Engine-Unity_IL2CPP-8B5CF6?style=for-the-badge)](#)
 [![Target](https://img.shields.io/badge/Target-Mortuus.exe-10B981?style=for-the-badge)](./CHANGELOG.md)
 
