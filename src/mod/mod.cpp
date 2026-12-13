@@ -46,7 +46,7 @@ static FnGcHandleFree g_gcFree = nullptr;
 static int g_bindMissing = 0;
 template <typename T> static bool BindFn(T& fn, const char* name) {
     HMODULE ga = GetModuleHandleA("GameAssembly.dll");
-    fn = ga ? (T)GetProcAddress(ga, name) : nullptr;
+    fn = ga ? (T)(void*)GetProcAddress(ga, name) : nullptr;
     return fn != nullptr;
 }
 #define BIND(n) do { if (!BindFn(g_api.n, "il2cpp_" #n)) { L("bind missing: il2cpp_" #n); g_bindMissing++; } } while (0)
@@ -86,6 +86,13 @@ static FieldInfo* FindField(Il2CppClass* k, const char* name) {
     for (Il2CppClass* c = k; c; c = g_api.class_get_parent(c))
         if (FieldInfo* f = g_api.class_get_field_from_name(c, name)) return f;
     return nullptr;
+}
+static bool IsSubclassOf(Il2CppClass* c, Il2CppClass* base) {
+    if (!c || !base || !g_api.class_get_parent) return false;
+    for (int guard = 0; c && guard < 32; ++guard, c = g_api.class_get_parent(c)) {
+        if (c == base) return true;
+    }
+    return false;
 }
 static const MethodInfo* FindMethod(Il2CppClass* k, const char* name, int argc) {
     for (Il2CppClass* c = k; c; c = g_api.class_get_parent(c))
@@ -252,7 +259,8 @@ struct Game {
     Il2CppClass* cBdn = nullptr;              // bdn: Steam Lobby manager
     const MethodInfo* mBdnLobby = nullptr;    // bdn.mzc() -> Nullable<Steamworks.Data.Lobby>
     Il2CppClass* cBdf = nullptr;              // bdf: session helper
-    const MethodInfo* mBdfIsHost = nullptr;   // bdf.mwh() -> bool
+    const MethodInfo* mBdfIsHost = nullptr;   // bdh.mww() -> NetworkServer||NetworkClient
+    const MethodInfo* mBdfIsClient = nullptr; // bdh.mwz() -> NetworkClient && !NetworkServer (true ONLY for MP clients)
     Il2CppClass* cLobby = nullptr;            // Steamworks.Data.Lobby
     Il2CppClass* cFriend = nullptr;           // Steamworks.Friend
     const MethodInfo* mLobbyMembers = nullptr;
@@ -304,6 +312,85 @@ struct Game {
     const MethodInfo* mGunGiveDzg = nullptr;  // fh.dzg(string name, bool) -> bool
     const MethodInfo* mGunGiveDza = nullptr;  // fh.dza(string name) -> bool
     const MethodInfo* mGunGiveDzv = nullptr;  // fh.dzv(int idx, bool) -> void
+    // v3.6 World ESP, Safe Teleport, Barricade Repair, Boss Entry & Remote Interact
+    Il2CppClass* cMysteryBox = nullptr;       // Brutalist.Dungeon.DungeonMysteryBox
+    FieldInfo*   fMBoxSpots = nullptr;        // Spots (static List)
+    FieldInfo*   fMBoxActive = nullptr;       // <brka>k__BackingField (static)
+    Il2CppClass* cWallBuy = nullptr;          // Brutalist.Dungeon.DungeonWallBuy
+    FieldInfo*   fWallBuyAll = nullptr;       // All (static List)
+    Il2CppClass* cBarricade = nullptr;        // Brutalist.Dungeon.DungeonBarricade
+    FieldInfo*   fBarricadeAll = nullptr;     // All (static List)
+    const MethodInfo* mBarricadeTbg = nullptr;// tbg() solo/host sync repair
+    const MethodInfo* mBarricadeTat = nullptr;// tat() client CmdRepairBarricade
+    Il2CppClass* cPowerUpDrop = nullptr;      // but (active ground PowerUps)
+    FieldInfo*   fPowerUpMap = nullptr;       // bxeq (static Dictionary<int, but>)
+    Il2CppClass* cQuestPhone = nullptr;       // Brutalist.Dungeon.QuestPhone
+    FieldInfo*   fQuestPhone = nullptr;       // <btkr>k__BackingField
+    Il2CppClass* cQuestAltarMgr = nullptr;    // bqa
+    FieldInfo*   fQuestAltar = nullptr;       // bszy (static QuestAltarCore)
+    Il2CppClass* cQuestMgr = nullptr;         // bpy
+    FieldInfo*   fQuestMgr = nullptr;         // <bsyh>k__BackingField -> +0xD0 List<QuestItem>
+    Il2CppClass* cPerkMgr = nullptr;          // bxk
+    FieldInfo*   fPerkMgr = nullptr;          // <bzvy>k__BackingField -> +0x38 DungeonPerkMachine[]
+    Il2CppClass* cUpgradeAltar = nullptr;     // bom
+    FieldInfo*   fUpgradeAltar = nullptr;     // <brwh>k__BackingField
+    Il2CppClass* cPerkMachine = nullptr;      // Brutalist.Dungeon.DungeonPerkMachine
+    Il2CppClass* cPowerSwitch = nullptr;      // Brutalist.Dungeon.DungeonPowerSwitch
+    Il2CppClass* cVendingMachine = nullptr;   // Brutalist.Dungeon.DungeonVendingMachine
+    Il2CppClass* cBossEntry = nullptr;        // Brutalist.Dungeon.QuestBossEntry
+    FieldInfo*   fBossEntry = nullptr;        // btbc (static)
+    const MethodInfo* mBossEntrySan = nullptr;// san(Target, bool)
+    Il2CppClass* cInteractBase = nullptr;     // Brutalist.Interaction.InteractableBase
+    const MethodInfo* mInteract = nullptr;    // Interact(Interactor)
+    const MethodInfo* mInteractCan = nullptr; // dyb(Interactor) -> bool
+    const MethodInfo* mInteractPrompt = nullptr; // dyc(Interactor) -> string
+    const MethodInfo* mMotorSetPos = nullptr; // KinematicCharacterMotor.crh(Vector3, bool)
+    Il2CppClass* cPlayerSafety = nullptr;     // Brutalist.Dungeon.PlayerSafety
+    FieldInfo*   fPlayerSafetyInst = nullptr; // <bswh>k__BackingField
+    Il2CppClass* cKccSys = nullptr;           // KinematicCharacterController.KinematicCharacterSystem
+    FieldInfo*   fKccMotors = nullptr;        // CharacterMotors (static List<KinematicCharacterMotor>)
+    // v3.6 Combat, Parkour, WonderWeapons, Melee, PowerUps & Ghost Invisibility
+    Il2CppClass* cBu = nullptr;               // bu (player movement module hub on HamunoPlayer root)
+    const MethodInfo* mBuCwa = nullptr;       // bu.cwa() -> br (Dash)
+    const MethodInfo* mBuCwb = nullptr;       // bu.cwb() -> bs (DoubleJump)
+    const MethodInfo* mBuCwf = nullptr;       // bu.cwf() -> cm (Stamina)
+    Il2CppClass* cBr = nullptr;               // br (Hamuno Dash)
+    const MethodInfo* mBrCvg = nullptr;       // br.cvg() -> snapshot base speed/gravity
+    const MethodInfo* mBrStartDash = nullptr; // br.cvj() -> StartDash
+    const MethodInfo* mBrEndDash = nullptr;   // br.cvk() -> EndDash
+    Il2CppClass* cBs = nullptr;               // bs (DoubleJump)
+    Il2CppClass* cCk = nullptr;               // ck (Slide)
+    Il2CppClass* cCo = nullptr;               // co (WallRun)
+    Il2CppClass* cCj = nullptr;               // cj (Slam)
+    const MethodInfo* mTrGetRoot = nullptr;   // Transform.get_root()
+    const MethodInfo* mGoAddComp = nullptr;   // GameObject.AddComponent(Type)
+    const MethodInfo* mInputActionDisable = nullptr; // InputAction.Disable()
+    const MethodInfo* mCompGetComp = nullptr; // Component.GetComponent(Type)
+    Il2CppClass* cWonder = nullptr;           // Brutalist.Guns.WonderWeapons
+    const MethodInfo* mWonderKbn = nullptr;   // WonderWeapons.kbn() -> GameObject[]
+    const MethodInfo* mWonderKbp = nullptr;   // WonderWeapons.kbp(string) -> GameObject
+    const MethodInfo* mWonderKbq = nullptr;   // WonderWeapons.kbq(xm) -> void
+    const MethodInfo* mWonderTitle = nullptr; // WonderWeapons.Title(string) -> string
+    Il2CppClass* cYe = nullptr;               // ye (Melee controller)
+    const MethodInfo* mYeJuu = nullptr;       // ye.juu(MeleeKind) -> void
+    const MethodInfo* mYeJtn = nullptr;       // ye.jtn() -> void (reset ability cd)
+    FieldInfo*   fYeAbilitiesOn = nullptr;    // ye.AbilitiesOn (static bool)
+    FieldInfo*   fYeBkoi = nullptr;           // ye.bkoi (static float ability cd expiry)
+    FieldInfo*   fYeCooldown = nullptr;       // ye.Cooldown (static float swing cd)
+    const MethodInfo* mBsfSvf = nullptr;      // bsf.svf(MeleeKind, MeleeAbility) -> void
+    FieldInfo*   fBsfButn = nullptr;          // bsf.butn (static Dictionary<MeleeKind, State>)
+    FieldInfo*   fBsfButo = nullptr;          // bsf.buto (static Action)
+    const MethodInfo* mBuvDrop = nullptr;     // buv.Drop(buv.Kind, Vector3)
+    const MethodInfo* mBuvUmy = nullptr;      // buv.umy(int id)
+    Il2CppClass* cPowerUpFx = nullptr;        // Brutalist.Dungeon.PowerUpEffects
+    const MethodInfo* mPowerUpUkj = nullptr;  // PowerUpEffects.ukj(buv.Kind, byte)
+    const MethodInfo* mBudUfb = nullptr;      // bud.ufb(float dt, players, bool canTarget)
+    const MethodInfo* mBudUfc = nullptr;      // bud.ufc() -> sync NativeArray<ZombieState> to btg transforms!
+    const MethodInfo* mBvnVau = nullptr;      // bvn.vau() -> btu
+    const MethodInfo* mBwnVna = nullptr;      // bwn.vna() -> btu
+    FieldInfo*   fBwnLiving = nullptr;        // bwn.Living (static List<bwn>)
+    FieldInfo*   fBvnJugs = nullptr;          // bvn.Juggernauts (static List<bvn>)
+    const MethodInfo* mRaycast4 = nullptr;    // Physics.Raycast(Vector3, Vector3, out RaycastHit, float)
 
     Il2CppObject* cam = nullptr;
     Il2CppObject* camTr = nullptr;    // cached camera Transform
@@ -459,6 +546,39 @@ struct Config {
     float tpDist = 3.8f;           // 1.0..12.0 m
     float tpFov = 95.f;            // 45..120 deg
     int tpKey = 0;                 // 0 = unbound, global hotkey toggles third person
+    // v3.6 Weapon & Melee Advanced
+    bool forceFullAuto = false;    // Force WeaponFeelProfile.fireMode = Auto
+    bool meleeNoCd = false;        // Zero melee attack & ability cooldowns
+    int meleeWeaponSel = 0;        // 0=Knife, 1=Machete, 2=FireAxe, 3=Extinguisher
+    int meleeAbilitySel = 0;       // 0=None, 1=GroundSlam, 2=WindSlash, 3=FreezeSpray
+    // v3.6 Active Buff Spawner
+    int buffSel = 0;               // 0..6 buv.Kind
+    // v3.6 Black Hole Magnet & Ghost Invisibility
+    bool magnetOn = false;         // Black hole zombie magnet (default OFF)
+    int magnetMode = 0;            // 0=Player Front fixed dist, 1=Crosshair Raycast (max 30m)
+    float magnetDist = 6.0f;       // 3.0..15.0 m
+    bool magnetAutoFreeze = true;  // Auto-freeze zombies while pulling so they cannot bite
+    int magnetKey = 0;             // 0=always active while magnetOn; >0=hold key to pull
+    bool ghostInvis = false;       // Ghost Invisibility / No Aggro (default OFF)
+    // v3.6 Parkour (机动强化)
+    bool infAirDash = false;       // Infinite air dash / zero cooldown (native Hamuno br)
+    int  dashKey = 0x56;           // Default 'V' key to trigger dash
+    bool infDoubleJump = false;    // Infinite multi-jump (bs on HamunoPlayer root)
+    bool unlockAllParkour = false; // Unlock Slide (ck) + WallRun (co) + Slam (cj) without cards
+    float jumpMul = 1.0f;          // 0.5..5.0 jump height multiplier (1.0 = default)
+    float gravityMul = 1.0f;       // 0.1..2.0 gravity multiplier (1.0 = default)
+    // v3.6 World ESP (世界透视)
+    bool wesp = false;             // Master World ESP toggle (default OFF; non-hosts always keep)
+    bool wespMysteryBox = true;
+    bool wespPower = true;
+    bool wespPerk = true;
+    bool wespUpgrade = true;
+    bool wespPowerUp = true;
+    bool wespQuest = true;
+    bool wespWallBuy = false;      // Default OFF to avoid clutter
+    bool wespVending = false;      // Default OFF to avoid clutter
+    float wespMaxDist = 120.f;     // 20..300 m
+    bool wespDist = true;
     // UI Language: 0 = Simplified Chinese (default), 1 = Traditional Chinese, 2 = English
     int uiLang = 0;
 };
@@ -612,6 +732,34 @@ static const CfgField kCfgFields[] = {
     { "tpDist",           CF_FLOAT, &C.tpDist,           1.f, 12.f },
     { "tpFov",            CF_FLOAT, &C.tpFov,           45.f, 120.f },
     { "tpKey",            CF_INT,   &C.tpKey,            0.f, 254.f },
+    { "forceFullAuto",    CF_BOOL,  &C.forceFullAuto,    0.f, 1.f },
+    { "meleeNoCd",        CF_BOOL,  &C.meleeNoCd,        0.f, 1.f },
+    { "meleeWeaponSel",   CF_INT,   &C.meleeWeaponSel,   0.f, 3.f },
+    { "meleeAbilitySel",  CF_INT,   &C.meleeAbilitySel,  0.f, 3.f },
+    { "buffSel",          CF_INT,   &C.buffSel,          0.f, 6.f },
+    { "magnetOn",         CF_BOOL,  &C.magnetOn,         0.f, 1.f },
+    { "magnetMode",       CF_INT,   &C.magnetMode,       0.f, 1.f },
+    { "magnetDist",       CF_FLOAT, &C.magnetDist,       3.f, 15.f },
+    { "magnetAutoFreeze", CF_BOOL,  &C.magnetAutoFreeze, 0.f, 1.f },
+    { "magnetKey",        CF_INT,   &C.magnetKey,        0.f, 254.f },
+    { "ghostInvis",       CF_BOOL,  &C.ghostInvis,       0.f, 1.f },
+    { "infAirDash",       CF_BOOL,  &C.infAirDash,       0.f, 1.f },
+    { "dashKey",          CF_INT,   &C.dashKey,          1.f, 254.f },
+    { "infDoubleJump",    CF_BOOL,  &C.infDoubleJump,    0.f, 1.f },
+    { "unlockAllParkour", CF_BOOL,  &C.unlockAllParkour, 0.f, 1.f },
+    { "jumpMul",          CF_FLOAT, &C.jumpMul,          0.5f, 5.f },
+    { "gravityMul",       CF_FLOAT, &C.gravityMul,       0.1f, 2.f },
+    { "wesp",             CF_BOOL,  &C.wesp,             0.f, 1.f },
+    { "wespMysteryBox",   CF_BOOL,  &C.wespMysteryBox,   0.f, 1.f },
+    { "wespPower",        CF_BOOL,  &C.wespPower,        0.f, 1.f },
+    { "wespPerk",         CF_BOOL,  &C.wespPerk,         0.f, 1.f },
+    { "wespUpgrade",      CF_BOOL,  &C.wespUpgrade,      0.f, 1.f },
+    { "wespPowerUp",      CF_BOOL,  &C.wespPowerUp,      0.f, 1.f },
+    { "wespQuest",        CF_BOOL,  &C.wespQuest,        0.f, 1.f },
+    { "wespWallBuy",      CF_BOOL,  &C.wespWallBuy,      0.f, 1.f },
+    { "wespVending",      CF_BOOL,  &C.wespVending,      0.f, 1.f },
+    { "wespMaxDist",      CF_FLOAT, &C.wespMaxDist,     20.f, 300.f },
+    { "wespDist",         CF_BOOL,  &C.wespDist,         0.f, 1.f },
     { "uiLang",           CF_INT,   &C.uiLang,           0.f, 2.f },
 };
 
@@ -695,7 +843,6 @@ static bool DeleteConfigFile() {
     return false;
 }
 
-static bool g_camInfoLogged = false;
 static bool g_godPatched = false;
 static bool g_menuOpen = false;
 static bool g_running = true;
@@ -773,7 +920,42 @@ static bool g_bindAimKey = false;
 static bool g_bindBtKey = false;
 static bool g_bindRefillKey = false;
 static bool g_bindTpKey = false;
+static bool g_bindMagnetKey = false;
+static bool g_bindDashKey = false;
 static bool g_summonFire = false;
+static bool g_meleeWpnApply = false;
+static bool g_meleeAbilApply = false;
+static bool g_buffDropFire = false;
+static bool g_buffInstantFire = false;
+static bool g_buffMagnetFire = false;
+static bool g_repairBarricadesFire = false;
+static bool g_enterMotherBossFire = false;
+static bool g_worldTpFire = false;
+static bool g_worldInteractFire = false;
+static bool g_worldRescanFire = false;
+static int  g_worldCatFilter = 0; // 0=All, 1=Machines, 2=Quest/Boss, 3=Wall/Vend
+static int  g_worldPage = 0;
+static int  g_worldSel = 0;
+static void* g_worldSelObj = nullptr;
+static std::wstring g_worldToast;
+static DWORD g_worldToastUntil = 0;
+static CRITICAL_SECTION g_bmCs;
+static bool g_bmCsInit = false;
+static void SetWorldToast(const std::wstring& msg, DWORD ms = 4000) {
+    if (g_bmCsInit) EnterCriticalSection(&g_bmCs);
+    g_worldToast = msg;
+    g_worldToastUntil = GetTickCount() + ms;
+    if (g_bmCsInit) LeaveCriticalSection(&g_bmCs);
+}
+static bool g_worldCatBtn[4] = {};
+static bool g_worldListFire[8] = {};
+static bool g_worldPrev = false, g_worldNext = false;
+struct TpBookmark { bool valid = false; V3 pos{}; };
+static TpBookmark g_bookmarks[3];
+static bool g_bmSaveFire[3] = {};
+static bool g_bmTpFire[3] = {};
+static void* volatile g_liveInteractor = nullptr;
+static bool g_hookedInteractor = false;
 static bool g_mpTpAllFire = false;
 static bool g_mpFreezeAllFire = false;
 static bool g_mpUnfreezeAllFire = false;
@@ -826,9 +1008,9 @@ static float g_menuX = -1.f, g_menuY = -1.f;
 static bool g_menuDragging = false;
 static float g_menuDragOffX = 0.f, g_menuDragOffY = 0.f;
 static int g_mainCat = 0;
-static int g_catSub[6] = { 0, 0, 0, 0, 0, 0 };
-static int g_gunCat = 0;       // 0=Vanilla, 1=Modded
-static bool g_gunCatBtn[2] = {};
+static int g_catSub[7] = { 0, 0, 0, 0, 0, 0, 0 };
+static int g_gunCat = 0;       // 0=Vanilla, 1=Modded, 2=Wonder
+static bool g_gunCatBtn[3] = {};
 static void* FhInst();
 static std::wstring g_tooltipText;
 static float g_tooltipX = 0.f, g_tooltipY = 0.f;
@@ -1133,14 +1315,29 @@ static bool ResolveAll(bool firstTime) {
         void* iter = nullptr;
         while (const MethodInfo* m = g_api.class_get_methods(G.cPhysics, &iter)) {
             const char* mn = g_api.method_get_name(m);
-            if (!mn || strcmp(mn, "Linecast") != 0) continue;
+            if (!mn) continue;
             int pc = g_api.method_get_param_count(m);
-            if (pc == 2 && !G.mLinecast2) {
-                G.mLinecast2 = m;
-            } else if (pc == 4 && !G.mLinecast4) {
+            if (strcmp(mn, "Linecast") == 0) {
+                if (pc == 2 && !G.mLinecast2) {
+                    G.mLinecast2 = m;
+                } else if (pc == 4 && !G.mLinecast4) {
+                    const Il2CppType* t2 = g_api.method_get_param(m, 2);
+                    const char* tn = (t2 && g_api.type_get_name) ? g_api.type_get_name(t2) : nullptr;
+                    if (tn && strstr(tn, "Int32")) G.mLinecast4 = m;
+                }
+            } else if (strcmp(mn, "Raycast") == 0 && pc == 4 && !G.mRaycast4) {
+                const Il2CppType* t0 = g_api.method_get_param(m, 0);
+                const Il2CppType* t1 = g_api.method_get_param(m, 1);
                 const Il2CppType* t2 = g_api.method_get_param(m, 2);
-                const char* tn = (t2 && g_api.type_get_name) ? g_api.type_get_name(t2) : nullptr;
-                if (tn && strstr(tn, "Int32")) G.mLinecast4 = m;
+                const Il2CppType* t3 = g_api.method_get_param(m, 3);
+                const char* n0 = (t0 && g_api.type_get_name) ? g_api.type_get_name(t0) : nullptr;
+                const char* n1 = (t1 && g_api.type_get_name) ? g_api.type_get_name(t1) : nullptr;
+                const char* n2 = (t2 && g_api.type_get_name) ? g_api.type_get_name(t2) : nullptr;
+                const char* n3 = (t3 && g_api.type_get_name) ? g_api.type_get_name(t3) : nullptr;
+                if (n0 && strstr(n0, "Vector3") && n1 && strstr(n1, "Vector3") &&
+                    n2 && strstr(n2, "RaycastHit") && n3 && strstr(n3, "Single")) {
+                    G.mRaycast4 = m;
+                }
             }
         }
     }
@@ -1162,7 +1359,10 @@ static bool ResolveAll(bool firstTime) {
     G.cBdn = FindClass("", "bdp");
     if (G.cBdn) G.mBdnLobby = FindMethod(G.cBdn, "mzr", 0);
     G.cBdf = FindClass("", "bdh");
-    if (G.cBdf) G.mBdfIsHost = FindMethod(G.cBdf, "mww", 0);
+    if (G.cBdf) {
+        G.mBdfIsHost   = FindMethod(G.cBdf, "mww", 0);
+        G.mBdfIsClient = FindMethod(G.cBdf, "mwz", 0);
+    }
     G.cLobby = FindClass("Steamworks.Data", "Lobby");
     if (G.cLobby) {
         G.mLobbyMembers = FindMethod(G.cLobby, "get_Members", 0);
@@ -1176,6 +1376,149 @@ static bool ResolveAll(bool firstTime) {
     if (G.cFriend) {
         G.mFriendIsMe = FindMethod(G.cFriend, "get_IsMe", 0);
         G.mFriendName = FindMethod(G.cFriend, "get_Name", 0);
+    }
+    // v3.6 World ESP, Teleport, Barricade Repair, Boss Entry & Remote Interact resolution
+    G.cMysteryBox = FindClass("Brutalist.Dungeon", "DungeonMysteryBox");
+    if (G.cMysteryBox) {
+        G.fMBoxSpots  = FindField(G.cMysteryBox, "Spots");
+        G.fMBoxActive = FindField(G.cMysteryBox, "<brka>k__BackingField");
+    }
+    G.cWallBuy = FindClass("Brutalist.Dungeon", "DungeonWallBuy");
+    if (G.cWallBuy) G.fWallBuyAll = FindField(G.cWallBuy, "All");
+    G.cBarricade = FindClass("Brutalist.Dungeon", "DungeonBarricade");
+    if (G.cBarricade) {
+        G.fBarricadeAll = FindField(G.cBarricade, "All");
+        G.mBarricadeTbg = FindMethod(G.cBarricade, "tbg", 0);
+        G.mBarricadeTat = FindMethod(G.cBarricade, "tat", 0);
+    }
+    G.cPowerUpDrop = FindClass("", "but");
+    if (G.cPowerUpDrop) G.fPowerUpMap = FindField(G.cPowerUpDrop, "bxeq");
+    G.cQuestPhone = FindClass("Brutalist.Dungeon", "QuestPhone");
+    if (G.cQuestPhone) G.fQuestPhone = FindField(G.cQuestPhone, "<btkr>k__BackingField");
+    G.cQuestAltarMgr = FindClass("", "bqa");
+    if (G.cQuestAltarMgr) G.fQuestAltar = FindField(G.cQuestAltarMgr, "bszy");
+    G.cQuestMgr = FindClass("", "bpy");
+    if (G.cQuestMgr) G.fQuestMgr = FindField(G.cQuestMgr, "<bsyh>k__BackingField");
+    G.cPerkMgr = FindClass("", "bxk");
+    if (G.cPerkMgr) G.fPerkMgr = FindField(G.cPerkMgr, "<bzvy>k__BackingField");
+    G.cUpgradeAltar = FindClass("", "bom");
+    if (G.cUpgradeAltar) G.fUpgradeAltar = FindField(G.cUpgradeAltar, "<brwh>k__BackingField");
+    G.cPerkMachine    = FindClass("Brutalist.Dungeon", "DungeonPerkMachine");
+    G.cPowerSwitch    = FindClass("Brutalist.Dungeon", "DungeonPowerSwitch");
+    G.cVendingMachine = FindClass("Brutalist.Dungeon", "DungeonVendingMachine");
+    G.cBossEntry = FindClass("Brutalist.Dungeon", "QuestBossEntry");
+    if (G.cBossEntry) {
+        G.fBossEntry = FindField(G.cBossEntry, "btbc");
+        G.mBossEntrySan = FindMethod(G.cBossEntry, "san", 2);
+    }
+    G.cInteractBase = FindClass("Brutalist.Interaction", "InteractableBase");
+    if (G.cInteractBase) {
+        G.mInteract       = FindMethod(G.cInteractBase, "Interact", 1);
+        G.mInteractCan    = FindMethod(G.cInteractBase, "dyb", 1);
+        G.mInteractPrompt = FindMethod(G.cInteractBase, "dyc", 1);
+    }
+    if (Il2CppClass* cMotor = FindClass("KinematicCharacterController", "KinematicCharacterMotor")) {
+        G.mMotorSetPos = FindMethod(cMotor, "crh", 2);
+    }
+    G.cPlayerSafety = FindClass("Brutalist.Dungeon", "PlayerSafety");
+    if (G.cPlayerSafety) G.fPlayerSafetyInst = FindField(G.cPlayerSafety, "<bswh>k__BackingField");
+    G.cKccSys = FindClass("KinematicCharacterController", "KinematicCharacterSystem");
+    if (G.cKccSys) G.fKccMotors = FindField(G.cKccSys, "CharacterMotors");
+    // v3.6 Parkour, WonderWeapons, Melee, PowerUps & Ghost resolution
+    G.cBu = FindClass("", "bu");
+    if (G.cBu) {
+        G.mBuCwa = FindMethod(G.cBu, "cwa", 0);
+        G.mBuCwb = FindMethod(G.cBu, "cwb", 0);
+        G.mBuCwf = FindMethod(G.cBu, "cwf", 0);
+    }
+    G.cBr = FindClass("", "br");
+    if (G.cBr) {
+        G.mBrCvg       = FindMethod(G.cBr, "cvg", 0);
+        G.mBrStartDash = FindMethod(G.cBr, "cvj", 0);
+        G.mBrEndDash   = FindMethod(G.cBr, "cvk", 0);
+    }
+    G.cBs = FindClass("", "bs");
+    G.cCk = FindClass("", "ck");
+    G.cCo = FindClass("", "co");
+    G.cCj = FindClass("", "cj");
+    if (G.cTr) G.mTrGetRoot = FindMethod(G.cTr, "get_root", 0);
+    if (G.cGameObject && g_api.class_get_methods && g_api.method_get_param) {
+        void* iter = nullptr;
+        while (const MethodInfo* m = g_api.class_get_methods(G.cGameObject, &iter)) {
+            const char* mn = g_api.method_get_name(m);
+            if (!mn || strcmp(mn, "AddComponent") != 0 || g_api.method_get_param_count(m) != 1) continue;
+            const Il2CppType* t0 = g_api.method_get_param(m, 0);
+            const char* tn = (t0 && g_api.type_get_name) ? g_api.type_get_name(t0) : nullptr;
+            if (tn && strstr(tn, "System.Type")) { G.mGoAddComp = m; break; }
+        }
+    }
+    if (Il2CppClass* cIA = FindClass("UnityEngine.InputSystem", "InputAction")) {
+        G.mInputActionDisable = FindMethod(cIA, "Disable", 0);
+    }
+    if (G.cComp && g_api.class_get_methods && g_api.method_get_param) {
+        void* iter = nullptr;
+        while (const MethodInfo* m = g_api.class_get_methods(G.cComp, &iter)) {
+            const char* mn = g_api.method_get_name(m);
+            if (!mn || strcmp(mn, "GetComponent") != 0 || g_api.method_get_param_count(m) != 1) continue;
+            const Il2CppType* t0 = g_api.method_get_param(m, 0);
+            const char* tn = (t0 && g_api.type_get_name) ? g_api.type_get_name(t0) : nullptr;
+            if (tn && strstr(tn, "System.Type")) { G.mCompGetComp = m; break; }
+        }
+    }
+    G.cWonder = FindClass("Brutalist.Guns", "WonderWeapons");
+    if (G.cWonder) {
+        G.mWonderKbn   = FindMethod(G.cWonder, "kbn", 0);
+        G.mWonderKbp   = FindMethod(G.cWonder, "kbp", 1);
+        G.mWonderKbq   = FindMethod(G.cWonder, "kbq", 1);
+        G.mWonderTitle = FindMethod(G.cWonder, "Title", 1);
+    }
+    G.cYe = FindClass("", "ye");
+    if (G.cYe) {
+        G.mYeJuu         = FindMethod(G.cYe, "juu", 1);
+        G.mYeJtn         = FindMethod(G.cYe, "jtn", 0);
+        G.fYeAbilitiesOn = FindField(G.cYe, "AbilitiesOn");
+        G.fYeBkoi        = FindField(G.cYe, "bkoi");
+        G.fYeCooldown    = FindField(G.cYe, "Cooldown");
+    }
+    if (G.cMeleeUpg) {
+        G.mBsfSvf  = FindMethod(G.cMeleeUpg, "svf", 2);
+        G.fBsfButn = FindField(G.cMeleeUpg, "butn");
+        G.fBsfButo = FindField(G.cMeleeUpg, "buto");
+    }
+    if (G.cBmq) {
+        G.mBuvDrop = FindMethod(G.cBmq, "Drop", 2);
+        G.mBuvUmy  = FindMethod(G.cBmq, "umy", 1);
+    }
+    G.cPowerUpFx = FindClass("Brutalist.Dungeon", "PowerUpEffects");
+    if (!G.cPowerUpFx) G.cPowerUpFx = FindClass("", "PowerUpEffects");
+    if (G.cPowerUpFx) G.mPowerUpUkj = FindMethod(G.cPowerUpFx, "ukj", 2);
+    if (G.cBub) {
+        G.mBudUfb = FindMethod(G.cBub, "ufb", 3);
+        G.mBudUfc = FindMethod(G.cBub, "ufc", 0);
+    }
+    if (G.cBni) {
+        G.mBvnVau  = FindMethod(G.cBni, "vau", 0);
+        G.fBvnJugs = FindField(G.cBni, "Juggernauts");
+    }
+    if (G.cBoj) {
+        G.mBwnVna    = FindMethod(G.cBoj, "vna", 0);
+        G.fBwnLiving = FindField(G.cBoj, "Living");
+    }
+    if (firstTime) {
+        L("resolve v36 combat: bu=%p(%p,%p,%p) wonder=%p(kbp=%p) ye=%p(juu=%p,jtn=%p,cd=%p) bsf=%p(svf=%p) buv(drop=%p) pfx=%p(ukj=%p) ghost(ufb=%p,vau=%p,vna=%p) rc4=%p",
+          (void*)G.cBu, (void*)G.mBuCwa, (void*)G.mBuCwb, (void*)G.mBuCwf,
+          (void*)G.cWonder, (void*)G.mWonderKbp,
+          (void*)G.cYe, (void*)G.mYeJuu, (void*)G.mYeJtn, (void*)G.fYeCooldown,
+          (void*)G.cMeleeUpg, (void*)G.mBsfSvf,
+          (void*)G.mBuvDrop, (void*)G.cPowerUpFx, (void*)G.mPowerUpUkj,
+          (void*)G.mBudUfb, (void*)G.mBvnVau, (void*)G.mBwnVna, (void*)G.mRaycast4);
+    }
+    if (firstTime) {
+        L("resolve v36 world: mbox=%p wall=%p bar=%p(tbg=%p,tat=%p) but=%p phone=%p altar=%p qmgr=%p perk=%p pwr=%p vend=%p boss=%p(san=%p) ibase=%p(%p) motorCrh=%p",
+          (void*)G.cMysteryBox, (void*)G.cWallBuy, (void*)G.cBarricade, (void*)G.mBarricadeTbg, (void*)G.mBarricadeTat,
+          (void*)G.cPowerUpDrop, (void*)G.cQuestPhone, (void*)G.cQuestAltarMgr, (void*)G.cQuestMgr,
+          (void*)G.cPerkMachine, (void*)G.cPowerSwitch, (void*)G.cVendingMachine,
+          (void*)G.cBossEntry, (void*)G.mBossEntrySan, (void*)G.cInteractBase, (void*)G.mInteract, (void*)G.mMotorSetPos);
     }
     if (firstTime) {
         L("resolve v35: waveHp=%p waveRate=%p bubSpawn=%p bwlQ=%p bwlY=%p bwlCour=%p bvl=%p bzSpd=%p np=%p(mmo=%p,mnx=%p,mns=%p,mmw=%p) lobby=%p",
@@ -1360,6 +1703,9 @@ enum PatchId {
     PATCH_ELITE_KIND,
     PATCH_BOSS_FORCE,
     PATCH_NP_ANTIAIM,
+    PATCH_GHOST_BUD,
+    PATCH_GHOST_BVN,
+    PATCH_GHOST_BWN,
     PATCH_COUNT
 };
 struct PatchSlot {
@@ -1657,7 +2003,7 @@ static void* g_vpCamPtr = nullptr;
 
 static void UpdateCameraMatrixOnMainThread() {
     if (!g_running || g_vpDisabled || !G.mCamW2C || !G.mCamProj) return;
-    if (!C.esp && !C.aim && !C.bt && !C.espRays) return;
+    if (!C.esp && !C.wesp && !C.aim && !C.bt && !C.espRays) return;
     Il2CppObject* cam = G.cam;
     if (!cam || !UnityAlive(cam)) { g_vpValid = false; return; }
     Il2CppObject* e1 = nullptr;
@@ -1796,7 +2142,6 @@ static size_t g_eliteCursor = 0;
 static void* g_origTick = nullptr;
 static volatile long g_ticks = 0;
 static std::vector<std::pair<void*, V3>> g_prevPos;   // for lead prediction
-static ULONGLONG g_lastScan = 0;
 static std::map<void*, V3> g_velocity;
 static std::map<void*, V3> g_frozenPos;
 static std::set<void*> g_disabledZombies;
@@ -2159,15 +2504,27 @@ static bool g_waveSaved = false;
 static bool g_freezeWasOn = false;
 
 // ---- Main-thread action queue (executed inside hooked Update, zero FindAll/type calls!) ----
-enum MtJobKind { MT_NONE = 0, MT_GIVE_CARD, MT_PICK_DRAFT, MT_GIVE_EXTRA_CARD, MT_KILL_ZOMBIE, MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS, MT_GIVE_GUN, MT_GIVE_MOD_GUN, MT_REVIVE, MT_POWER_ON, MT_REFILL_AMMO, MT_SUMMON_ENEMY, MT_MP_TP_ALL, MT_MP_FREEZE_ALL, MT_MP_UNFREEZE_ALL, MT_MP_KILL_ALL, MT_SELF_PENALTY_DMG };
+enum MtJobKind {
+    MT_NONE = 0, MT_GIVE_CARD, MT_PICK_DRAFT, MT_GIVE_EXTRA_CARD, MT_KILL_ZOMBIE,
+    MT_REROLL_DRAFT, MT_SET_ENABLED, MT_REFRESH_SCORE, MT_JUMP_ROUND, MT_OPEN_DOORS,
+    MT_GIVE_GUN, MT_GIVE_MOD_GUN, MT_GIVE_WONDER_GUN, MT_REVIVE, MT_POWER_ON,
+    MT_REFILL_AMMO, MT_SUMMON_ENEMY, MT_MP_TP_ALL, MT_MP_FREEZE_ALL, MT_MP_UNFREEZE_ALL,
+    MT_MP_KILL_ALL, MT_SELF_PENALTY_DMG,
+    MT_MELEE_WEAPON, MT_MELEE_ABILITY,
+    MT_BUFF_DROP, MT_BUFF_INSTANT, MT_BUFF_MAGNET,
+    MT_TELEPORT_POS, MT_SAVE_BOOKMARK, MT_REMOTE_INTERACT,
+    MT_REPAIR_BARRICADES, MT_ENTER_MOTHER_BOSS
+};
 static void* volatile g_liveFh = nullptr;
 
 struct GunEntry {
     bool isMod = false;
+    bool isWonder = false;
     int xlIndex = -1;       // index in xl.guns if mounted
+    int wonderKind = -1;    // WonderWeapons kind enum if isWonder
     std::string id;         // CustomGun.id for modded guns
     std::string name;       // displayName / CustomGun.name
-    std::string family;     // vanilla family or "Mod"
+    std::string family;     // vanilla family or "Mod" / "Wonder"
     int gunClass = -1;
     int rpm = 0;
     int magSize = 0;
@@ -2176,6 +2533,7 @@ struct GunEntry {
 struct GunSnapshot {
     std::vector<GunEntry> vanilla;
     std::vector<GunEntry> modded;
+    std::vector<GunEntry> wonder;
     bool inMatch = false;
 };
 static GunSnapshot g_gunSnap;
@@ -2202,6 +2560,7 @@ struct MtJob {
     void* ptr = nullptr;
     int ival = 0;
     int ival2 = 0;
+    V3 vec{};
 };
 static std::vector<MtJob> g_mtQueue;
 static CRITICAL_SECTION g_mtCs;
@@ -2213,11 +2572,87 @@ static volatile LONG g_mtSpeedSync = 0;
 static float g_blzBaseSpeed[640] = {};
 static void* g_lastBlz = nullptr;
 
-static void QueueMtJob(MtJobKind kind, const std::string& str = "", void* ptr = nullptr, int ival = 0, int ival2 = 0) {
+static void QueueMtJob(MtJobKind kind, const std::string& str = "", void* ptr = nullptr, int ival = 0, int ival2 = 0, V3 vec = {}) {
     if (!g_mtCsInit) return;
     EnterCriticalSection(&g_mtCs);
-    g_mtQueue.push_back({ kind, str, ptr, ival, ival2 });
+    g_mtQueue.push_back({ kind, str, ptr, ival, ival2, vec });
     LeaveCriticalSection(&g_mtCs);
+}
+
+// ---- v3.6 World ESP & Teleport Snapshot (thread-safe, scanned off HookMainTick) ----
+enum WorldCat {
+    WC_MYSTERY_BOX = 0,
+    WC_POWER,
+    WC_PERK,
+    WC_UPGRADE,
+    WC_POWERUP,
+    WC_QUEST,
+    WC_WALLBUY,
+    WC_VENDING,
+    WC_COUNT
+};
+struct WorldEntry {
+    WorldCat cat = WC_MYSTERY_BOX;
+    void* obj = nullptr;
+    V3 pos{};
+    float dist = 0.f;
+    std::string name;
+    int subKind = -1;
+    bool interactable = true;
+    bool active = true;
+};
+struct WorldSnapshot {
+    std::vector<WorldEntry> items;
+    int counts[WC_COUNT] = {};
+    bool inMatch = false;
+};
+static WorldSnapshot g_worldSnap;
+static CRITICAL_SECTION g_worldCs;
+static bool g_worldCsInit = false;
+static bool CopyWorldSnapshot(WorldSnapshot* out) {
+    if (!out || !g_worldCsInit) return false;
+    EnterCriticalSection(&g_worldCs);
+    *out = g_worldSnap;
+    LeaveCriticalSection(&g_worldCs);
+    return true;
+}
+static inline const wchar_t* WorldCatLabel(int c) {
+    switch (c) {
+        case WC_MYSTERY_BOX: return T(L"神秘箱",   L"神秘箱",   L"Mystery Box");
+        case WC_POWER:       return T(L"电闸",     L"電閘",     L"Power Switch");
+        case WC_PERK:        return T(L"特长机",   L"特長機",   L"Perk Machine");
+        case WC_UPGRADE:     return T(L"升级台",   L"升級台",   L"Upgrade Station");
+        case WC_POWERUP:     return T(L"场上Buff", L"場上Buff", L"Power-Up");
+        case WC_QUEST:       return T(L"彩蛋任务", L"彩蛋任務", L"Quest / Boss");
+        case WC_WALLBUY:     return T(L"墙枪",     L"牆槍",     L"Wall Buy");
+        case WC_VENDING:     return T(L"贩卖机",   L"販賣機",   L"Vending");
+        default:             return T(L"目标",     L"目標",     L"Target");
+    }
+}
+static inline const wchar_t* BuffKindLabel(int k) {
+    switch (k) {
+        case 0: return T(L"最大弹药 (Max Ammo)",       L"最大彈藥 (Max Ammo)",       L"Max Ammo");
+        case 1: return T(L"核爆清屏 (Implosion)",      L"核爆清屏 (Implosion)",      L"Implosion (Nuke)");
+        case 2: return T(L"双倍伤害 (Double Damage)",  L"雙倍傷害 (Double Damage)",  L"Double Damage");
+        case 3: return T(L"双倍射速 (Double FireRate)",L"雙倍射速 (Double FireRate)",L"Double Fire Rate");
+        case 4: return T(L"无限弹药 (Infinite Ammo)",  L"無限彈藥 (Infinite Ammo)",  L"Infinite Ammo");
+        case 5: return T(L"元素涌动 (Element Surge)",  L"元素湧動 (Element Surge)",  L"Element Surge");
+        case 6: return T(L"永久强化 (Permanent Boost)",L"永久強化 (Permanent Boost)",L"Permanent Boost");
+        default: return T(L"掉落 Buff", L"掉落 Buff", L"Power-Up");
+    }
+}
+static inline bool WorldCatEnabled(int c) {
+    switch (c) {
+        case WC_MYSTERY_BOX: return C.wespMysteryBox;
+        case WC_POWER:       return C.wespPower;
+        case WC_PERK:        return C.wespPerk;
+        case WC_UPGRADE:     return C.wespUpgrade;
+        case WC_POWERUP:     return C.wespPowerUp;
+        case WC_QUEST:       return C.wespQuest;
+        case WC_WALLBUY:     return C.wespWallBuy;
+        case WC_VENDING:     return C.wespVending;
+        default: return false;
+    }
 }
 
 static int RogueOffers(void* inst); // forward decl
@@ -2530,11 +2965,56 @@ static void RefreshGunSnapshotOnMainThread() {
                         Il2CppObject* r = InvokeObj(mHasKey, bllx, av, &e);
                         if (!e && r) isMod = (*(unsigned char*)((char*)r + 0x10) != 0);
                     }
+                    bool isWonder = false;
+                    if (!isMod && UnityAlive(xx) && G.mWonderKbp && g_api.string_new) {
+                        std::string goName;
+                        if (G.mGetGameObject && G.mObjGetName) {
+                            Il2CppObject* go = InvokeObj(G.mGetGameObject, xx, nullptr, nullptr);
+                            if (go && UnityAlive(go)) {
+                                Il2CppObject* gn = InvokeObj(G.mObjGetName, go, nullptr, nullptr);
+                                if (gn) goName = ReadIl2CppAscii(gn, 96);
+                            }
+                        }
+                        if (goName.empty() && G.mObjGetName) {
+                            Il2CppObject* gn = InvokeObj(G.mObjGetName, xx, nullptr, nullptr);
+                            if (gn) goName = ReadIl2CppAscii(gn, 96);
+                        }
+                        auto checkWonder = [&](const std::string& nm) -> bool {
+                            if (nm.empty()) return false;
+                            Il2CppString* sn = g_api.string_new(nm.c_str());
+                            if (!sn) return false;
+                            void* av[1] = { sn }; Il2CppObject* e = nullptr;
+                            Il2CppObject* r = InvokeObj(G.mWonderKbp, nullptr, av, &e);
+                            return (!e && r && UnityAlive(r));
+                        };
+                        isWonder = checkWonder(goName) || checkWonder(ge.name);
+                        if (isWonder && G.mWonderTitle && !goName.empty()) {
+                            Il2CppString* sn = g_api.string_new(goName.c_str());
+                            if (sn) {
+                                void* av[1] = { sn }; Il2CppObject* e = nullptr;
+                                Il2CppObject* tr = InvokeObj(G.mWonderTitle, nullptr, av, &e);
+                                if (!e && tr) {
+                                    std::string wt = ReadIl2CppAscii(tr, 96);
+                                    if (!wt.empty()) ge.name = wt;
+                                }
+                            }
+                        }
+                    }
                     ge.isMod = isMod;
-                    if (isMod) snap.modded.push_back(std::move(ge));
-                    else       snap.vanilla.push_back(std::move(ge));
+                    ge.isWonder = isWonder;
+                    if (isWonder) { ge.family = "Wonder"; snap.wonder.push_back(std::move(ge)); }
+                    else if (isMod) snap.modded.push_back(std::move(ge));
+                    else            snap.vanilla.push_back(std::move(ge));
                 }
             }
+        }
+        // Fallback: if WonderWeapons weren't mounted into xm.guns yet, call WonderWeapons.kbq(fh) once per fh
+        static void* s_wonderMountedFh = nullptr;
+        if (snap.wonder.empty() && G.mWonderKbq && fh != s_wonderMountedFh) {
+            s_wonderMountedFh = fh;
+            void* av[1] = { fh }; Il2CppObject* e = nullptr;
+            InvokeObj(G.mWonderKbq, nullptr, av, &e);
+            if (!e) InterlockedExchange(&g_gunSnapDirty, 1);
         }
     }
 
@@ -2596,8 +3076,8 @@ static void RefreshGunSnapshotOnMainThread() {
 }
 
 static void SyncBlzFreezeOnMainThread() {
-    if (!g_running || !G.waves || !UnityAlive(G.waves)) return;
-    bool freezeNow = C.freezeZombies || C.freezeLockHard;
+    if ((!g_running && !g_mtSpeedSync) || !G.waves || !UnityAlive(G.waves)) return;
+    bool freezeNow = g_running && (C.freezeZombies || C.freezeLockHard);
     bool sync = (InterlockedExchange(&g_mtSpeedSync, 0) != 0);
     if (!freezeNow && !sync) return;
 
@@ -2617,11 +3097,11 @@ static void SyncBlzFreezeOnMainThread() {
     void* zsBuf = Rd<void*>(blz, 0x648);
     int zsLen = Rd<int>(blz, 0x650);
     void* activeArr = Rd<void*>(blz, 0x6D8);
-    if (!zsBuf || IsBadReadPtr(zsBuf, 0xA4) || !activeArr || IsBadReadPtr(activeArr, 0x20)) return;
+    if (!zsBuf || !activeArr || IsBadReadPtr(activeArr, 0x20)) return;
     int arrLen = (int)g_api.array_length((Il2CppObject*)activeArr);
     if (zsLen > 640) zsLen = 640;
     if (zsLen > arrLen) zsLen = arrLen;
-    if (zsLen <= 0) return;
+    if (zsLen <= 0 || IsBadReadPtr(zsBuf, (size_t)zsLen * 0xA4)) return;
 
     float mul = std::max(0.01f, C.zombieSpeedMul);
     float fallback = (S.wWalk > 0.05f ? S.wWalk : 1.70f);
@@ -2655,8 +3135,68 @@ static void SyncBlzFreezeOnMainThread() {
     }
 }
 
+static bool IsCompActiveInHierarchy(void* comp);
+static bool GetCompPos(void* comp, V3* out);
+static std::wstring Widen(const std::string& s);
+
+static void* ResolvePlayerBzOnMainThread() {
+    if (G.bz && UnityAlive(G.bz) && !IsBadReadPtr(G.bz, 0x110) && IsCompActiveInHierarchy(G.bz)) {
+        return (void*)G.bz;
+    }
+    void* found = nullptr;
+    if (G.fDownedInst) {
+        void* bsm = nullptr;
+        g_api.field_static_get_value(G.fDownedInst, &bsm);
+        if (bsm && UnityAlive(bsm) && !IsBadReadPtr(bsm, 0x40)) {
+            void* p = Rd<void*>(bsm, 0x28);
+            if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110) && IsCompActiveInHierarchy(p)) found = p;
+        }
+    }
+    if (!found && G.fPlayerSafetyInst) {
+        void* ps = nullptr;
+        g_api.field_static_get_value(G.fPlayerSafetyInst, &ps);
+        if (ps && UnityAlive(ps) && !IsBadReadPtr(ps, 0x30)) {
+            void* p = Rd<void*>(ps, 0x20);
+            if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110) && IsCompActiveInHierarchy(p)) found = p;
+        }
+    }
+    if (!found && G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x220)) {
+        void* p = Rd<void*>(G.waves, OFF_W_BZ);
+        if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110) && IsCompActiveInHierarchy(p)) found = p;
+    }
+    if (!found && G.fKccMotors) {
+        void* lst = nullptr;
+        g_api.field_static_get_value(G.fKccMotors, &lst);
+        if (lst && !IsBadReadPtr(lst, 0x20)) {
+            void* items = Rd<void*>(lst, 0x10);
+            int sz = Rd<int>(lst, 0x18);
+            if (items && !IsBadReadPtr(items, 0x20) && sz > 0) {
+                int cap = (int)g_api.array_length((Il2CppObject*)items);
+                if (sz > cap) sz = cap;
+                for (int i = 0; i < sz && i < 8; ++i) {
+                    void* m = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                    if (!m || !UnityAlive(m) || IsBadReadPtr(m, 0x1D0)) continue;
+                    void* p = Rd<void*>(m, 0x1C0);
+                    if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110) && IsCompActiveInHierarchy(p)) { found = p; break; }
+                }
+            }
+        }
+    }
+    if (found) {
+        if ((void*)G.bz != found) {
+            G.bz = (Il2CppObject*)found;
+            if (!S.haveBz && !C.fly) {
+                S.bzGravity = Rd<V3>(found, OFF_BZ_GRAVITY);
+                S.haveBz = true;
+            }
+            L("player bz [MT] -> %p motor=%p", found, Rd<void*>(found, OFF_BZ_MOTOR));
+        }
+    }
+    return found;
+}
+
 static void RunMtQueueOneTick() {
-    if (!g_running || !g_mtCsInit) return;
+    if (!g_mtCsInit) return;
     if (!TryEnterCriticalSection(&g_mtCs)) return;
     int killed = 0, toggled = 0;
     while (!g_mtQueue.empty()) {
@@ -2672,6 +3212,7 @@ static void RunMtQueueOneTick() {
             }
             continue;
         }
+        if (!g_running) { g_mtQueue.clear(); break; }
         if (job.kind == MT_KILL_ZOMBIE) {
             if (killed >= 8) break;
             g_mtQueue.erase(g_mtQueue.begin());
@@ -3323,8 +3864,8 @@ static void RunMtQueueOneTick() {
                 L("mp [MT]: action=%d affected=%d", (int)job.kind, affected);
             }
         } else if (job.kind == MT_SELF_PENALTY_DMG) {
-            // Host is strictly immune; only deducts 20 HP from non-host who spammed greyed-out Anti-Crash buttons
-            if (!g_mpIsHost && g_hostPolicyAntiCrash) {
+            // Host is strictly immune; only deducts 20 HP from non-host who spammed greyed-out Host-Protection buttons
+            if (!g_mpIsHost && (g_hostPolicyAntiCrash || g_hostPolicyAntiFly)) {
                 RefreshPlayerBvv();
                 if (G.bvv && UnityAlive(G.bvv) && !IsBadReadPtr(G.bvv, 0x60)) {
                     float curHp = Rd<float>(G.bvv, OFF_BVV_HP);
@@ -3341,6 +3882,348 @@ static void RunMtQueueOneTick() {
                     }
                     L("anticrash penalty [MT]: deducted 20 HP (%.1f -> %.1f)", curHp, nextHp);
                 }
+            }
+        } else if (job.kind == MT_MELEE_WEAPON) {
+            if (G.mYeJuu) {
+                int32_t kind = std::max(0, std::min(3, job.ival));
+                void* av[1] = { &kind };
+                Il2CppObject* exc = nullptr;
+                InvokeObj(G.mYeJuu, nullptr, av, &exc);
+                L("melee weapon [MT]: ye.juu(%d) exc=%p", (int)kind, (void*)exc);
+            }
+        } else if (job.kind == MT_MELEE_ABILITY) {
+            int32_t kind = std::max(0, std::min(3, job.ival));
+            uint8_t ab   = (uint8_t)std::max(0, std::min(3, job.ival2));
+            if (ab > 0) {
+                if (G.fYeAbilitiesOn) { unsigned char on = 1; g_api.field_static_set_value(G.fYeAbilitiesOn, &on); }
+                if (G.mBsfSvf) {
+                    void* av[2] = { &kind, &ab };
+                    Il2CppObject* exc = nullptr;
+                    InvokeObj(G.mBsfSvf, nullptr, av, &exc);
+                    L("melee ability [MT]: bsf.svf(%d, %u) exc=%p", (int)kind, (unsigned)ab, (void*)exc);
+                }
+            } else if (G.fBsfButn) {
+                // bsf.svf ignores None(0); clear state+0x20 = 0 in bsf.butn Dictionary<MeleeKind, State>
+                void* dict = nullptr;
+                g_api.field_static_get_value(G.fBsfButn, &dict);
+                if (dict && !IsBadReadPtr(dict, 0x28)) {
+                    void* entries = Rd<void*>(dict, 0x18);
+                    int cnt = Rd<int>(dict, 0x20);
+                    if (entries && !IsBadReadPtr(entries, 0x20) && cnt > 0 && cnt <= 32) {
+                        for (int i = 0; i < cnt; ++i) {
+                            char* ent = (char*)entries + 0x20 + (size_t)i * 0x18;
+                            if (IsBadReadPtr(ent, 0x18)) break;
+                            int hc = 0; memcpy(&hc, ent + 0x00, 4);
+                            if (hc < 0) continue;
+                            int k = 0; memcpy(&k, ent + 0x08, 4);
+                            void* st = nullptr; memcpy(&st, ent + 0x10, 8);
+                            if (k == kind && st && !IsBadReadPtr(st, 0x28)) {
+                                Wr<uint8_t>(st, 0x20, 0);
+                                L("melee ability [MT]: cleared kind=%d to None", (int)kind);
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (G.fBsfButo) {
+                    void* act = nullptr;
+                    g_api.field_static_get_value(G.fBsfButo, &act);
+                    if (act && !IsBadReadPtr(act, 0x20)) {
+                        Il2CppClass* ak = g_api.object_get_class((Il2CppObject*)act);
+                        const MethodInfo* mInv = ak ? FindMethod(ak, "Invoke", 0) : nullptr;
+                        if (mInv) { Il2CppObject* e = nullptr; InvokeObj(mInv, act, nullptr, &e); }
+                    }
+                }
+            }
+        } else if (job.kind == MT_BUFF_DROP) {
+            if (!g_mpIsHost && g_hostPolicyAntiCrash) {
+                L("buff drop [MT]: blocked by host anti-crash");
+            } else if (G.mBuvDrop) {
+                uint8_t kind = (uint8_t)std::max(0, std::min(6, job.ival));
+                V3 pos = g_camPos;
+                V3 fwd{ 0.f, 0.f, 1.f };
+                if (G.bz && UnityAlive(G.bz) && G.mGetTransform && G.mGetPosition) {
+                    Il2CppObject* tr = InvokeObj(G.mGetTransform, G.bz, nullptr, nullptr);
+                    V3 bp{}; if (tr && UnityAlive(tr) && GetV3(G.mGetPosition, tr, &bp)) pos = bp;
+                }
+                if (G.camTr && UnityAlive(G.camTr) && G.mTrGetFwd) {
+                    V3 cf{}; if (GetV3(G.mTrGetFwd, G.camTr, &cf)) {
+                        cf.y = 0.f; float fl = sqrtf(cf.x * cf.x + cf.z * cf.z);
+                        if (fl > 0.01f) { fwd.x = cf.x / fl; fwd.z = cf.z / fl; }
+                    }
+                }
+                V3 dropPos{ pos.x + fwd.x * 1.8f, pos.y + 1.0f, pos.z + fwd.z * 1.8f };
+                void* av[2] = { &kind, &dropPos };
+                Il2CppObject* exc = nullptr;
+                InvokeObj(G.mBuvDrop, nullptr, av, &exc);
+                L("buff drop [MT]: buv.Drop(%u, %.1f,%.1f,%.1f) exc=%p", (unsigned)kind, dropPos.x, dropPos.y, dropPos.z, (void*)exc);
+            }
+        } else if (job.kind == MT_BUFF_INSTANT) {
+            if (!g_mpIsHost && g_hostPolicyAntiCrash) {
+                L("buff instant [MT]: blocked by host anti-crash");
+            } else if (G.mPowerUpUkj) {
+                uint8_t kind = (uint8_t)std::max(0, std::min(6, job.ival));
+                uint8_t sub = 0;
+                void* av[2] = { &kind, &sub };
+                Il2CppObject* exc = nullptr;
+                InvokeObj(G.mPowerUpUkj, nullptr, av, &exc);
+                L("buff instant [MT]: PowerUpEffects.ukj(%u, 0) exc=%p", (unsigned)kind, (void*)exc);
+            }
+        } else if (job.kind == MT_BUFF_MAGNET) {
+            if (G.fPowerUpMap) {
+                V3 myPos = g_camPos;
+                if (G.bz && UnityAlive(G.bz) && G.mGetTransform && G.mGetPosition) {
+                    Il2CppObject* tr = InvokeObj(G.mGetTransform, G.bz, nullptr, nullptr);
+                    V3 bp{}; if (tr && UnityAlive(tr) && GetV3(G.mGetPosition, tr, &bp)) myPos = bp;
+                }
+                V3 dst{ myPos.x, myPos.y + 1.0f, myPos.z };
+                void* dict = nullptr;
+                g_api.field_static_get_value(G.fPowerUpMap, &dict);
+                int moved = 0;
+                if (dict && !IsBadReadPtr(dict, 0x28)) {
+                    void* entries = Rd<void*>(dict, 0x18);
+                    int cnt = Rd<int>(dict, 0x20);
+                    if (entries && !IsBadReadPtr(entries, 0x20) && cnt > 0 && cnt <= 256) {
+                        for (int i = 0; i < cnt; ++i) {
+                            char* ent = (char*)entries + 0x20 + (size_t)i * 0x18;
+                            if (IsBadReadPtr(ent, 0x18)) break;
+                            int hc = 0; memcpy(&hc, ent + 0x00, 4);
+                            if (hc < 0) continue;
+                            void* drop = nullptr; memcpy(&drop, ent + 0x10, 8);
+                            if (!drop || !UnityAlive(drop) || IsBadReadPtr(drop, 0x50)) continue;
+                            if (Rd<uint8_t>(drop, 0x3C) != 0) continue; // already collected
+                            Wr<V3>(drop, 0x40, dst); // but.bxfb -> player feet (but.Update auto-collects!)
+                            ++moved;
+                        }
+                    }
+                }
+                L("buff magnet [MT]: pulled %d active ground power-ups", moved);
+            }
+        } else if (job.kind == MT_SAVE_BOOKMARK) {
+            int slot = job.ival;
+            if (slot >= 0 && slot < 3) {
+                void* bz = ResolvePlayerBzOnMainThread();
+                V3 cur{ g_camPos.x, g_camPos.y - 1.55f, g_camPos.z };
+                bool gotBz = false;
+                if (bz && GetCompPos(bz, &cur)) gotBz = true;
+                else if (G.camTr && UnityAlive(G.camTr)) {
+                    V3 cp{};
+                    if (GetV3(G.mGetPosition, G.camTr, &cp)) cur = { cp.x, cp.y - 1.55f, cp.z };
+                }
+                if (g_bmCsInit) EnterCriticalSection(&g_bmCs);
+                g_bookmarks[slot].pos = cur;
+                g_bookmarks[slot].valid = true;
+                if (g_bmCsInit) LeaveCriticalSection(&g_bmCs);
+                wchar_t tb[96];
+                swprintf(tb, 96, T(L"已保存书签 %d (%.1f, %.1f, %.1f)", L"已保存書籤 %d (%.1f, %.1f, %.1f)", L"Saved Slot %d (%.1f, %.1f, %.1f)"),
+                         slot + 1, cur.x, cur.y, cur.z);
+                SetWorldToast(tb, 3500);
+                L("bookmark %d [MT] saved (bz=%d): (%.1f, %.1f, %.1f)", slot + 1, gotBz ? 1 : 0, cur.x, cur.y, cur.z);
+            }
+        } else if (job.kind == MT_TELEPORT_POS) {
+            if (!g_mpIsHost && g_hostPolicyAntiFly) {
+                L("teleport [MT]: blocked by host anti-fly");
+            } else {
+                void* bz = ResolvePlayerBzOnMainThread();
+                void* motor = (bz && UnityAlive(bz) && !IsBadReadPtr(bz, 0x110)) ? Rd<void*>(bz, OFF_BZ_MOTOR) : nullptr;
+                if (!bz || !motor || !UnityAlive(motor) || IsBadReadPtr(motor, 0x240)) {
+                    L("teleport [MT]: skipped (bz=%p motor=%p)", bz, motor);
+                    SetWorldToast(T(L"传送失败：未检测到局内玩家角色", L"傳送失敗：未偵測到局內玩家角色", L"Teleport failed: player not in match"), 3500);
+                } else {
+                    if (!G.mMotorSetPos) {
+                        Il2CppClass* mc = g_api.object_get_class((Il2CppObject*)motor);
+                        if (mc) G.mMotorSetPos = FindMethod(mc, "crh", 2);
+                    }
+                    V3 dst = job.vec;
+                    if (job.ival == 1) {
+                        // World target: pick open side (+offDir vs -offDir) using Linecast so wall-facing machines never clip outside
+                        V3 tPos = dst;
+                        V3 offDir{ 0.f, 0.f, 0.f };
+                        if (job.ptr && UnityAlive(job.ptr) && G.mGetTransform && G.mGetPosition) {
+                            Il2CppObject* tr = InvokeObj(G.mGetTransform, job.ptr, nullptr, nullptr);
+                            if (tr && UnityAlive(tr)) {
+                                GetV3(G.mGetPosition, tr, &tPos);
+                                if (G.mTrGetFwd) {
+                                    V3 tf{};
+                                    if (GetV3(G.mTrGetFwd, tr, &tf)) {
+                                        tf.y = 0.f; float fl = sqrtf(tf.x * tf.x + tf.z * tf.z);
+                                        if (fl > 0.01f) { offDir.x = tf.x / fl; offDir.z = tf.z / fl; }
+                                    }
+                                }
+                            }
+                        }
+                        if (offDir.x == 0.f && offDir.z == 0.f) {
+                            V3 toMe = V3Sub(g_camPos, tPos);
+                            toMe.y = 0.f; float tl = sqrtf(toMe.x * toMe.x + toMe.z * toMe.z);
+                            if (tl > 0.05f) { offDir.x = toMe.x / tl; offDir.z = toMe.z / tl; }
+                            else { offDir.z = 1.f; }
+                        }
+                        V3 candA{ tPos.x + offDir.x * 1.25f, tPos.y + 0.15f, tPos.z + offDir.z * 1.25f };
+                        V3 candB{ tPos.x - offDir.x * 1.25f, tPos.y + 0.15f, tPos.z - offDir.z * 1.25f };
+                        dst = candA;
+                        if (G.mLinecast2) {
+                            V3 s0{ tPos.x, tPos.y + 1.0f, tPos.z };
+                            V3 eA{ candA.x, candA.y + 1.0f, candA.z };
+                            V3 eB{ candB.x, candB.y + 1.0f, candB.z };
+                            void* avA[2] = { &s0, &eA }; Il2CppObject* exA = nullptr;
+                            Il2CppObject* rA = InvokeObj(G.mLinecast2, nullptr, avA, &exA);
+                            bool hitA = (!exA && rA && *(unsigned char*)((char*)rA + 0x10) != 0);
+                            if (hitA) {
+                                void* avB[2] = { &s0, &eB }; Il2CppObject* exB = nullptr;
+                                Il2CppObject* rB = InvokeObj(G.mLinecast2, nullptr, avB, &exB);
+                                bool hitB = (!exB && rB && *(unsigned char*)((char*)rB + 0x10) != 0);
+                                if (!hitB) dst = candB;
+                            }
+                        }
+                        if (G.mRaycast4) {
+                            V3 rOrg{ dst.x, dst.y + 1.5f, dst.z };
+                            V3 rDir{ 0.f, -1.f, 0.f };
+                            unsigned char hitBuf[64]{};
+                            float maxD = 4.0f;
+                            void* avR[4] = { &rOrg, &rDir, hitBuf, &maxD };
+                            Il2CppObject* exR = nullptr;
+                            Il2CppObject* rR = InvokeObj(G.mRaycast4, nullptr, avR, &exR);
+                            if (!exR && rR && *(unsigned char*)((char*)rR + 0x10) != 0) {
+                                V3 hp{}; memcpy(&hp, hitBuf, 12);
+                                dst.y = hp.y + 0.08f;
+                            }
+                        }
+                    } else {
+                        dst.y += 0.08f;
+                    }
+                    if (G.mMotorSetPos) {
+                        unsigned char bypass = 1;
+                        void* av[2] = { &dst, &bypass };
+                        Il2CppObject* exc = nullptr;
+                        InvokeObj(G.mMotorSetPos, motor, av, &exc);
+                        Wr<float>(motor, OFF_MOTOR_VEL_X, 0.f);
+                        Wr<float>(motor, OFF_MOTOR_VEL_Y, 0.f);
+                        Wr<float>(motor, OFF_MOTOR_VEL_Z, 0.f);
+                        // Sync PlayerSafety safe position & reset rescue timers so it never snaps the player back
+                        if (G.fPlayerSafetyInst) {
+                            void* ps = nullptr;
+                            g_api.field_static_get_value(G.fPlayerSafetyInst, &ps);
+                            if (ps && UnityAlive(ps) && !IsBadReadPtr(ps, 0x60)) {
+                                Wr<V3>(ps, 0x40, dst);       // bswr
+                                Wr<uint8_t>(ps, 0x5C, 1);    // bswt
+                                Wr<float>(ps, 0x2C, 0.f);    // bswm
+                                Wr<float>(ps, 0x30, 0.f);    // bswn
+                                Wr<float>(ps, 0x34, 0.f);    // bswo
+                                Wr<float>(ps, 0x38, 0.f);    // bswp
+                                Wr<float>(ps, 0x3C, 0.f);    // bswq
+                            }
+                        }
+                        wchar_t tb[96];
+                        swprintf(tb, 96, T(L"已传送至 (%.1f, %.1f, %.1f)", L"已傳送至 (%.1f, %.1f, %.1f)", L"Teleported to (%.1f, %.1f, %.1f)"),
+                                 dst.x, dst.y, dst.z);
+                        SetWorldToast(tb, 3000);
+                        L("teleport [MT]: crh(%.1f,%.1f,%.1f) mode=%d exc=%p", dst.x, dst.y, dst.z, job.ival, (void*)exc);
+                    } else {
+                        L("teleport [MT]: mMotorSetPos missing");
+                    }
+                }
+            }
+        } else if (job.kind == MT_REMOTE_INTERACT) {
+            if (job.ival == WC_POWERUP) {
+                if (job.ptr && UnityAlive(job.ptr) && !IsBadReadPtr(job.ptr, 0x50) && Rd<uint8_t>(job.ptr, 0x3C) == 0) {
+                    V3 myPos = g_camPos;
+                    void* bz = ResolvePlayerBzOnMainThread();
+                    if (bz) GetCompPos(bz, &myPos);
+                    Wr<V3>(job.ptr, 0x40, V3{ myPos.x, myPos.y + 1.0f, myPos.z });
+                    SetWorldToast(T(L"已将选中 Buff 吸附至脚下", L"已將選中 Buff 吸附至腳下", L"Pulled Power-Up to feet"), 3000);
+                    L("remote interact [MT]: pulled powerup %p", job.ptr);
+                }
+            } else if (job.ptr && UnityAlive(job.ptr) && g_liveInteractor && UnityAlive(g_liveInteractor) && G.mInteract && G.cInteractBase) {
+                Il2CppClass* oc = g_api.object_get_class((Il2CppObject*)job.ptr);
+                if (IsSubclassOf(oc, G.cInteractBase)) {
+                    bool canInt = true;
+                    std::string prompt;
+                    void* av[1] = { g_liveInteractor };
+                    if (G.mInteractCan) {
+                        Il2CppObject* ec = nullptr;
+                        Il2CppObject* rc = InvokeObj(G.mInteractCan, job.ptr, av, &ec);
+                        if (!ec && rc) canInt = (*(unsigned char*)((char*)rc + 0x10) != 0);
+                    }
+                    if (G.mInteractPrompt) {
+                        Il2CppObject* ep = nullptr;
+                        Il2CppObject* rp = InvokeObj(G.mInteractPrompt, job.ptr, av, &ep);
+                        if (!ep && rp) prompt = ReadIl2CppAscii(rp, 96);
+                    }
+                    Il2CppObject* exc = nullptr;
+                    InvokeObj(G.mInteract, job.ptr, av, &exc);
+                    L("remote interact [MT]: Interact(%p) cat=%d can=%d prompt='%s' exc=%p",
+                      job.ptr, job.ival, canInt ? 1 : 0, prompt.c_str(), (void*)exc);
+                    if (!canInt) {
+                        wchar_t tb[160];
+                        swprintf(tb, 160, T(L"当前不可交互 (%ls)", L"目前不可互動 (%ls)", L"Cannot interact (%ls)"),
+                                 prompt.empty() ? T(L"需通电或冷却中", L"需通電或冷卻中", L"Need power / busy") : Widen(prompt).c_str());
+                        SetWorldToast(tb, 4000);
+                    } else {
+                        wchar_t tb[160];
+                        if (!prompt.empty()) {
+                            swprintf(tb, 160, T(L"已触发远程交互：%ls (点数不足将无反应)", L"已觸發遠端互動：%ls (點數不足將無反應)", L"Interacted: %ls (needs pts/power)"),
+                                     Widen(prompt).c_str());
+                        } else {
+                            swprintf(tb, 160, T(L"已触发远程交互 (如无反应请检查点数/通电)", L"已觸發遠端互動 (如無反應請檢查點數/通電)", L"Interacted (check points / power if no effect)"));
+                        }
+                        SetWorldToast(tb, 4000);
+                    }
+                } else {
+                    L("remote interact [MT]: rejected non-InteractableBase %p (%s)", job.ptr, ClsName(job.ptr).c_str());
+                }
+            } else {
+                L("remote interact [MT]: skipped ptr=%p interactor=%p m=%p", job.ptr, g_liveInteractor, (void*)G.mInteract);
+            }
+        } else if (job.kind == MT_REPAIR_BARRICADES) {
+            if (G.fBarricadeAll) {
+                void* lst = nullptr;
+                g_api.field_static_get_value(G.fBarricadeAll, &lst);
+                int repaired = 0;
+                if (lst && !IsBadReadPtr(lst, 0x20)) {
+                    void* items = Rd<void*>(lst, 0x10);
+                    int sz = Rd<int>(lst, 0x18);
+                    if (items && !IsBadReadPtr(items, 0x20) && sz > 0) {
+                        int cap = (int)g_api.array_length((Il2CppObject*)items);
+                        if (sz > cap) sz = cap;
+                        if (sz > 256) sz = 256;
+                        for (int i = 0; i < sz; ++i) {
+                            void* b = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                            if (!b || !UnityAlive(b) || IsBadReadPtr(b, 0xF0)) continue;
+                            void* planks = Rd<void*>(b, 0x98);
+                            int pCnt = (planks && !IsBadReadPtr(planks, 0x20)) ? Rd<int>(planks, 0x18) : 0;
+                            int intact = Rd<int>(b, 0xE8);
+                            if (pCnt <= 0 || intact >= pCnt) continue;
+                            if (g_mpIsHost) {
+                                if (G.mBarricadeTbg) {
+                                    Il2CppObject* exc = nullptr;
+                                    InvokeObj(G.mBarricadeTbg, b, nullptr, &exc);
+                                    if (!exc) ++repaired;
+                                }
+                            } else if (G.mBarricadeTat) {
+                                int need = std::min(8, pCnt - intact);
+                                for (int k = 0; k < need; ++k) {
+                                    Il2CppObject* exc = nullptr;
+                                    InvokeObj(G.mBarricadeTat, b, nullptr, &exc);
+                                    if (exc) break;
+                                }
+                                ++repaired;
+                            }
+                        }
+                    }
+                }
+                L("barricades [MT]: repaired=%d isHost=%ld", repaired, g_mpIsHost);
+            }
+        } else if (job.kind == MT_ENTER_MOTHER_BOSS) {
+            if (!g_mpIsHost && g_hostPolicyAntiCrash) {
+                L("boss entry [MT]: blocked by host anti-crash");
+            } else if (G.mBossEntrySan) {
+                int32_t target = 1; // QuestBossEntry.Target.Mother
+                unsigned char fast = 1;
+                void* av[2] = { &target, &fast };
+                Il2CppObject* exc = nullptr;
+                Il2CppObject* r = InvokeObj(G.mBossEntrySan, nullptr, av, &exc);
+                int ok = (!exc && r) ? (int)(*(unsigned char*)((char*)r + 0x10)) : 0;
+                L("boss entry [MT]: QuestBossEntry.san(Mother, true) -> %d exc=%p", ok, (void*)exc);
             }
         }
         break;
@@ -4056,15 +4939,15 @@ static void TickMultiplayerOnMainThread() {
     lastMpSync = now;
 
     MpSnapshot snap;
-    bool isHost = true;
+    bool isClient = false;
+    if (G.mBdfIsClient) {
+        Il2CppObject* e = nullptr;
+        Il2CppObject* r = InvokeObj(G.mBdfIsClient, nullptr, nullptr, &e);
+        if (!e && r) isClient = (*(unsigned char*)((char*)r + 0x10) != 0);
+    }
+    bool isHost = !isClient; // true in Solo AND when MP host; false ONLY for remote MP clients!
     bool inLobby = false;
     bool polAf = false, polAc = false, polFrz = false;
-
-    if (G.mBdfIsHost) {
-        Il2CppObject* e = nullptr;
-        Il2CppObject* r = InvokeObj(G.mBdfIsHost, nullptr, nullptr, &e);
-        if (!e && r) isHost = (*(unsigned char*)((char*)r + 0x10) != 0);
-    }
 
     // Steam Lobby presence + host policy + member mod detection
     if (G.mBdnLobby && G.cLobby && g_api.string_new) {
@@ -4078,7 +4961,7 @@ static void TickMultiplayerOnMainThread() {
                 // 3a. Broadcast self MOD beacon ("mm_v" = "35")
                 if (G.mLobbySetMemData) {
                     Il2CppString* sk = g_api.string_new("mm_v");
-                    Il2CppString* sv = g_api.string_new("35");
+                    Il2CppString* sv = g_api.string_new("36");
                     if (sk && sv) { void* av[2] = { sk, sv }; Il2CppObject* e2 = nullptr; InvokeObj(G.mLobbySetMemData, lobVal, av, &e2); }
                 }
                 // 3b. Determine host from Lobby.Owner.IsMe
@@ -4210,11 +5093,18 @@ static void TickMultiplayerOnMainThread() {
     InterlockedExchange(&g_hostPolicyFreeze, (!isHost && polFrz) ? 1 : 0);
 
     // Enforce host policies on non-host immediately
-    if (!isHost && polAf && C.fly) { C.fly = false; L("policy: fly disabled by host anti-fly"); }
+    if (!isHost && polAf) {
+        if (C.fly) { C.fly = false; L("policy: fly disabled by host anti-fly"); }
+        if (C.infAirDash) { C.infAirDash = false; L("policy: infAirDash disabled by host anti-fly"); }
+        if (C.infDoubleJump) { C.infDoubleJump = false; L("policy: infDoubleJump disabled by host anti-fly"); }
+        if (fabsf(C.jumpMul - 1.f) > 0.01f) { C.jumpMul = 1.f; L("policy: jumpMul reset by host anti-fly"); }
+        if (fabsf(C.gravityMul - 1.f) > 0.01f) { C.gravityMul = 1.f; L("policy: gravityMul reset by host anti-fly"); }
+    }
     if (!isHost && polAc) {
         if (C.oneHitKill) { C.oneHitKill = false; L("policy: oneHitKill disabled by host anti-crash"); }
         if (C.freezeZombies) { C.freezeZombies = false; L("policy: freezeZombies disabled by host anti-crash"); }
         if (C.autoClear) { C.autoClear = false; L("policy: autoClear disabled by host anti-crash"); }
+        if (C.magnetOn) { C.magnetOn = false; L("policy: magnetOn disabled by host anti-crash"); }
         C.killAll = false;
     }
 
@@ -4229,15 +5119,524 @@ static void TickMultiplayerOnMainThread() {
     }
 }
 
+// ---- v3.6.1 Main-Thread Parkour (HamunoPlayer root), Melee No-CD, Black Hole Magnet & Ghost Aggro-Clear ----
+struct ParkourSaved {
+    void* bz = nullptr;
+    void* rootTr = nullptr;
+    void* bu = nullptr;
+    void* br = nullptr;
+    void* bs = nullptr;
+    void* ck = nullptr;
+    void* co = nullptr;
+    void* cj = nullptr;
+    bool brAddedByMod = false;
+    bool haveBs = false;
+    int bsExtraJumps = 0;
+    float bsAirJumpSpd = 0.f;
+    bool haveJump = false;
+    float bzJumpSpd = 10.f;
+    bool wasDash = false;
+    bool wasDJ = false;
+    bool wasUnlock = false;
+    bool wasJump = false;
+    bool wasGrav = false;
+    bool wasFly = false;
+};
+static ParkourSaved g_pk;
+
+static Il2CppObject* GetCachedTypeObj(Il2CppClass* cls, Il2CppObject** slot, bool* inited) {
+    if (!cls || !slot || !inited) return nullptr;
+    if (!*inited) {
+        *inited = true;
+        if (g_api.runtime_class_init) g_api.runtime_class_init(cls);
+        Il2CppType* t = g_api.class_get_type ? g_api.class_get_type(cls) : nullptr;
+        if (t && g_api.type_get_object) *slot = g_api.type_get_object(t);
+    }
+    return *slot;
+}
+static void* GetCompOnObj(void* compOrTr, Il2CppClass* cls, Il2CppObject** slot, bool* inited) {
+    if (!compOrTr || !UnityAlive(compOrTr) || !G.mCompGetComp) return nullptr;
+    Il2CppObject* ty = GetCachedTypeObj(cls, slot, inited);
+    if (!ty) return nullptr;
+    void* av[1] = { ty }; Il2CppObject* e = nullptr;
+    Il2CppObject* r = InvokeObj(G.mCompGetComp, compOrTr, av, &e);
+    return (!e && r && UnityAlive(r)) ? (void*)r : nullptr;
+}
+static void SetBehEnabledMT(void* beh, bool on) {
+    if (!beh || !UnityAlive(beh) || !G.mSetEnabled) return;
+    unsigned char v = on ? 1 : 0;
+    void* av[1] = { &v }; Il2CppObject* e = nullptr;
+    InvokeObj(G.mSetEnabled, beh, av, &e);
+}
+
+static void RestoreParkourState() {
+    if (g_pk.br && UnityAlive(g_pk.br) && !IsBadReadPtr(g_pk.br, 0x94)) {
+        if (Rd<unsigned char>(g_pk.br, 0x50) != 0 && G.mBrEndDash) {
+            Il2CppObject* e = nullptr; InvokeObj(G.mBrEndDash, g_pk.br, nullptr, &e);
+        }
+        if (S.haveBz) Wr<V3>(g_pk.br, 0x84, S.bzGravity);
+        if (g_pk.brAddedByMod) SetBehEnabledMT(g_pk.br, false);
+    }
+    if (g_pk.haveBs && g_pk.bs && UnityAlive(g_pk.bs) && !IsBadReadPtr(g_pk.bs, 0x54)) {
+        Wr<int>(g_pk.bs, 0x30, g_pk.bsExtraJumps);
+        Wr<float>(g_pk.bs, 0x34, g_pk.bsAirJumpSpd);
+        if (g_pk.wasDJ) SetBehEnabledMT(g_pk.bs, QueryCardStacksMT("doublejump") > 0);
+    }
+    if (g_pk.wasUnlock) {
+        if (g_pk.ck && UnityAlive(g_pk.ck)) SetBehEnabledMT(g_pk.ck, QueryCardStacksMT("slide") > 0);
+        if (g_pk.co && UnityAlive(g_pk.co)) SetBehEnabledMT(g_pk.co, QueryCardStacksMT("wallrun") > 0);
+        if (g_pk.cj && UnityAlive(g_pk.cj)) SetBehEnabledMT(g_pk.cj, QueryCardStacksMT("slam") > 0);
+    }
+    if (g_pk.haveJump && g_pk.bz && UnityAlive(g_pk.bz) && !IsBadReadPtr(g_pk.bz, 0xB0)) {
+        Wr<float>(g_pk.bz, 0x60, g_pk.bzJumpSpd);
+    }
+    if (g_pk.wasGrav && g_pk.bz && UnityAlive(g_pk.bz) && !IsBadReadPtr(g_pk.bz, 0xB0) && S.haveBz) {
+        Wr<V3>(g_pk.bz, OFF_BZ_GRAVITY, S.bzGravity);
+    }
+    g_pk.wasDash = false; g_pk.wasDJ = false; g_pk.wasUnlock = false;
+    g_pk.wasJump = false; g_pk.wasGrav = false;
+}
+
+static void TickParkourOnMainThread() {
+    static bool s_dashKeyPrev = false;
+    bool allowFly   = (g_mpIsHost || !g_hostPolicyAntiFly);
+    bool wantDash   = g_running && allowFly && C.infAirDash;
+    bool wantDJ     = g_running && allowFly && C.infDoubleJump;
+    bool wantUnlock = g_running && C.unlockAllParkour;
+    float wantJMul  = (g_running && allowFly) ? std::max(0.5f, std::min(5.f, C.jumpMul)) : 1.f;
+    float wantGMul  = (g_running && allowFly) ? std::max(0.1f, std::min(2.f, C.gravityMul)) : 1.f;
+    bool wantJump   = (fabsf(wantJMul - 1.f) > 0.01f);
+    bool wantGrav   = (fabsf(wantGMul - 1.f) > 0.01f);
+
+    if (!wantDash && !wantDJ && !wantUnlock && !wantJump && !wantGrav &&
+        !g_pk.wasDash && !g_pk.wasDJ && !g_pk.wasUnlock && !g_pk.wasJump && !g_pk.wasGrav && !g_pk.wasFly) {
+        if (C.fly) g_pk.wasFly = true;
+        s_dashKeyPrev = false;
+        return;
+    }
+
+    void* bz = ResolvePlayerBzOnMainThread();
+    if (!bz) {
+        g_pk = ParkourSaved{};
+        s_dashKeyPrev = false;
+        return;
+    }
+    if (bz != g_pk.bz) {
+        g_pk = ParkourSaved{};
+        g_pk.bz = bz;
+    }
+    if (!S.haveBz && !C.fly) {
+        S.bzGravity = Rd<V3>(bz, OFF_BZ_GRAVITY);
+        S.haveBz = true;
+    }
+
+    // Resolve HamunoPlayer root via bz.transform.root (where bu, bs, ck, co, cj live!)
+    if ((!g_pk.rootTr || !UnityAlive(g_pk.rootTr)) && G.mGetTransform && G.mTrGetRoot) {
+        Il2CppObject* bzTr = InvokeObj(G.mGetTransform, bz, nullptr, nullptr);
+        if (bzTr && UnityAlive(bzTr)) {
+            Il2CppObject* rTr = InvokeObj(G.mTrGetRoot, bzTr, nullptr, nullptr);
+            if (rTr && UnityAlive(rTr)) g_pk.rootTr = rTr;
+        }
+    }
+    static Il2CppObject *s_tyBu = nullptr, *s_tyBr = nullptr, *s_tyBs = nullptr, *s_tyCk = nullptr, *s_tyCo = nullptr, *s_tyCj = nullptr;
+    static bool s_inBu = false, s_inBr = false, s_inBs = false, s_inCk = false, s_inCo = false, s_inCj = false;
+
+    if (!g_pk.bu || !UnityAlive(g_pk.bu)) {
+        g_pk.bu = nullptr;
+        if (G.fDownedInst) {
+            void* bsm = nullptr;
+            g_api.field_static_get_value(G.fDownedInst, &bsm);
+            if (bsm && UnityAlive(bsm) && !IsBadReadPtr(bsm, 0x40)) {
+                void* u = Rd<void*>(bsm, 0x30);
+                if (u && UnityAlive(u) && !IsBadReadPtr(u, 0xC8)) g_pk.bu = u;
+            }
+        }
+        if (!g_pk.bu && g_pk.rootTr) {
+            g_pk.bu = GetCompOnObj(g_pk.rootTr, G.cBu, &s_tyBu, &s_inBu);
+        }
+    }
+    void* bu = (g_pk.bu && UnityAlive(g_pk.bu) && !IsBadReadPtr(g_pk.bu, 0xC8)) ? g_pk.bu : nullptr;
+
+    // 1) Infinite Multi-Jump (bs on HamunoPlayer root)
+    if (!g_pk.bs || !UnityAlive(g_pk.bs)) {
+        g_pk.bs = nullptr; g_pk.haveBs = false;
+        if (bu) {
+            void* p = Rd<void*>(bu, 0x98);
+            if ((!p || !UnityAlive(p)) && G.mBuCwb) { Il2CppObject* e = nullptr; p = InvokeObj(G.mBuCwb, bu, nullptr, &e); if (e) p = nullptr; }
+            if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x54)) g_pk.bs = p;
+        }
+        if (!g_pk.bs && g_pk.rootTr) {
+            void* p = GetCompOnObj(g_pk.rootTr, G.cBs, &s_tyBs, &s_inBs);
+            if (p && !IsBadReadPtr(p, 0x54)) g_pk.bs = p;
+        }
+    }
+    void* bs = (g_pk.bs && UnityAlive(g_pk.bs) && !IsBadReadPtr(g_pk.bs, 0x54)) ? g_pk.bs : nullptr;
+    if (bs) {
+        if (!g_pk.haveBs) {
+            g_pk.bsExtraJumps = Rd<int>(bs, 0x30);
+            g_pk.bsAirJumpSpd = Rd<float>(bs, 0x34);
+            g_pk.haveBs = true;
+            L("parkour [MT]: bs=%p extraJumps=%d airSpd=%.2f", bs, g_pk.bsExtraJumps, g_pk.bsAirJumpSpd);
+        }
+        if (wantDJ) {
+            SetBehEnabledMT(bs, true);
+            Wr<int>(bs, 0x30, std::max(g_pk.bsExtraJumps, 2));
+            Wr<int>(bs, 0x48, 0); // bcix airJumpsUsed = 0
+            g_pk.wasDJ = true;
+        } else if (g_pk.wasDJ) {
+            Wr<int>(bs, 0x30, g_pk.bsExtraJumps);
+            SetBehEnabledMT(bs, QueryCardStacksMT("doublejump") > 0);
+            g_pk.wasDJ = false;
+        }
+    }
+
+    // 2) Infinite Air Dash / Zero Cooldown (native Hamuno br attached to HamunoPlayer root)
+    if (wantDash) {
+        if (!g_pk.br || !UnityAlive(g_pk.br)) {
+            g_pk.br = nullptr; g_pk.brAddedByMod = false;
+            if (g_pk.rootTr) {
+                void* p = GetCompOnObj(g_pk.rootTr, G.cBr, &s_tyBr, &s_inBr);
+                if (!p && G.mGetGameObject && G.mGoAddComp) {
+                    Il2CppObject* rGo = InvokeObj(G.mGetGameObject, g_pk.rootTr, nullptr, nullptr);
+                    Il2CppObject* tyBr = GetCachedTypeObj(G.cBr, &s_tyBr, &s_inBr);
+                    if (rGo && UnityAlive(rGo) && tyBr) {
+                        void* av[1] = { tyBr }; Il2CppObject* e = nullptr;
+                        Il2CppObject* added = InvokeObj(G.mGoAddComp, rGo, av, &e);
+                        if (!e && added && UnityAlive(added) && !IsBadReadPtr(added, 0x98)) {
+                            p = added;
+                            g_pk.brAddedByMod = true;
+                            L("parkour [MT]: attached native br=%p to HamunoPlayer root", p);
+                        }
+                    }
+                }
+                if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x98)) {
+                    g_pk.br = p;
+                    Wr<void*>(p, 0x20, bz); // Character = bz
+                    if (bu) Wr<void*>(p, 0x28, bu); // bcii = bu
+                    void* da = Rd<void*>(p, 0x48);
+                    if (da && !IsBadReadPtr(da, 0x20) && G.mInputActionDisable) {
+                        Il2CppObject* e = nullptr; InvokeObj(G.mInputActionDisable, da, nullptr, &e);
+                    }
+                    SetBehEnabledMT(p, true);
+                    if (Rd<unsigned char>(p, 0x90) == 0 && G.mBrCvg) {
+                        Il2CppObject* e = nullptr; InvokeObj(G.mBrCvg, p, nullptr, &e);
+                    }
+                }
+            }
+        }
+        void* br = (g_pk.br && UnityAlive(g_pk.br) && !IsBadReadPtr(g_pk.br, 0x98)) ? g_pk.br : nullptr;
+        if (br) {
+            SetBehEnabledMT(br, true);
+            Wr<unsigned char>(br, 0x3C, 1); // AllowAirDash = true
+            Wr<unsigned char>(br, 0x3D, 1); // ZeroGravityDuringDash = true
+            float cd = Rd<float>(br, 0x38);
+            if (Rd<float>(br, 0x58) < cd) Wr<float>(br, 0x58, cd);
+            int maxCh = Rd<int>(br, 0x40);
+            if (maxCh > 1) { Wr<int>(br, 0x5C, maxCh); Wr<float>(br, 0x60, 0.f); }
+            int dk = (C.dashKey > 0 && C.dashKey < 255) ? C.dashKey : 0x56;
+            bool down = !g_menuOpen && !g_bindDashKey && ((GetAsyncKeyState(dk) & 0x8000) != 0);
+            if (down && !s_dashKeyPrev && Rd<unsigned char>(br, 0x50) == 0 && G.mBrStartDash) {
+                if (Rd<unsigned char>(br, 0x90) == 0 && G.mBrCvg) {
+                    Il2CppObject* e = nullptr; InvokeObj(G.mBrCvg, br, nullptr, &e);
+                }
+                if (Rd<unsigned char>(br, 0x90) != 0) {
+                    Il2CppObject* e = nullptr;
+                    InvokeObj(G.mBrStartDash, br, nullptr, &e);
+                }
+            }
+            s_dashKeyPrev = down;
+            g_pk.wasDash = true;
+        }
+    } else if (g_pk.wasDash) {
+        s_dashKeyPrev = false;
+        if (g_pk.br && UnityAlive(g_pk.br) && !IsBadReadPtr(g_pk.br, 0x98)) {
+            if (Rd<unsigned char>(g_pk.br, 0x50) != 0 && G.mBrEndDash) {
+                Il2CppObject* e = nullptr; InvokeObj(G.mBrEndDash, g_pk.br, nullptr, &e);
+            }
+            if (g_pk.brAddedByMod) SetBehEnabledMT(g_pk.br, false);
+        }
+        g_pk.wasDash = false;
+    }
+
+    // 3) Unlock All Parkour Moves (Slide ck + WallRun co + Slam cj on HamunoPlayer root)
+    if (wantUnlock || g_pk.wasUnlock) {
+        if (g_pk.rootTr) {
+            if (!g_pk.ck || !UnityAlive(g_pk.ck)) g_pk.ck = GetCompOnObj(g_pk.rootTr, G.cCk, &s_tyCk, &s_inCk);
+            if (!g_pk.co || !UnityAlive(g_pk.co)) g_pk.co = GetCompOnObj(g_pk.rootTr, G.cCo, &s_tyCo, &s_inCo);
+            if (!g_pk.cj || !UnityAlive(g_pk.cj)) g_pk.cj = GetCompOnObj(g_pk.rootTr, G.cCj, &s_tyCj, &s_inCj);
+        }
+        if (wantUnlock) {
+            if (g_pk.ck) SetBehEnabledMT(g_pk.ck, true);
+            if (g_pk.co) SetBehEnabledMT(g_pk.co, true);
+            if (g_pk.cj) SetBehEnabledMT(g_pk.cj, true);
+            g_pk.wasUnlock = true;
+        } else if (g_pk.wasUnlock) {
+            if (g_pk.ck) SetBehEnabledMT(g_pk.ck, QueryCardStacksMT("slide") > 0);
+            if (g_pk.co) SetBehEnabledMT(g_pk.co, QueryCardStacksMT("wallrun") > 0);
+            if (g_pk.cj) SetBehEnabledMT(g_pk.cj, QueryCardStacksMT("slam") > 0);
+            g_pk.wasUnlock = false;
+        }
+    }
+
+    // 4) Jump Height Multiplier (bz+0x60 & bs+0x34)
+    if (!g_pk.haveJump) {
+        g_pk.bzJumpSpd = Rd<float>(bz, 0x60);
+        g_pk.haveJump = true;
+    }
+    if (wantJump) {
+        Wr<float>(bz, 0x60, g_pk.bzJumpSpd * wantJMul);
+        if (bs && g_pk.haveBs && g_pk.bsAirJumpSpd > 0.f) {
+            Wr<float>(bs, 0x34, g_pk.bsAirJumpSpd * wantJMul);
+        }
+        g_pk.wasJump = true;
+    } else if (g_pk.wasJump) {
+        Wr<float>(bz, 0x60, g_pk.bzJumpSpd);
+        if (bs && g_pk.haveBs) Wr<float>(bs, 0x34, g_pk.bsAirJumpSpd);
+        g_pk.wasJump = false;
+    }
+
+    // 5) Custom Gravity Multiplier (bz+0x90 & br+0x84 bciu) — fully compatible with Fly mode!
+    void* brLive = (g_pk.br && UnityAlive(g_pk.br) && !IsBadReadPtr(g_pk.br, 0x98)) ? g_pk.br : nullptr;
+    if (C.fly) {
+        g_pk.wasFly = true;
+    } else if (S.haveBz) {
+        if (wantGrav || g_pk.wasGrav || g_pk.wasFly) {
+            V3 targetG = wantGrav
+                ? V3{ S.bzGravity.x * wantGMul, S.bzGravity.y * wantGMul, S.bzGravity.z * wantGMul }
+                : S.bzGravity;
+            bool midZeroGravDash = (brLive && Rd<unsigned char>(brLive, 0x50) != 0 && Rd<unsigned char>(brLive, 0x3D) != 0);
+            if (!midZeroGravDash) Wr<V3>(bz, OFF_BZ_GRAVITY, targetG);
+            if (brLive) Wr<V3>(brLive, 0x84, targetG);
+            g_pk.wasGrav = wantGrav;
+            g_pk.wasFly = false;
+        }
+    }
+}
+
+static bool  g_meleeCdSaved = false;
+static float g_meleeCdOrig  = 0.5f;
+static bool  g_meleeCdWasOn = false;
+static volatile LONG g_ghostClearAggro = 0;
+
+static void RestoreMeleeCooldownState() {
+    if (g_meleeCdSaved && G.fYeCooldown) {
+        float v = g_meleeCdOrig;
+        g_api.field_static_set_value(G.fYeCooldown, &v);
+    }
+    g_meleeCdWasOn = false;
+}
+
+static void TickMeleeNoCdOnMainThread() {
+    bool want = g_running && C.meleeNoCd;
+    if (want) {
+        if (G.fYeCooldown) {
+            if (!g_meleeCdSaved) {
+                float orig = 0.5f;
+                g_api.field_static_get_value(G.fYeCooldown, &orig);
+                if (orig > 0.05f && orig < 10.f) g_meleeCdOrig = orig;
+                g_meleeCdSaved = true;
+            }
+            if (!g_meleeCdWasOn) {
+                float fast = 0.05f;
+                g_api.field_static_set_value(G.fYeCooldown, &fast);
+            }
+        }
+        // Clear ability cooldown timestamp ONLY (never zero Slam/Wind/SprayCooldown -> avoids HUD 0/0 NaN!)
+        if (G.fYeBkoi) {
+            float z = 0.f;
+            g_api.field_static_set_value(G.fYeBkoi, &z);
+        } else if (G.mYeJtn) {
+            Il2CppObject* e = nullptr;
+            InvokeObj(G.mYeJtn, nullptr, nullptr, &e);
+        }
+        g_meleeCdWasOn = true;
+    } else if (g_meleeCdWasOn) {
+        RestoreMeleeCooldownState();
+    }
+}
+
+static void TickGhostClearAggroOnMainThread() {
+    if (InterlockedExchange(&g_ghostClearAggro, 0) == 0) return;
+    int cleared = 0;
+    if (G.fBvnJugs) {
+        void* lst = nullptr;
+        g_api.field_static_get_value(G.fBvnJugs, &lst);
+        if (lst && !IsBadReadPtr(lst, 0x20)) {
+            void* items = Rd<void*>(lst, 0x10);
+            int sz = Rd<int>(lst, 0x18);
+            if (items && !IsBadReadPtr(items, 0x20) && sz > 0) {
+                int cap = (int)g_api.array_length((Il2CppObject*)items);
+                if (sz > cap) sz = cap;
+                if (sz > 64) sz = 64;
+                for (int i = 0; i < sz; ++i) {
+                    void* o = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                    if (o && UnityAlive(o) && !IsBadReadPtr(o, 0x2F8)) { Wr<void*>(o, 0x2E8, nullptr); ++cleared; }
+                }
+            }
+        }
+    }
+    if (G.fBwnLiving) {
+        void* lst = nullptr;
+        g_api.field_static_get_value(G.fBwnLiving, &lst);
+        if (lst && !IsBadReadPtr(lst, 0x20)) {
+            void* items = Rd<void*>(lst, 0x10);
+            int sz = Rd<int>(lst, 0x18);
+            if (items && !IsBadReadPtr(items, 0x20) && sz > 0) {
+                int cap = (int)g_api.array_length((Il2CppObject*)items);
+                if (sz > cap) sz = cap;
+                if (sz > 128) sz = 128;
+                for (int i = 0; i < sz; ++i) {
+                    void* o = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                    if (o && UnityAlive(o) && !IsBadReadPtr(o, 0x150)) { Wr<void*>(o, 0x140, nullptr); ++cleared; }
+                }
+            }
+        }
+    }
+    L("ghost [MT]: cleared active aggro on %d elites/bosses", cleared);
+}
+
+static void TickBlackHoleMagnetOnMainThread() {
+    static bool s_wasPulling = false;
+    static bool s_wasAutoFrozen = false;
+    bool allowed = (g_mpIsHost || !g_hostPolicyAntiCrash);
+    bool keyOk = (C.magnetKey <= 0) || (!g_menuOpen && ((GetAsyncKeyState(C.magnetKey) & 0x8000) != 0));
+    bool active = g_running && C.magnetOn && allowed && keyOk && G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x220);
+
+    // Unfreeze horde zombies cleanly whenever EITHER magnet turns off OR autoFreeze turns off mid-pull
+    if (s_wasAutoFrozen && !(active && C.magnetAutoFreeze)) {
+        s_wasAutoFrozen = false;
+        if (!C.freezeZombies) InterlockedExchange(&g_mtSpeedSync, 1);
+    }
+    if (!active) {
+        if (s_wasPulling) {
+            s_wasPulling = false;
+            if (!C.freezeZombies) InterlockedExchange(&g_mtSpeedSync, 1);
+        }
+        return;
+    }
+
+    // Compute pull point (Mode 0: Player Front 3-15m; Mode 1: Crosshair Raycast max 30m)
+    V3 camPos = g_camPos;
+    V3 camFwd{ 0.f, 0.f, 1.f };
+    if (G.camTr && UnityAlive(G.camTr)) {
+        GetV3(G.mGetPosition, G.camTr, &camPos);
+        if (G.mTrGetFwd) GetV3(G.mTrGetFwd, G.camTr, &camFwd);
+    }
+    V3 playerPos{ camPos.x, camPos.y - 1.55f, camPos.z };
+    void* bz = ResolvePlayerBzOnMainThread();
+    if (bz) GetCompPos(bz, &playerPos);
+
+    V3 dst{};
+    float pullDist = std::max(3.f, std::min(15.f, C.magnetDist));
+    if (C.magnetMode == 1 && G.mRaycast4) {
+        unsigned char hitBuf[64]{};
+        float maxD = 30.f;
+        V3 org = camPos, dir = camFwd;
+        void* av[4] = { &org, &dir, hitBuf, &maxD };
+        Il2CppObject* exc = nullptr;
+        Il2CppObject* r = InvokeObj(G.mRaycast4, nullptr, av, &exc);
+        if (!exc && r && *(unsigned char*)((char*)r + 0x10) != 0) {
+            V3 hp{}; memcpy(&hp, hitBuf, 12);
+            dst = { hp.x - dir.x * 0.6f, hp.y, hp.z - dir.z * 0.6f };
+        } else {
+            dst = { camPos.x + dir.x * pullDist, std::max(playerPos.y - 1.f, camPos.y + dir.y * pullDist), camPos.z + dir.z * pullDist };
+        }
+    } else {
+        V3 hf{ camFwd.x, 0.f, camFwd.z };
+        float hl = sqrtf(hf.x * hf.x + hf.z * hf.z);
+        if (hl > 0.01f) { hf.x /= hl; hf.z /= hl; } else { hf.x = 0.f; hf.z = 1.f; }
+        dst = { playerPos.x + hf.x * pullDist, playerPos.y, playerPos.z + hf.z * pullDist };
+    }
+
+    // 1) Horde pool zombies (bud NativeArray<ZombieState>) — MUST check busy == 0 (+0x7C8)!
+    void* blz = Rd<void*>(G.waves, OFF_W_BLZ);
+    if (blz && !IsBadReadPtr(blz, 0x800) && Rd<unsigned char>(blz, 0x7C8) == 0) {
+        void* zsBuf = Rd<void*>(blz, 0x648);
+        int zsLen = Rd<int>(blz, 0x650);
+        void* activeArr = Rd<void*>(blz, 0x6D8);
+        if (zsBuf && activeArr && !IsBadReadPtr(activeArr, 0x20)) {
+            int arrLen = (int)g_api.array_length((Il2CppObject*)activeArr);
+            if (zsLen > 640) zsLen = 640;
+            if (zsLen > arrLen) zsLen = arrLen;
+            if (zsLen > 0 && !IsBadReadPtr(zsBuf, (size_t)zsLen * 0xA4)) {
+                for (int i = 0; i < zsLen; ++i) {
+                    if (((unsigned char*)activeArr)[0x20 + i] == 0) continue;
+                    char* zs = (char*)zsBuf + (size_t)i * 0xA4;
+                    if ((unsigned char)zs[0x58] == 7) continue; // skip Dead state!
+                    float ang = (float)i * 2.3999632f;
+                    float rad = 0.35f + 0.08f * (float)(i % 6);
+                    float px = dst.x + cosf(ang) * rad;
+                    float pz = dst.z + sinf(ang) * rad;
+                    float py = dst.y;
+                    int32_t neg1 = -1;
+                    float zf = 0.f;
+                    memcpy(zs + 0x00, &px, 4);
+                    memcpy(zs + 0x04, &pz, 4);
+                    memcpy(zs + 0x08, &py, 4);
+                    memcpy(zs + 0x0C, &neg1, 4); // ZombieState.Node = -1 -> skip Lattice room-wall clamp in HordeMoveJob!
+                    memcpy(zs + 0x10, &zf, 4);
+                    memcpy(zs + 0x14, &zf, 4);
+                    if (C.magnetAutoFreeze) {
+                        float curSpd = 0.f; memcpy(&curSpd, zs + 0x30, 4);
+                        if (g_blzBaseSpeed[i] <= 0.05f && curSpd > 0.05f && curSpd < 100.f) g_blzBaseSpeed[i] = curSpd;
+                        unsigned char fz = 1;
+                        memcpy(zs + 0x99, &fz, 1);
+                        memcpy(zs + 0x30, &zf, 4);
+                        s_wasAutoFrozen = true;
+                    }
+                }
+                // Synchronously copy ZombieState Pos/Y into btg proxy Transforms so 3D mesh, hitboxes & ESP align 100%!
+                if (G.mBudUfc) {
+                    Il2CppObject* exc = nullptr;
+                    InvokeObj(G.mBudUfc, blz, nullptr, &exc);
+                }
+            }
+        }
+    }
+
+    // 2) Non-btg Elites (bwn.Living) & Bosses (bvn.Juggernauts) via Transform.set_position on MT
+    auto pullList = [&](FieldInfo* fList, int idxBase) {
+        if (!fList || !G.mGetTransform || !G.mSetPosition) return;
+        void* lst = nullptr;
+        g_api.field_static_get_value(fList, &lst);
+        if (!lst || IsBadReadPtr(lst, 0x20)) return;
+        void* items = Rd<void*>(lst, 0x10);
+        int sz = Rd<int>(lst, 0x18);
+        if (!items || IsBadReadPtr(items, 0x20) || sz <= 0) return;
+        int cap = (int)g_api.array_length((Il2CppObject*)items);
+        if (sz > cap) sz = cap;
+        if (sz > 64) sz = 64;
+        for (int i = 0; i < sz; ++i) {
+            void* o = Rd<void*>(items, 0x20 + (size_t)i * 8);
+            if (!o || !UnityAlive(o) || IsBadReadPtr(o, 0x90)) continue;
+            if (Rd<unsigned char>(o, OFF_ZOMBIE_DEAD) != 0) continue;
+            Il2CppObject* tr = InvokeObj(G.mGetTransform, o, nullptr, nullptr);
+            if (!tr || !UnityAlive(tr)) continue;
+            float ang = (float)(idxBase + i) * 1.9f;
+            V3 ep{ dst.x + cosf(ang) * 0.85f, dst.y, dst.z + sinf(ang) * 0.85f };
+            void* av[1] = { &ep }; Il2CppObject* e = nullptr;
+            InvokeObj(G.mSetPosition, tr, av, &e);
+        }
+    };
+    pullList(G.fBwnLiving, 0);
+    pullList(G.fBvnJugs, 32);
+    s_wasPulling = true;
+}
+
 static void HookMainTick(void* self, const MethodInfo* m) {
     ++g_mtTicks;
+    if (g_hookedInteractor && self && UnityAlive(self)) g_liveInteractor = self;
     UpdateCameraMatrixOnMainThread();
     TickLoopModeOnMainThread();
     TickAmmoOnMainThread();
     TickFlyNoclipOnMainThread();
+    TickParkourOnMainThread();
+    TickMeleeNoCdOnMainThread();
     TickPlayerSpeedOnMainThread();
     TickThirdPersonOnMainThread();
     TickMultiplayerOnMainThread();
+    TickGhostClearAggroOnMainThread();
+    TickBlackHoleMagnetOnMainThread();
     SyncBlzFreezeOnMainThread();
     UpdateVisibilityOnMainThread();
     UpdateEliteBoundsOnMainThread();
@@ -4254,9 +5653,11 @@ static bool InstallMainTickHook() {
     Il2CppClass* k = FindClass("Brutalist.Interaction", "Interactor");
     const MethodInfo* upd = k ? FindMethod(k, "Update", 0) : nullptr;
     const char* name = "Interactor.Update";
+    g_hookedInteractor = (upd != nullptr);
     if (!upd && G.cRogue) {
         upd = FindMethod(G.cRogue, "Update", 0);
         name = "DungeonRoguelike.Update";
+        g_hookedInteractor = false;
     }
     if (!upd) { L("mt hook: no Update method found"); return false; }
     void** slot = (void**)upd;
@@ -4273,6 +5674,7 @@ static bool InstallMainTickHook() {
 }
 
 static void UninstallMainTickHook() {
+    g_liveInteractor = nullptr;
     if (!g_tickSlot || !g_mtOrigTick) return;
     DWORD old = 0;
     if (VirtualProtect(g_tickSlot, 8, PAGE_READWRITE, &old)) {
@@ -4947,6 +6349,16 @@ static void ApplyAmmo() {
 struct WfpRecoilBase { float adsKick, adsCam, hipCam, hipKick; };
 static std::map<void*, WfpRecoilBase> g_wfpRecoilBase;
 static std::map<void*, std::pair<float, float>> g_cbfMaxBase;
+static std::map<void*, int> g_wfpFireModeBase;
+
+static void RestoreFireModeState() {
+    for (auto& kv : g_wfpFireModeBase) {
+        if (kv.first && UnityAlive(kv.first) && !IsBadReadPtr(kv.first, 0x28)) {
+            Wr<int>(kv.first, 0x20, kv.second);
+        }
+    }
+    g_wfpFireModeBase.clear();
+}
 
 static void WrF(void* o, int off, float v) { memcpy((char*)o + off, &v, 4); }
 
@@ -4972,7 +6384,7 @@ static void ApplyWeaponTune() {
     static void* lastW = nullptr;
     static void* lastProf = nullptr;
     static float lDmg = -1.f, lFire = -1.f, lReload = -1.f;
-    static bool prevNoRecoil = false, prevNoSpread = false;
+    static bool prevNoRecoil = false, prevNoSpread = false, prevFullAuto = false;
     void* w = GunStateInst();
     if (!w || !UnityAlive(w)) return;
     void* prof = Rd<void*>(w, 0x20);
@@ -5054,6 +6466,21 @@ static void ApplyWeaponTune() {
         L("spread: restored");
     }
 
+    // Force Full-Auto: WeaponFeelProfile.fireMode (+0x20) = 2 (Auto), with per-profile baseline restore
+    if (C.forceFullAuto) {
+        if (prof && UnityAlive(prof) && !IsBadReadPtr(prof, 0x28)) {
+            if (!g_wfpFireModeBase.count(prof)) {
+                g_wfpFireModeBase[prof] = Rd<int>(prof, 0x20);
+            }
+            if (Rd<int>(prof, 0x20) != 2) Wr<int>(prof, 0x20, 2);
+        }
+        if (!prevFullAuto) { prevFullAuto = true; L("fullAuto: ON prof=%p", prof); }
+    } else if (prevFullAuto) {
+        prevFullAuto = false;
+        RestoreFireModeState();
+        L("fullAuto: restored");
+    }
+
     static DWORD lastLog = 0;
     if (GetTickCount() - lastLog > 5000) {
         lastLog = GetTickCount();
@@ -5085,6 +6512,29 @@ static bool g_waveCntHooked = false;
 static bool g_waveRateHooked = false;
 static bool g_eliteKindHooked = false;
 static bool g_npAntiAimHooked = false;
+static bool g_ghostBudHooked = false;
+static bool g_ghostBvnHooked = false;
+static bool g_ghostBwnHooked = false;
+
+typedef void(__cdecl* FnBudUfb)(void*, float, void*, unsigned char, const MethodInfo*);
+typedef void*(__cdecl* FnBvnVau)(void*, const MethodInfo*);
+typedef void*(__cdecl* FnBwnVna)(void*, const MethodInfo*);
+static FnBudUfb g_origBudUfb = nullptr;
+static FnBvnVau g_origBvnVau = nullptr;
+static FnBwnVna g_origBwnVna = nullptr;
+
+static void __cdecl HookBudUfb(void* self, float dt, void* players, unsigned char canTarget, const MethodInfo* mi) {
+    if (C.ghostInvis) canTarget = 0;
+    if (g_origBudUfb) g_origBudUfb(self, dt, players, canTarget, mi);
+}
+static void* __cdecl HookBvnVau(void* self, const MethodInfo* mi) {
+    if (C.ghostInvis) return nullptr;
+    return g_origBvnVau ? g_origBvnVau(self, mi) : nullptr;
+}
+static void* __cdecl HookBwnVna(void* self, const MethodInfo* mi) {
+    if (C.ghostInvis) return nullptr;
+    return g_origBwnVna ? g_origBwnVna(self, mi) : nullptr;
+}
 
 static int CalcLoopEffRound(int round) {
     int cycles = (int)g_loopCycles;
@@ -5188,21 +6638,23 @@ static void __cdecl HookNpSync(void* self, const MethodInfo* mi) {
 static bool InstallCaveTrampoline(PatchId pid, unsigned char* fn, int stealLen, size_t caveStubOff, size_t caveTrampOff, void* hookFn, void** outOrig) {
     unsigned char* cave = EnsureCave();
     if (!fn || !cave || stealLen < 5 || stealLen > 16 || IsBadReadPtr(fn, 20)) return false;
+    // Use RIP-relative `jmp qword ptr [rip+0]` (FF 25 00 00 00 00 <addr64>, 14B) — clobbers ZERO registers & ZERO flags!
+    // Critical for IL2CPP functions whose prologue executes `mov rax, rsp` and uses RAX as a frame pointer after stealLen.
     unsigned char* tramp = cave + caveTrampOff;
     memcpy(tramp, fn, (size_t)stealLen);
     uint64_t retAddr = (uint64_t)(fn + stealLen);
-    tramp[stealLen] = 0x48; tramp[stealLen + 1] = 0xB8;
-    memcpy(tramp + stealLen + 2, &retAddr, 8);
-    tramp[stealLen + 10] = 0xFF; tramp[stealLen + 11] = 0xE0;
-    FlushInstructionCache(GetCurrentProcess(), tramp, (size_t)(stealLen + 12));
+    tramp[stealLen + 0] = 0xFF; tramp[stealLen + 1] = 0x25;
+    memset(tramp + stealLen + 2, 0, 4);
+    memcpy(tramp + stealLen + 6, &retAddr, 8);
+    FlushInstructionCache(GetCurrentProcess(), tramp, (size_t)(stealLen + 14));
     *outOrig = (void*)tramp;
 
     unsigned char* stub = cave + caveStubOff;
     uint64_t hk = (uint64_t)hookFn;
-    stub[0] = 0x48; stub[1] = 0xB8;
-    memcpy(stub + 2, &hk, 8);
-    stub[10] = 0xFF; stub[11] = 0xE0;
-    FlushInstructionCache(GetCurrentProcess(), stub, 12);
+    stub[0] = 0xFF; stub[1] = 0x25;
+    memset(stub + 2, 0, 4);
+    memcpy(stub + 6, &hk, 8);
+    FlushInstructionCache(GetCurrentProcess(), stub, 14);
 
     int32_t rel = (int32_t)((uintptr_t)stub - (uintptr_t)(fn + 5));
     unsigned char pb[5] = { 0xE9, 0, 0, 0, 0 };
@@ -5226,6 +6678,337 @@ static void ApplyAntiAimHook() {
         g_origNpSync = nullptr;
         L("antiAim: unhooked");
     }
+}
+
+static void ApplyGhostInvisibility() {
+    static bool s_prevGhost = false;
+    if (C.ghostInvis) {
+        if (!g_ghostBudHooked && G.mBudUfb) {
+            unsigned char* fn = *(unsigned char**)G.mBudUfb;
+            // Verified 11-byte RIP-free prologue of bud.ufb: 48 8B C4 48 89 58 10 48 89 70 18
+            if (fn && !IsBadReadPtr(fn, 16) && fn[0] == 0x48 && fn[1] == 0x8B && fn[2] == 0xC4 &&
+                fn[3] == 0x48 && fn[4] == 0x89 && fn[5] == 0x58 && fn[6] == 0x10) {
+                g_ghostBudHooked = InstallCaveTrampoline(PATCH_GHOST_BUD, fn, 11, 0x480, 0x4A0, (void*)&HookBudUfb, (void**)&g_origBudUfb);
+                L("ghost: hooked bud.ufb fn=%p ok=%d", (void*)fn, g_ghostBudHooked ? 1 : 0);
+            }
+        }
+        if (!g_ghostBvnHooked && G.mBvnVau) {
+            unsigned char* fn = *(unsigned char**)G.mBvnVau;
+            // Verified 11-byte RIP-free prologue of bvn.vau: 48 8B C4 48 89 58 08 48 89 70 10
+            if (fn && !IsBadReadPtr(fn, 16) && fn[0] == 0x48 && fn[1] == 0x8B && fn[2] == 0xC4 &&
+                fn[3] == 0x48 && fn[4] == 0x89 && fn[5] == 0x58 && fn[6] == 0x08) {
+                g_ghostBvnHooked = InstallCaveTrampoline(PATCH_GHOST_BVN, fn, 11, 0x500, 0x520, (void*)&HookBvnVau, (void**)&g_origBvnVau);
+                L("ghost: hooked bvn.vau fn=%p ok=%d", (void*)fn, g_ghostBvnHooked ? 1 : 0);
+            }
+        }
+        if (!g_ghostBwnHooked && G.mBwnVna) {
+            unsigned char* fn = *(unsigned char**)G.mBwnVna;
+            // Verified 11-byte RIP-free prologue of bwn.vna: 48 8B C4 48 89 58 08 48 89 70 10
+            if (fn && !IsBadReadPtr(fn, 16) && fn[0] == 0x48 && fn[1] == 0x8B && fn[2] == 0xC4 &&
+                fn[3] == 0x48 && fn[4] == 0x89 && fn[5] == 0x58 && fn[6] == 0x08) {
+                g_ghostBwnHooked = InstallCaveTrampoline(PATCH_GHOST_BWN, fn, 11, 0x580, 0x5A0, (void*)&HookBwnVna, (void**)&g_origBwnVna);
+                L("ghost: hooked bwn.vna fn=%p ok=%d", (void*)fn, g_ghostBwnHooked ? 1 : 0);
+            }
+        }
+        if (!s_prevGhost) {
+            s_prevGhost = true;
+            InterlockedExchange(&g_ghostClearAggro, 1);
+        }
+    } else if (s_prevGhost || g_ghostBudHooked || g_ghostBvnHooked || g_ghostBwnHooked) {
+        s_prevGhost = false;
+        if (g_ghostBudHooked) { RestorePatch(PATCH_GHOST_BUD); g_ghostBudHooked = false; }
+        if (g_ghostBvnHooked) { RestorePatch(PATCH_GHOST_BVN); g_ghostBvnHooked = false; }
+        if (g_ghostBwnHooked) { RestorePatch(PATCH_GHOST_BWN); g_ghostBwnHooked = false; }
+        Sleep(20); // let any in-flight MT trampoline finish before clearing orig pointers
+        g_origBudUfb = nullptr; g_origBvnVau = nullptr; g_origBwnVna = nullptr;
+        L("ghost: all 3 hooks restored");
+    }
+}
+
+// ---- v3.6 World Scanner (runs ONLY on Worker thread, NEVER in HookMainTick!) ----
+static bool IsCompActiveInHierarchy(void* comp) {
+    if (!comp || !UnityAlive(comp)) return false;
+    if (!G.mGetGameObject || !G.mActiveInHierarchy) return true;
+    Il2CppObject* go = InvokeObj(G.mGetGameObject, comp, nullptr, nullptr);
+    if (!go || !UnityAlive(go)) return false;
+    Il2CppObject* ar = InvokeObj(G.mActiveInHierarchy, go, nullptr, nullptr);
+    return (ar && *(unsigned char*)((char*)ar + 0x10) != 0);
+}
+static bool GetCompPos(void* comp, V3* out) {
+    if (!comp || !UnityAlive(comp) || !G.mGetTransform || !G.mGetPosition) return false;
+    Il2CppObject* tr = InvokeObj(G.mGetTransform, comp, nullptr, nullptr);
+    return (tr && UnityAlive(tr) && GetV3(G.mGetPosition, tr, out));
+}
+
+static void ScanWorldTargets(bool forceFull) {
+    if (!g_worldCsInit) return;
+    static void* s_lastWaves = nullptr;
+    static DWORD s_lastFastMs = 0;
+    static DWORD s_lastFullMs = 0;
+    static std::vector<WorldEntry> s_cachedMachines;
+
+    bool inMatch = (G.waves && UnityAlive(G.waves));
+    if (G.waves != s_lastWaves) {
+        s_lastWaves = G.waves;
+        s_cachedMachines.clear();
+        if (g_bmCsInit) EnterCriticalSection(&g_bmCs);
+        for (int b = 0; b < 3; ++b) g_bookmarks[b].valid = false;
+        if (g_bmCsInit) LeaveCriticalSection(&g_bmCs);
+        if (!inMatch) g_liveInteractor = nullptr;
+        forceFull = true;
+    }
+    if (!inMatch) {
+        EnterCriticalSection(&g_worldCs);
+        g_worldSnap.items.clear();
+        memset(g_worldSnap.counts, 0, sizeof(g_worldSnap.counts));
+        g_worldSnap.inMatch = false;
+        LeaveCriticalSection(&g_worldCs);
+        return;
+    }
+
+    bool needScan = forceFull || C.wesp || (g_menuOpen && (g_tab == 17 || g_tab == 18));
+    if (!needScan) return;
+
+    DWORD now = GetTickCount();
+    bool doFull = forceFull || (now - s_lastFullMs >= 2800) || s_cachedMachines.empty();
+    if (!doFull && (now - s_lastFastMs < 500)) return;
+    s_lastFastMs = now;
+
+    // 1) Heavy FindAll discovery ONLY on Worker thread, throttled every 2800ms
+    if (doFull) {
+        s_lastFullMs = now;
+        s_cachedMachines.clear();
+        // Perk Machines & Upgrade Altar (DungeonPerkMachine with perkIndex < 0 = Upgrade Altar!)
+        if (G.cPerkMachine) {
+            auto arr = FindAll(G.cPerkMachine);
+            for (void* m : arr) {
+                if (!m || !IsCompActiveInHierarchy(m) || IsBadReadPtr(m, 0xE0)) continue;
+                V3 pos{}; if (!GetCompPos(m, &pos)) continue;
+                int perkIdx = Rd<int>(m, 0x98);
+                WorldEntry we;
+                we.obj = m; we.pos = pos; we.interactable = true; we.active = true;
+                if (perkIdx < 0) {
+                    we.cat = WC_UPGRADE;
+                    we.name = "Upgrade Altar";
+                } else {
+                    we.cat = WC_PERK;
+                    we.name = ReadIl2CppAscii(Rd<void*>(m, 0xA0), 64);
+                    if (we.name.empty()) we.name = "Perk #" + std::to_string(perkIdx);
+                }
+                s_cachedMachines.push_back(std::move(we));
+            }
+        }
+        // Power Switch
+        if (G.cPowerSwitch) {
+            auto arr = FindAll(G.cPowerSwitch);
+            for (void* p : arr) {
+                if (!p || !IsCompActiveInHierarchy(p)) continue;
+                V3 pos{}; if (!GetCompPos(p, &pos)) continue;
+                WorldEntry we;
+                we.cat = WC_POWER; we.obj = p; we.pos = pos; we.name = "Power Switch";
+                s_cachedMachines.push_back(std::move(we));
+            }
+        }
+        // Vending Machines
+        if (G.cVendingMachine) {
+            auto arr = FindAll(G.cVendingMachine);
+            for (void* v : arr) {
+                if (!v || !IsCompActiveInHierarchy(v)) continue;
+                V3 pos{}; if (!GetCompPos(v, &pos)) continue;
+                WorldEntry we;
+                we.cat = WC_VENDING; we.obj = v; we.pos = pos; we.name = "Vending Machine";
+                s_cachedMachines.push_back(std::move(we));
+            }
+        }
+    }
+
+    WorldSnapshot snap;
+    snap.inMatch = true;
+    std::set<void*> seen;
+    auto pushUnique = [&](WorldEntry&& we) {
+        if (we.obj && seen.count(we.obj)) return;
+        if (we.obj) seen.insert(we.obj);
+        we.dist = V3Len(V3Sub(we.pos, g_camPos));
+        if ((int)we.cat >= 0 && (int)we.cat < WC_COUNT) snap.counts[(int)we.cat]++;
+        snap.items.push_back(std::move(we));
+    };
+
+    // 2) Static registries (zero FindAll!)
+    // Mystery Box (active <brka> first, else Spots)
+    if (G.fMBoxActive) {
+        void* mb = nullptr;
+        g_api.field_static_get_value(G.fMBoxActive, &mb);
+        if (mb && UnityAlive(mb) && !IsBadReadPtr(mb, 0x108)) {
+            V3 pos{};
+            if (GetCompPos(mb, &pos)) {
+                WorldEntry we;
+                we.cat = WC_MYSTERY_BOX; we.obj = mb; we.pos = pos;
+                int st = Rd<int>(mb, 0xE8);
+                std::string gun = (st == 2) ? ReadIl2CppAscii(Rd<void*>(mb, 0xF8), 48) : "";
+                if (st == 2 && !gun.empty()) we.name = "Box [Offering: " + gun + "]";
+                else if (st == 1)            we.name = "Box [Rolling...]";
+                else if (st == 3 || st == 4) we.name = "Box [Moving]";
+                else                         we.name = "Mystery Box [Idle]";
+                pushUnique(std::move(we));
+            }
+        }
+    }
+    if (snap.counts[WC_MYSTERY_BOX] == 0 && G.fMBoxSpots) {
+        void* lst = nullptr;
+        g_api.field_static_get_value(G.fMBoxSpots, &lst);
+        if (lst && !IsBadReadPtr(lst, 0x20)) {
+            void* items = Rd<void*>(lst, 0x10);
+            int sz = Rd<int>(lst, 0x18);
+            if (items && !IsBadReadPtr(items, 0x20) && sz > 0) {
+                int cap = (int)g_api.array_length((Il2CppObject*)items);
+                if (sz > cap) sz = cap;
+                if (sz > 32) sz = 32;
+                for (int i = 0; i < sz; ++i) {
+                    void* mb = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                    if (!mb || !IsCompActiveInHierarchy(mb)) continue;
+                    V3 pos{}; if (!GetCompPos(mb, &pos)) continue;
+                    WorldEntry we;
+                    we.cat = WC_MYSTERY_BOX; we.obj = mb; we.pos = pos; we.name = "Mystery Box";
+                    pushUnique(std::move(we));
+                }
+            }
+        }
+    }
+
+    // Cached FindAll machines (re-validate UnityAlive every pass)
+    bool hasUpgrade = false;
+    for (const auto& cm : s_cachedMachines) {
+        if (!cm.obj || !UnityAlive(cm.obj)) continue;
+        WorldEntry copy = cm;
+        if (copy.cat == WC_UPGRADE) hasUpgrade = true;
+        pushUnique(std::move(copy));
+    }
+    // Bonus zero-FindAll Upgrade Altar singleton (bom.<brwh>) if not already discovered via DungeonPerkMachine
+    if (!hasUpgrade && G.fUpgradeAltar) {
+        void* alt = nullptr;
+        g_api.field_static_get_value(G.fUpgradeAltar, &alt);
+        if (alt && UnityAlive(alt)) {
+            V3 pos{};
+            if (GetCompPos(alt, &pos)) {
+                WorldEntry we;
+                we.cat = WC_UPGRADE; we.obj = alt; we.pos = pos; we.name = "Upgrade Altar"; we.interactable = false;
+                pushUnique(std::move(we));
+            }
+        }
+    }
+
+    // Active Ground PowerUps (but.bxeq static Dictionary<int, but>)
+    if (G.fPowerUpMap) {
+        void* dict = nullptr;
+        g_api.field_static_get_value(G.fPowerUpMap, &dict);
+        if (dict && !IsBadReadPtr(dict, 0x28)) {
+            void* entries = Rd<void*>(dict, 0x18);
+            int cnt = Rd<int>(dict, 0x20);
+            if (entries && !IsBadReadPtr(entries, 0x20) && cnt > 0 && cnt <= 256) {
+                for (int i = 0; i < cnt; ++i) {
+                    char* ent = (char*)entries + 0x20 + (size_t)i * 0x18;
+                    if (IsBadReadPtr(ent, 0x18)) break;
+                    int hc = 0; memcpy(&hc, ent + 0x00, 4);
+                    if (hc < 0) continue;
+                    void* drop = nullptr; memcpy(&drop, ent + 0x10, 8);
+                    if (!drop || !UnityAlive(drop) || IsBadReadPtr(drop, 0x50)) continue;
+                    if (Rd<uint8_t>(drop, 0x3C) != 0) continue; // collected
+                    WorldEntry we;
+                    we.cat = WC_POWERUP; we.obj = drop;
+                    we.subKind = (int)Rd<uint8_t>(drop, 0x24);
+                    we.pos = Rd<V3>(drop, 0x40);
+                    pushUnique(std::move(we));
+                }
+            }
+        }
+    }
+
+    // Quest objects: QuestPhone, QuestAltarCore (bqa.bszy), QuestItems (bpy.<bsyh>->bszk), QuestBossEntry (btbc)
+    if (G.fQuestPhone) {
+        void* qp = nullptr; g_api.field_static_get_value(G.fQuestPhone, &qp);
+        if (qp && UnityAlive(qp)) {
+            V3 pos{};
+            if (GetCompPos(qp, &pos)) {
+                WorldEntry we; we.cat = WC_QUEST; we.obj = qp; we.pos = pos; we.name = "Quest Phone"; we.subKind = 1;
+                pushUnique(std::move(we));
+            }
+        }
+    }
+    if (G.fQuestAltar) {
+        void* qa = nullptr; g_api.field_static_get_value(G.fQuestAltar, &qa);
+        if (qa && UnityAlive(qa)) {
+            V3 pos{};
+            if (GetCompPos(qa, &pos)) {
+                WorldEntry we; we.cat = WC_QUEST; we.obj = qa; we.pos = pos; we.name = "Quest Altar"; we.subKind = 2;
+                pushUnique(std::move(we));
+            }
+        }
+    }
+    if (G.fQuestMgr) {
+        void* qm = nullptr; g_api.field_static_get_value(G.fQuestMgr, &qm);
+        if (qm && UnityAlive(qm) && !IsBadReadPtr(qm, 0xE0)) {
+            void* lst = Rd<void*>(qm, 0xD0);
+            if (lst && !IsBadReadPtr(lst, 0x20)) {
+                void* items = Rd<void*>(lst, 0x10);
+                int sz = Rd<int>(lst, 0x18);
+                if (items && !IsBadReadPtr(items, 0x20) && sz > 0) {
+                    int cap = (int)g_api.array_length((Il2CppObject*)items);
+                    if (sz > cap) sz = cap;
+                    if (sz > 64) sz = 64;
+                    for (int i = 0; i < sz; ++i) {
+                        void* qi = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                        if (!qi || !IsCompActiveInHierarchy(qi)) continue;
+                        V3 pos{}; if (!GetCompPos(qi, &pos)) continue;
+                        std::string qn;
+                        if (G.mObjGetName) {
+                            Il2CppObject* nr = InvokeObj(G.mObjGetName, qi, nullptr, nullptr);
+                            if (nr) qn = ReadIl2CppAscii(nr, 48);
+                        }
+                        if (qn.empty()) qn = "Quest Item #" + std::to_string(i + 1);
+                        WorldEntry we; we.cat = WC_QUEST; we.obj = qi; we.pos = pos; we.name = qn; we.subKind = 0;
+                        pushUnique(std::move(we));
+                    }
+                }
+            }
+        }
+    }
+    if (G.fBossEntry) {
+        void* be = nullptr; g_api.field_static_get_value(G.fBossEntry, &be);
+        if (be && UnityAlive(be)) {
+            V3 pos{};
+            if (GetCompPos(be, &pos)) {
+                WorldEntry we; we.cat = WC_QUEST; we.obj = be; we.pos = pos; we.name = "Boss Entry"; we.subKind = 3; we.interactable = false;
+                pushUnique(std::move(we));
+            }
+        }
+    }
+
+    // Wall Buys (DungeonWallBuy.All)
+    if (G.fWallBuyAll) {
+        void* lst = nullptr; g_api.field_static_get_value(G.fWallBuyAll, &lst);
+        if (lst && !IsBadReadPtr(lst, 0x20)) {
+            void* items = Rd<void*>(lst, 0x10);
+            int sz = Rd<int>(lst, 0x18);
+            if (items && !IsBadReadPtr(items, 0x20) && sz > 0) {
+                int cap = (int)g_api.array_length((Il2CppObject*)items);
+                if (sz > cap) sz = cap;
+                if (sz > 128) sz = 128;
+                for (int i = 0; i < sz; ++i) {
+                    void* wb = Rd<void*>(items, 0x20 + (size_t)i * 8);
+                    if (!wb || !IsCompActiveInHierarchy(wb) || IsBadReadPtr(wb, 0xB0)) continue;
+                    V3 pos{}; if (!GetCompPos(wb, &pos)) continue;
+                    std::string gn = ReadIl2CppAscii(Rd<void*>(wb, 0xA0), 64);
+                    if (gn.empty()) gn = "Wall Buy";
+                    WorldEntry we; we.cat = WC_WALLBUY; we.obj = wb; we.pos = pos; we.name = gn;
+                    pushUnique(std::move(we));
+                }
+            }
+        }
+    }
+
+    EnterCriticalSection(&g_worldCs);
+    g_worldSnap = std::move(snap);
+    LeaveCriticalSection(&g_worldCs);
 }
 
 static void ApplyWaves() {
@@ -5436,16 +7219,30 @@ static void ApplyLoopMode() {
 }
 
 static void RefreshPlayerBz() {
-    if (G.bz && UnityAlive(G.bz) && !IsBadReadPtr(G.bz, 0x110)) return;
+    if (G.bz && UnityAlive(G.bz) && !IsBadReadPtr(G.bz, 0x110) && IsCompActiveInHierarchy(G.bz)) return;
     G.bz = nullptr;
-    if (G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x220)) {
+    if (G.fDownedInst) {
+        void* bsm = nullptr; g_api.field_static_get_value(G.fDownedInst, &bsm);
+        if (bsm && UnityAlive(bsm) && !IsBadReadPtr(bsm, 0x40)) {
+            void* p = Rd<void*>(bsm, 0x28);
+            if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110) && IsCompActiveInHierarchy(p)) G.bz = (Il2CppObject*)p;
+        }
+    }
+    if (!G.bz && G.fPlayerSafetyInst) {
+        void* ps = nullptr; g_api.field_static_get_value(G.fPlayerSafetyInst, &ps);
+        if (ps && UnityAlive(ps) && !IsBadReadPtr(ps, 0x30)) {
+            void* p = Rd<void*>(ps, 0x20);
+            if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110) && IsCompActiveInHierarchy(p)) G.bz = (Il2CppObject*)p;
+        }
+    }
+    if (!G.bz && G.waves && UnityAlive(G.waves) && !IsBadReadPtr(G.waves, 0x220)) {
         void* p = Rd<void*>(G.waves, OFF_W_BZ);
-        if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110)) G.bz = (Il2CppObject*)p;
+        if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110) && IsCompActiveInHierarchy(p)) G.bz = (Il2CppObject*)p;
     }
     if (!G.bz && G.cBz) {
         auto v = FindAll(G.cBz);
         for (void* p : v) {
-            if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110)) { G.bz = (Il2CppObject*)p; break; }
+            if (p && UnityAlive(p) && !IsBadReadPtr(p, 0x110) && IsCompActiveInHierarchy(p)) { G.bz = (Il2CppObject*)p; break; }
         }
     }
     if (G.bz && !S.haveBz) {
@@ -5898,6 +7695,63 @@ static void FireActions() {
             KillAllViaVnu();
         }
     }
+    // v3.6 One-shot UI triggers
+    if (g_meleeWpnApply) {
+        g_meleeWpnApply = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_MELEE_WEAPON, "", nullptr, C.meleeWeaponSel, 0);
+    }
+    if (g_meleeAbilApply) {
+        g_meleeAbilApply = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_MELEE_ABILITY, "", nullptr, C.meleeWeaponSel, C.meleeAbilitySel);
+    }
+    if (g_buffDropFire) {
+        g_buffDropFire = false;
+        if (!g_mpIsHost && g_hostPolicyAntiCrash) L("buff drop: blocked by host anti-crash");
+        else if (g_mtTicks > 0) QueueMtJob(MT_BUFF_DROP, "", nullptr, C.buffSel, 0);
+    }
+    if (g_buffInstantFire) {
+        g_buffInstantFire = false;
+        if (!g_mpIsHost && g_hostPolicyAntiCrash) L("buff instant: blocked by host anti-crash");
+        else if (g_mtTicks > 0) QueueMtJob(MT_BUFF_INSTANT, "", nullptr, C.buffSel, 0);
+    }
+    if (g_buffMagnetFire) {
+        g_buffMagnetFire = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_BUFF_MAGNET);
+    }
+    if (g_repairBarricadesFire) {
+        g_repairBarricadesFire = false;
+        if (g_mtTicks > 0) QueueMtJob(MT_REPAIR_BARRICADES);
+    }
+    if (g_enterMotherBossFire) {
+        g_enterMotherBossFire = false;
+        if (!g_mpIsHost && g_hostPolicyAntiCrash) L("boss entry: blocked by host anti-crash");
+        else if (g_mtTicks > 0) QueueMtJob(MT_ENTER_MOTHER_BOSS);
+    }
+    if (g_worldRescanFire) {
+        g_worldRescanFire = false;
+        ScanWorldTargets(true);
+    }
+    for (int b = 0; b < 3; ++b) {
+        if (g_bmSaveFire[b]) {
+            g_bmSaveFire[b] = false;
+            if (g_mtTicks > 0) QueueMtJob(MT_SAVE_BOOKMARK, "", nullptr, b, 0);
+        }
+        if (g_bmTpFire[b]) {
+            g_bmTpFire[b] = false;
+            if (!g_mpIsHost && g_hostPolicyAntiFly) L("bookmark tp: blocked by host anti-fly");
+            else if (g_mtTicks > 0) {
+                TpBookmark bm{};
+                if (g_bmCsInit) EnterCriticalSection(&g_bmCs);
+                bm = g_bookmarks[b];
+                if (g_bmCsInit) LeaveCriticalSection(&g_bmCs);
+                if (bm.valid) {
+                    QueueMtJob(MT_TELEPORT_POS, "bookmark", nullptr, 0, b, bm.pos);
+                } else {
+                    SetWorldToast(T(L"该书签尚未保存位置，请先点左侧保存", L"該書籤尚未保存位置，請先點左側保存", L"Slot empty — save a position first"), 3000);
+                }
+            }
+        }
+    }
 }
 
 // ------------------------------------------------------------------ aimbot & bullet track
@@ -6278,7 +8132,6 @@ static std::wstring Widen(const std::string& s) { return Widen(s.c_str()); }
 // immediate-mode widget bookkeeping
 struct Hit { RECT r; int id; };
 static std::vector<Hit> g_hits;
-static int g_widgetId = 0;
 
 static bool MouseIn(float x, float y, float w, float h) {
     return g_mx >= x && g_mx <= x + w && g_my >= y && g_my <= y + h;
@@ -6340,21 +8193,22 @@ static void ApplyKeyboard() {
     if (g_editFloatPtr) return; // typing numeric value consumes navigation keys
     if (KeyOnce(VK_F8)) TryStartDraft();   // debug: probe DungeonRoguelike draft triggers
     if (KeyOnce(VK_TAB)) {
-        static const int kOrder[15][3] = {
+        static const int kOrder[19][3] = {
             {0,0,0},{0,1,1},{0,2,2},
-            {1,0,3},{1,1,7},{1,2,8},
+            {1,0,3},{1,1,7},{1,2,8},{1,3,15},
             {2,0,4},{2,1,5},{2,2,12},
-            {3,0,6},{3,1,10},
-            {4,0,13},{4,1,14},
-            {5,0,9},{5,1,11}
+            {3,0,6},{3,1,10},{3,2,16},
+            {4,0,17},{4,1,18},
+            {5,0,13},{5,1,14},
+            {6,0,9},{6,1,11}
         };
         int cur = 0;
-        for (int i = 0; i < 15; ++i) if (kOrder[i][2] == g_tab) { cur = i; break; }
-        int nxt = (cur + 1) % 15;
+        for (int i = 0; i < 19; ++i) if (kOrder[i][2] == g_tab) { cur = i; break; }
+        int nxt = (cur + 1) % 19;
         g_mainCat = kOrder[nxt][0];
         g_catSub[g_mainCat] = kOrder[nxt][1];
         g_tab = kOrder[nxt][2];
-        g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_colorDragMode = 0; CancelNumericEdit();
+        g_sel = 0; g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_colorDragMode = 0; CancelNumericEdit();
         L("tab -> cat=%d sub=%d page=%d", g_mainCat, g_catSub[g_mainCat], g_tab);
     }
     int n = (int)g_rows.size();
@@ -6446,8 +8300,8 @@ static void DrawHelpBadge(Graphics& g, float bx, float by, const wchar_t* tip) {
     if (hov && tip) { g_tooltipText = tip; g_tooltipX = bx + 34.f; g_tooltipY = by - 4.f; }
 }
 static void OnGreyAntiCrashClicked() {
-    // Host is NEVER affected; only non-host clicking greyed-out Anti-Crash buttons counts!
-    if (g_mpIsHost || !g_hostPolicyAntiCrash) return;
+    // Host is NEVER affected; only non-host clicking greyed-out Host-Protection buttons counts!
+    if (g_mpIsHost || (!g_hostPolicyAntiCrash && !g_hostPolicyAntiFly)) return;
     DWORD now = GetTickCount();
     if (g_greyClickCount == 0 || (now - g_greyClickStartMs) > 10000) {
         g_greyClickStartMs = now;
@@ -6455,13 +8309,26 @@ static void OnGreyAntiCrashClicked() {
     } else {
         ++g_greyClickCount;
     }
-    L("anticrash: grey button clicked count=%d (window=%lums)", g_greyClickCount, (unsigned long)(now - g_greyClickStartMs));
+    L("policy: grey button clicked count=%d (window=%lums)", g_greyClickCount, (unsigned long)(now - g_greyClickStartMs));
     if (g_greyClickCount > 3) {
         g_greyClickCount = 0;
         g_greyClickStartMs = 0;
         g_greyPenaltyToastUntil = now + 4000;
         if (g_mtTicks > 0) QueueMtJob(MT_SELF_PENALTY_DMG);
     }
+}
+static void DrawAntiFlyNotice(Graphics& g, float x, float y, float w) {
+    bool penalized = (g_greyPenaltyToastUntil > GetTickCount());
+    FillRound(g, RectF(x, y, w, 36.f), 8.f, penalized ? Color(255, 88, 28, 32) : Color(255, 46, 44, 52));
+    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, w - 1.f, 35.f), 8.f, penalized ? Color(240, 255, 110, 90) : Color(150, 160, 164, 178), 1.2f);
+    const wchar_t* msg = penalized
+        ? T(L"惊喜触发！10秒内连点灰色按钮超过3次，已扣除 20 点血量！",
+            L"驚喜觸發！10秒內連點灰色按鈕超過3次，已扣除 20 點血量！",
+            L"Surprise! Clicked grey buttons >3 times in 10s: -20 HP!")
+        : T(L"房主打开了防飞功能（以下功能已变灰禁用）",
+            L"房主打開了防飛功能（以下功能已變灰停用）",
+            L"Host enabled Anti-Fly (controls greyed out)");
+    Text(g, msg, RectF(x + 12.f, y, w - 24.f, 36.f), penalized ? Color(255, 255, 200, 175) : Color(255, 198, 202, 214), g_fontS, true);
 }
 static void DrawAntiCrashNotice(Graphics& g, float x, float y, float w) {
     bool penalized = (g_greyPenaltyToastUntil > GetTickCount());
@@ -6488,6 +8355,19 @@ static void LockedToggle(Graphics& g, float x, float y, float w, const wchar_t* 
     StrokeRound(g, RectF(px, py, 44.f, 22.f), 11.f, Color(100, 120, 124, 134), 1.f);
     SolidBrush kb(Color(255, 140, 144, 154));
     g.FillEllipse(&kb, (REAL)(px + 3.f), (REAL)(py + 3.f), (REAL)16.f, (REAL)16.f);
+    if (Clicked(x, y, bw, h)) OnGreyAntiCrashClicked();
+    DrawHelpBadge(g, x + bw + 8.f, y + (h - 26.f) * 0.5f,
+                  T(L"连续点击灰色按钮3次有惊喜!!!", L"連續點擊灰色按鈕3次有驚喜!!!", L"Click grey button 3+ times for a surprise!!!"));
+}
+static void LockedSlider(Graphics& g, float x, float y, float w, const wchar_t* label, const wchar_t* valStr) {
+    float h = 48.f;
+    float bw = w - 34.f;
+    bool hov = MouseIn(x, y, bw, h);
+    FillRound(g, RectF(x, y, bw, h), 8.f, hov ? Color(255, 46, 48, 54) : Color(255, 36, 38, 44));
+    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, bw - 1.f, h - 1.f), 8.f, Color(110, 125, 130, 140), 1.f);
+    Text(g, label, RectF(x + 14.f, y + 4.f, bw - 110.f, 22.f), Color(255, 128, 132, 144), g_fontS);
+    Text(g, valStr, RectF(x, y + 4.f, bw - 14.f, 22.f), Color(255, 128, 132, 144), g_fontSB, false, true);
+    FillRound(g, RectF(x + 14.f, y + 32.f, bw - 28.f, 7.f), 3.5f, Color(255, 58, 60, 68));
     if (Clicked(x, y, bw, h)) OnGreyAntiCrashClicked();
     DrawHelpBadge(g, x + bw + 8.f, y + (h - 26.f) * 0.5f,
                   T(L"连续点击灰色按钮3次有惊喜!!!", L"連續點擊灰色按鈕3次有驚喜!!!", L"Click grey button 3+ times for a surprise!!!"));
@@ -6801,7 +8681,7 @@ static void DrawESP(Graphics& g, const RECT& client) {
                 }
             }
         } else {
-            float fx = t.sf.x * scale, fy = t.sf.y * vscale;
+            float fy = t.sf.y * vscale;
             if (hx < -50.f || hx > (float)G.pixW + 50.f || hy < -50.f || hy > (float)G.pixH + 50.f) continue;
             float hgt = fabsf(fy - hy);
             if (hgt < 6 || hgt > 1400) continue;
@@ -6886,6 +8766,102 @@ static void DrawESP(Graphics& g, const RECT& client) {
     }
 }
 
+static void DrawWorldESP(Graphics& g, const RECT& client) {
+    if (!C.wesp) return;
+    WorldSnapshot snap;
+    if (!CopyWorldSnapshot(&snap) || snap.items.empty()) return;
+
+    g.SetSmoothingMode(SmoothingModeHighSpeed);
+    float scale = (float)(client.right - client.left) / (float)G.pixW;
+    float vscale = (float)(client.bottom - client.top) / (float)G.pixH;
+    float swMax = (float)(client.right - client.left) + 80.f;
+    float shMax = (float)(client.bottom - client.top) + 80.f;
+    float maxDist = std::max(20.f, std::min(300.f, C.wespMaxDist));
+
+    // Pre-allocate all GDI+ objects ONCE outside the loop (zero per-entity allocation!)
+    static const int kWorldRgb[WC_COUNT] = {
+        0xFFD84A, // Mystery Box (Gold)
+        0xFF8C32, // Power Switch (Orange)
+        0x38BDF8, // Perk Machine (Cyan)
+        0xC68BFF, // Upgrade Station (Purple)
+        0x48FF8A, // Ground PowerUp (Green)
+        0xFF66B2, // Quest / Boss (Pink)
+        0xB8C8E0, // Wall Buy (Silver)
+        0x38F2C8  // Vending Machine (Teal)
+    };
+    SolidBrush brCat[WC_COUNT] = {
+        SolidBrush(RgbColor(kWorldRgb[0], 255)),
+        SolidBrush(RgbColor(kWorldRgb[1], 255)),
+        SolidBrush(RgbColor(kWorldRgb[2], 255)),
+        SolidBrush(RgbColor(kWorldRgb[3], 255)),
+        SolidBrush(RgbColor(kWorldRgb[4], 255)),
+        SolidBrush(RgbColor(kWorldRgb[5], 255)),
+        SolidBrush(RgbColor(kWorldRgb[6], 255)),
+        SolidBrush(RgbColor(kWorldRgb[7], 255))
+    };
+    Pen penCat[WC_COUNT] = {
+        Pen(RgbColor(kWorldRgb[0], 235), 1.8f),
+        Pen(RgbColor(kWorldRgb[1], 235), 1.8f),
+        Pen(RgbColor(kWorldRgb[2], 235), 1.8f),
+        Pen(RgbColor(kWorldRgb[3], 235), 1.8f),
+        Pen(RgbColor(kWorldRgb[4], 235), 1.8f),
+        Pen(RgbColor(kWorldRgb[5], 235), 1.8f),
+        Pen(RgbColor(kWorldRgb[6], 235), 1.8f),
+        Pen(RgbColor(kWorldRgb[7], 235), 1.8f)
+    };
+    SolidBrush brBg(Color(195, 8, 10, 16));
+    SolidBrush brShadow(Color(215, 0, 0, 0));
+    Pen penBack(Color(165, 0, 0, 0), 3.0f);
+    StringFormat sf;
+    sf.SetLineAlignment(StringAlignmentCenter);
+    sf.SetAlignment(StringAlignmentCenter);
+    sf.SetTrimming(StringTrimmingNone);
+    sf.SetFormatFlags(StringFormatFlagsNoWrap);
+
+    for (const auto& it : snap.items) {
+        if (!it.active) continue;
+        int ci = (int)it.cat;
+        if (ci < 0 || ci >= WC_COUNT) continue;
+        if (!WorldCatEnabled(ci)) continue;
+        float dist = V3Len(V3Sub(it.pos, g_camPos));
+        if (dist > maxDist) continue;
+        V3 sc{};
+        if (!WorldToScreen(it.pos, &sc)) continue;
+        float px = sc.x * scale;
+        float py = sc.y * vscale;
+        if (px < -80.f || px > swMax || py < -80.f || py > shMax) continue;
+
+        // Diamond marker at world position
+        PointF dia[4] = {
+            PointF(px, py - 5.5f), PointF(px + 5.5f, py),
+            PointF(px, py + 5.5f), PointF(px - 5.5f, py)
+        };
+        g.DrawPolygon(&penBack, dia, 4);
+        g.FillPolygon(&brCat[ci], dia, 4);
+        g.DrawPolygon(&penCat[ci], dia, 4);
+
+        wchar_t lb[128];
+        if (it.cat == WC_POWERUP && it.subKind >= 0 && it.subKind <= 6) {
+            if (C.wespDist) swprintf(lb, 128, L"%ls [%.0fm]", BuffKindLabel(it.subKind), dist);
+            else            swprintf(lb, 128, L"%ls", BuffKindLabel(it.subKind));
+        } else if (!it.name.empty()) {
+            std::wstring wn = Widen(it.name);
+            if (C.wespDist) swprintf(lb, 128, L"[%ls] %ls %.0fm", WorldCatLabel(ci), wn.c_str(), dist);
+            else            swprintf(lb, 128, L"[%ls] %ls", WorldCatLabel(ci), wn.c_str());
+        } else {
+            if (C.wespDist) swprintf(lb, 128, L"%ls %.0fm", WorldCatLabel(ci), dist);
+            else            swprintf(lb, 128, L"%ls", WorldCatLabel(ci));
+        }
+        size_t len = wcslen(lb);
+        float pw = std::max(54.f, (float)len * 8.6f + 14.f);
+        RectF r(px - pw * 0.5f, py - 27.f, pw, 20.f);
+        g.FillRectangle(&brBg, r.X, r.Y, pw, 19.f);
+        RectF rs(r.X + 1.f, r.Y + 1.f, r.Width, r.Height);
+        g.DrawString(lb, (INT)len, g_fontS, rs, &sf, &brShadow);
+        g.DrawString(lb, (INT)len, g_fontS, r, &sf, &brCat[ci]);
+    }
+}
+
 static void DrawMenu(Graphics& g, int w, int h) {
     g_rows.clear();
     float mw = std::min(1040.f, (float)w - 60.f);
@@ -6951,7 +8927,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         }
     }
 
-    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.5.3  |  目标 %d", L"v3.5.3  |  目標 %d", L"v3.5.3  |  Targets %d"), (int)g_targets.size());
+    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.6.1  |  目标 %d", L"v3.6.1  |  目標 %d", L"v3.6.1  |  Targets %d"), (int)g_targets.size());
     Text(g, vbuf, RectF(x + mw - 256, y + 6, 232, 50), TextC(), g_fontSB, false, true);
 
     // Header drag trigger (exclude language pill rect)
@@ -6965,42 +8941,54 @@ static void DrawMenu(Graphics& g, int w, int h) {
         }
     }
 
-    // ---- 2-Level Navigation (6 Left Primary Categories + Top Horizontal Sub-Tabs) ----
+    // ---- 2-Level Navigation (7 Left Primary Categories + Top Horizontal Sub-Tabs) ----
     struct SubTabDef { const wchar_t* sc; const wchar_t* tc; const wchar_t* en; int pageId; };
-    struct MainCatDef { const wchar_t* sc; const wchar_t* tc; const wchar_t* en; int subCount; SubTabDef subs[3]; };
-    static const MainCatDef kNav[6] = {
+    struct MainCatDef { const wchar_t* sc; const wchar_t* tc; const wchar_t* en; int subCount; SubTabDef subs[4]; };
+    static const MainCatDef kNav[7] = {
         { L"透视战斗", L"透視戰鬥", L"Combat", 3, {
             { L"ESP 透视", L"ESP 透視", L"ESP", 0 },
             { L"自瞄",     L"自瞄",     L"Aimbot", 1 },
-            { L"子弹追踪", L"子彈追蹤", L"Bullet Track", 2 }
+            { L"子弹追踪", L"子彈追蹤", L"Bullet Track", 2 },
+            { L"", L"", L"", -1 }
         }},
-        { L"武器装备", L"武器裝備", L"Loadout", 3, {
+        { L"武器装备", L"武器裝備", L"Loadout", 4, {
             { L"武器调校", L"武器調校", L"Weapon", 3 },
             { L"强化卡牌", L"強化卡牌", L"Cards", 7 },
-            { L"枪械库",   L"槍械庫",   L"Guns", 8 }
+            { L"枪械库",   L"槍械庫",   L"Guns", 8 },
+            { L"主动 Buff", L"主動 Buff", L"Power-Ups", 15 }
         }},
         { L"敌人波次", L"敵人波次", L"Enemies", 3, {
             { L"敌人属性",   L"敵人屬性",   L"Enemy", 4 },
             { L"波次与回血", L"波次與回血", L"Waves", 5 },
-            { L"敌人召唤",   L"敵人召喚",   L"Summon", 12 }
+            { L"敌人召唤",   L"敵人召喚",   L"Summon", 12 },
+            { L"", L"", L"", -1 }
         }},
-        { L"玩家状态", L"玩家狀態", L"Player", 2, {
+        { L"玩家状态", L"玩家狀態", L"Player", 3, {
             { L"状态与行动", L"狀態與行動", L"Player", 6 },
             { L"移动与循环", L"移動與循環", L"Move & Loop", 10 },
+            { L"机动强化",   L"機動強化",   L"Parkour", 16 },
+            { L"", L"", L"", -1 }
+        }},
+        { L"世界环境", L"世界環境", L"World", 2, {
+            { L"世界透视",   L"世界透視",   L"World ESP", 17 },
+            { L"传送与彩蛋", L"傳送與彩蛋", L"TP & Quests", 18 },
+            { L"", L"", L"", -1 },
             { L"", L"", L"", -1 }
         }},
         { L"联机功能", L"連線功能", L"Co-op", 2, {
             { L"玩家", L"玩家", L"Players", 13 },
             { L"整活", L"整活", L"Fun & Anti", 14 },
+            { L"", L"", L"", -1 },
             { L"", L"", L"", -1 }
         }},
         { L"配置颜色", L"設定顏色", L"Config", 2, {
             { L"配置管理", L"設定管理", L"Config", 9 },
             { L"ESP 颜色", L"ESP 顏色", L"ESP Colors", 11 },
+            { L"", L"", L"", -1 },
             { L"", L"", L"", -1 }
         }}
     };
-    if (g_mainCat < 0 || g_mainCat >= 6) g_mainCat = 0;
+    if (g_mainCat < 0 || g_mainCat >= 7) g_mainCat = 0;
     if (g_catSub[g_mainCat] < 0 || g_catSub[g_mainCat] >= kNav[g_mainCat].subCount) g_catSub[g_mainCat] = 0;
     g_tab = kNav[g_mainCat].subs[g_catSub[g_mainCat]].pageId;
 
@@ -7013,7 +9001,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
     SolidBrush div(Color(70, 255, 255, 255));
     g.FillRectangle(&div, (REAL)(sx + sw), (REAL)sy, (REAL)1, (REAL)sh);
 
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         float iy = sy + 18.f + i * 52.f;
         bool act = (g_mainCat == i);
         bool hover = MouseIn(sx + 10.f, iy, sw - 20.f, 44.f);
@@ -7028,7 +9016,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         if (Clicked(sx + 10.f, iy, sw - 20.f, 44.f)) {
             g_mainCat = i;
             g_tab = kNav[g_mainCat].subs[g_catSub[g_mainCat]].pageId;
-            g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_colorDragMode = 0;
+            g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_colorDragMode = 0;
             CancelNumericEdit();
         }
     }
@@ -7062,7 +9050,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
             if (Clicked(curX, subY, tw, subH)) {
                 g_catSub[g_mainCat] = s;
                 g_tab = cat.subs[s].pageId;
-                g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_colorDragMode = 0;
+                g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_colorDragMode = 0;
                 CancelNumericEdit();
             }
             curX += tw + 14.f;
@@ -7179,7 +9167,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Text(g, kbuf, RectF(kx + 6.f, cy, kw - 12.f, 36.f), *pBind ? TextC() : ValueC(), g_fontS, true);
         if (Clicked(kx, cy, kw, 36.f)) {
             bool was = *pBind;
-            g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false;
+            g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false;
             *pBind = !was;
             *pMode = 4;
         }
@@ -7210,6 +9198,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sec(T(L"手感", L"手感", L"Weapon Tuning"));
         Tog(T(L"无后坐力", L"無後座力", L"No Recoil"), &C.noRecoil);
         Tog(T(L"无扩散", L"無擴散", L"No Spread"), &C.noSpread);
+        Tog(T(L"强改全自动 (半自动/点射改连发)", L"強改全自動 (半自動/點射改連發)", L"Force Full-Auto"), &C.forceFullAuto);
         SldR(T(L"伤害倍率", L"傷害倍率", L"Damage Multiplier"), &C.weaponDamage, 0.1f, 50.f, L"x%.2f");
         SldR(T(L"射速倍率", L"射速倍率", L"Fire Rate Multiplier"), &C.weaponFireRate, 0.2f, 10.f, L"x%.2f");
         SldR(T(L"换弹速度", L"換彈速度", L"Reload Speed"), &C.weaponReload, 0.2f, 10.f, L"x%.2f");
@@ -7232,13 +9221,53 @@ static void DrawMenu(Graphics& g, int w, int h) {
             Text(g, kbuf, RectF(kx + 6.f, cy, kw - 12.f, kh), g_bindRefillKey ? TextC() : (C.refillKey > 0 ? ValueC() : DimC()), g_fontS, true);
             if (Clicked(kx, cy, kw, kh)) {
                 bool was = g_bindRefillKey;
-                g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = !was;
+                g_bindAimKey = false; g_bindBtKey = false; g_bindTpKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_bindRefillKey = !was;
             }
             cy += rowB;
         }
         Sec(T(L"元素", L"元素", L"Elements"));
         Tog(T(L"覆盖元素触发概率", L"覆蓋元素觸發機率", L"Override Element Proc Chance"), &C.elemOverride);
         Sld(T(L"元素触发概率", L"元素觸發機率", L"Element Proc Chance"), &C.elemChancePct, 0.f, 100.f, L"%.0f%%");
+        // Right column: Melee Weapon & Melee Ability + Zero Cooldown
+        {
+            float rx = cx + 520.f;
+            float rw = (x + mw - 22.f) - rx;
+            if (rw > 200.f) {
+                float ry = contentTop;
+                FillRound(g, RectF(rx, ry, rw, 250.f), 10.f, Color(255, 24, 27, 38));
+                StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, 249.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+                Text(g, T(L"近战武器直选", L"近戰武器直選", L"Melee Weapon"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+                static const wchar_t* kMwSC[4] = { L"小刀 (Knife)", L"砍刀 (Machete)", L"消防斧 (Fire Axe)", L"灭火器 (Extinguisher)" };
+                static const wchar_t* kMwTC[4] = { L"小刀 (Knife)", L"砍刀 (Machete)", L"消防斧 (Fire Axe)", L"滅火器 (Extinguisher)" };
+                static const wchar_t* kMwEN[4] = { L"Knife", L"Machete", L"Fire Axe", L"Extinguisher" };
+                static bool s_mwSel[4] = {};
+                float mcy = ry + 42.f;
+                for (int i = 0; i < 4; ++i) {
+                    SelectButton(g, rx + 14.f, mcy, rw - 28.f, T(kMwSC[i], kMwTC[i], kMwEN[i]), C.meleeWeaponSel == i, &s_mwSel[i]);
+                    if (s_mwSel[i]) { s_mwSel[i] = false; C.meleeWeaponSel = i; }
+                    mcy += 40.f;
+                }
+                Button(g, rx + 14.f, mcy + 2.f, rw - 28.f, T(L"装备选中近战武器", L"裝備選中近戰武器", L"Equip Melee Weapon"), &g_meleeWpnApply);
+
+                float ay = ry + 262.f;
+                FillRound(g, RectF(rx, ay, rw, 294.f), 10.f, Color(255, 24, 27, 38));
+                StrokeRound(g, RectF(rx + 0.5f, ay + 0.5f, rw - 1.f, 293.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+                Text(g, T(L"近战技能与零冷却", L"近戰技能與零冷卻", L"Melee Ability & No CD"), RectF(rx + 14.f, ay + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+                static const wchar_t* kMaSC[4] = { L"无技能 (None)", L"震地猛击 (Ground Slam)", L"疾风斩 (Wind Slash)", L"冰霜喷射 (Freeze Spray)" };
+                static const wchar_t* kMaTC[4] = { L"無技能 (None)", L"震地猛擊 (Ground Slam)", L"疾風斬 (Wind Slash)", L"冰霜噴射 (Freeze Spray)" };
+                static const wchar_t* kMaEN[4] = { L"None", L"Ground Slam", L"Wind Slash", L"Freeze Spray" };
+                static bool s_maSel[4] = {};
+                float acy = ay + 42.f;
+                for (int i = 0; i < 4; ++i) {
+                    SelectButton(g, rx + 14.f, acy, rw - 28.f, T(kMaSC[i], kMaTC[i], kMaEN[i]), C.meleeAbilitySel == i, &s_maSel[i]);
+                    if (s_maSel[i]) { s_maSel[i] = false; C.meleeAbilitySel = i; }
+                    acy += 40.f;
+                }
+                Button(g, rx + 14.f, acy + 2.f, rw - 28.f, T(L"应用选中近战技能", L"套用選中近戰技能", L"Apply Melee Ability"), &g_meleeAbilApply);
+                acy += 44.f;
+                Toggle(g, rx + 14.f, acy, rw - 28.f, T(L"近战挥刀 / 技能零冷却", L"近戰揮刀 / 技能零冷卻", L"Melee & Ability No CD"), &C.meleeNoCd);
+            }
+        }
     } else if (g_tab == 4) {
         Sec(T(L"敌人属性", L"敵人屬性", L"Enemy Stats"));
         NumRE(T(L"僵尸血量倍率 (上限9999999)", L"殭屍血量倍率 (上限9999999)", L"Zombie HP Mul (Max 9999999)"), &C.zombieHpMul, 0.1f, 9999999.f, 1.f);
@@ -7262,6 +9291,68 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sec(T(L"战利品", L"戰利品", L"Drops"));
         Tog(T(L"覆盖僵尸 Buff 掉落概率", L"覆蓋殭屍 Buff 掉落機率", L"Override Power-Up Drop Rate"), &C.buffDropOverride);
         Sld(T(L"Buff 掉落概率", L"Buff 掉落機率", L"Power-Up Drop Chance"), &C.buffDropPct, 0.f, 100.f, L"%.0f%%");
+        // Right column: Black Hole Magnet + Ghost Invisibility
+        {
+            float rx = cx + 520.f;
+            float rw = (x + mw - 22.f) - rx;
+            if (rw > 200.f) {
+                float ry = contentTop;
+                float mCardH = lockedCtrl ? 182.f : 316.f;
+                FillRound(g, RectF(rx, ry, rw, mCardH), 10.f, Color(255, 24, 27, 38));
+                StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, mCardH - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+                Text(g, T(L"黑洞吸怪 (普怪 + 精英/Boss)", L"黑洞吸怪 (普怪 + 菁英/Boss)", L"Black Hole Magnet"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+                float mcy = ry + 42.f;
+                if (lockedCtrl) {
+                    C.magnetOn = false;
+                    DrawAntiCrashNotice(g, rx + 14.f, mcy, rw - 28.f); mcy += 42.f;
+                    LockedToggle(g, rx + 14.f, mcy, rw - 28.f, T(L"开启黑洞吸怪", L"開啟黑洞吸怪", L"Enable Black Hole Magnet")); mcy += 44.f;
+                    TextWrap(g, T(L"防崩溃已锁定黑洞吸怪功能。", L"防崩潰已鎖定黑洞吸怪功能。", L"Locked by Host Anti-Crash."),
+                             RectF(rx + 14.f, mcy, rw - 28.f, 40.f), DimC(), g_fontS);
+                } else {
+                    Toggle(g, rx + 14.f, mcy, rw - 28.f, T(L"开启黑洞吸怪", L"開啟黑洞吸怪", L"Enable Magnet"), &C.magnetOn); mcy += rowT;
+                    const wchar_t* mModes[2] = {
+                        T(L"玩家正前方", L"玩家正前方", L"Player Front"),
+                        T(L"准星落点(30m)", L"準星落點(30m)", L"Crosshair(30m)")
+                    };
+                    SegmentedRow(g, rx + 14.f, mcy, rw - 28.f, mModes, 2, &C.magnetMode, 36.f); mcy += 42.f;
+                    SliderReset(g, rx + 14.f, mcy, rw - 28.f, T(L"吸怪距离", L"吸怪距離", L"Pull Distance"), &C.magnetDist, 3.f, 15.f, L"%.1fm", 6.f); mcy += rowS;
+                    Toggle(g, rx + 14.f, mcy, rw - 28.f, T(L"吸怪时自动冻结 (防咬)", L"吸怪時自動凍結 (防咬)", L"Auto-Freeze While Pulling"), &C.magnetAutoFreeze); mcy += rowT;
+                    // Optional hold hotkey
+                    wchar_t mkbuf[64];
+                    if (g_bindMagnetKey) {
+                        swprintf(mkbuf, 64, T(L"按任意键 (DEL清除)...", L"按任意鍵 (DEL清除)...", L"Press key (DEL clear)..."));
+                    } else if (C.magnetKey > 0) {
+                        swprintf(mkbuf, 64, T(L"按住吸怪键: [%ls] (松开停)", L"按住吸怪鍵: [%ls] (鬆開停)", L"Hold Key: [%ls]"), VkDisplayName(C.magnetKey));
+                    } else {
+                        swprintf(mkbuf, 64, T(L"按住键: 未绑定 (开启即常驻)", L"按住鍵: 未綁定 (開啟即常駐)", L"Hold Key: Unbound (Always)"));
+                    }
+                    bool mkhov = MouseIn(rx + 14.f, mcy, rw - 28.f, 36.f);
+                    FillRound(g, RectF(rx + 14.f, mcy, rw - 28.f, 36.f), 8.f, g_bindMagnetKey ? Color(255, 190, 95, 45) : (mkhov ? Color(255, 58, 62, 88) : Color(255, 34, 38, 54)));
+                    StrokeRound(g, RectF(rx + 14.5f, mcy + 0.5f, rw - 29.f, 35.f), 8.f, g_bindMagnetKey ? ValueC() : Color(140, 145, 165, 220), 1.2f);
+                    Text(g, mkbuf, RectF(rx + 20.f, mcy, rw - 40.f, 36.f), g_bindMagnetKey ? TextC() : (C.magnetKey > 0 ? ValueC() : DimC()), g_fontS, true);
+                    if (Clicked(rx + 14.f, mcy, rw - 28.f, 36.f)) {
+                        bool was = g_bindMagnetKey;
+                        g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindDashKey = false;
+                        g_bindMagnetKey = !was;
+                    }
+                    mcy += 42.f;
+                    TextWrap(g, T(L"主线程安全拉取普通池僵尸与精英/Boss，关闭即自动解冻恢复。",
+                                  L"主執行緒安全拉取普通池殭屍與菁英/Boss，關閉即自動解凍恢復。",
+                                  L"Pulls swarm & elites safely on main thread; auto-restores on OFF."),
+                             RectF(rx + 14.f, mcy, rw - 28.f, 44.f), DimC(), g_fontS);
+                }
+
+                float gy = ry + mCardH + 14.f;
+                FillRound(g, RectF(rx, gy, rw, 154.f), 10.f, Color(255, 24, 27, 38));
+                StrokeRound(g, RectF(rx + 0.5f, gy + 0.5f, rw - 1.f, 153.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+                Text(g, T(L"僵尸隐身 (无仇恨 / Ghost)", L"殭屍隱身 (無仇恨 / Ghost)", L"Ghost Invisibility (No Aggro)"), RectF(rx + 14.f, gy + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+                Toggle(g, rx + 14.f, gy + 44.f, rw - 28.f, T(L"开启僵尸隐身", L"開啟殭屍隱身", L"Enable Ghost Invisibility"), &C.ghostInvis);
+                TextWrap(g, T(L"普通尸潮、精英怪与 Boss 均忽略本机玩家；关闭后立即恢复正常仇恨。",
+                              L"普通屍潮、菁英怪與 Boss 均忽略本機玩家；關閉後立即恢復正常仇恨。",
+                              L"Normal horde, elites & bosses ignore local player; restores cleanly on OFF."),
+                         RectF(rx + 14.f, gy + 90.f, rw - 28.f, 54.f), DimC(), g_fontS);
+            }
+        }
     } else if (g_tab == 5) {
         Sec(T(L"波次", L"波次", L"Wave Settings"));
         Tog(T(L"覆盖波次参数", L"覆蓋波次參數", L"Override Wave Caps"), &C.waveCapOn);
@@ -7525,18 +9616,19 @@ static void DrawMenu(Graphics& g, int w, int h) {
         GunSnapshot gsnap;
         CopyGunSnapshot(&gsnap);
         Sec(T(L"枪械库 (点击预览 / 右侧确认拿取)", L"槍械庫 (點擊預覽 / 右側確認拿取)", L"Weapons (Select to Preview, Confirm Right)"));
-        // 2-category selector: Vanilla Guns | Modded Guns
-        float gCatW = (colW - 8.f) * 0.5f;
-        wchar_t gCatLb[2][64];
-        swprintf(gCatLb[0], 64, T(L"%ls原版枪械 (%d)", L"%ls原版槍械 (%d)", L"%lsVanilla Guns (%d)"), g_gunCat == 0 ? L"● " : L"", (int)gsnap.vanilla.size());
-        swprintf(gCatLb[1], 64, T(L"%ls模组枪械 (%d)", L"%ls模組槍械 (%d)", L"%lsModded Guns (%d)"),  g_gunCat == 1 ? L"● " : L"", (int)gsnap.modded.size());
-        for (int c = 0; c < 2; ++c) {
-            Button(g, cx + c * (gCatW + 8.f), cy, gCatW, gCatLb[c], &g_gunCatBtn[c]);
+        // 3-category top row: Vanilla vs Modded vs Wonder Weapons
+        float gCatW = (colW - 12.f) / 3.f;
+        wchar_t gCatLb[3][64];
+        swprintf(gCatLb[0], 64, T(L"%ls原版(%d)", L"%ls原版(%d)", L"%lsVanilla(%d)"), g_gunCat == 0 ? L"● " : L"", (int)gsnap.vanilla.size());
+        swprintf(gCatLb[1], 64, T(L"%ls模组(%d)", L"%ls模組(%d)", L"%lsModded(%d)"),  g_gunCat == 1 ? L"● " : L"", (int)gsnap.modded.size());
+        swprintf(gCatLb[2], 64, T(L"%ls奇迹(%d)", L"%ls奇蹟(%d)", L"%lsWonder(%d)"),  g_gunCat == 2 ? L"● " : L"", (int)gsnap.wonder.size());
+        for (int c = 0; c < 3; ++c) {
+            Button(g, cx + c * (gCatW + 6.f), cy, gCatW, gCatLb[c], &g_gunCatBtn[c]);
             if (g_gunCatBtn[c]) { g_gunCatBtn[c] = false; g_gunCat = c; g_gunPage = 0; g_gunSel = 0; }
         }
         cy += rowB;
 
-        const std::vector<GunEntry>& glist = (g_gunCat == 0) ? gsnap.vanilla : gsnap.modded;
+        const std::vector<GunEntry>& glist = (g_gunCat == 0) ? gsnap.vanilla : ((g_gunCat == 1) ? gsnap.modded : gsnap.wonder);
         int gtotal = (int)glist.size();
         const int gper = 9;
         int gpages = (gtotal + gper - 1) / gper; if (gpages < 1) gpages = 1;
@@ -7590,8 +9682,9 @@ static void DrawMenu(Graphics& g, int w, int h) {
             if (gtotal > 0 && g_gunSel < gtotal) {
                 const auto& cur = glist[g_gunSel];
                 Text(g, Widen(cur.name).c_str(), RectF(rx + 16, ry + 54, rw - 32, 34), TextC(), g_fontB);
-                Text(g, cur.isMod ? T(L"来源    模组枪械 (自动识别)", L"來源    模組槍械 (自動識別)", L"Source  Modded Gun (Auto)")
-                                  : T(L"来源    原版枪械", L"來源    原版槍械", L"Source  Vanilla Gun"),
+                Text(g, cur.isWonder ? T(L"来源    奇迹武器 (Wonder Weapon)", L"來源    奇蹟武器 (Wonder Weapon)", L"Source  Wonder Weapon")
+                                     : (cur.isMod ? T(L"来源    模组枪械 (自动识别)", L"來源    模組槍械 (自動識別)", L"Source  Modded Gun (Auto)")
+                                                  : T(L"来源    原版枪械", L"來源    原版槍械", L"Source  Vanilla Gun")),
                      RectF(rx + 16, ry + 94, rw - 32, 24), ValueC(), g_fontSB);
                 wchar_t info[160];
                 swprintf(info, 160, T(L"类型    %ls (%d)", L"類型    %ls (%d)", L"Class   %ls (%d)"), GunClassLabel(cur.gunClass), cur.gunClass);
@@ -7637,6 +9730,8 @@ static void DrawMenu(Graphics& g, int w, int h) {
             g_bindBtKey = false;
             g_bindRefillKey = false;
             g_bindTpKey = false;
+            g_bindMagnetKey = false;
+            g_bindDashKey = false;
             g_colorPickIdx = -1;
             g_colorDragMode = 0;
             g_dragRow = -1;
@@ -7836,11 +9931,8 @@ static void DrawMenu(Graphics& g, int w, int h) {
         Sec(T(L"飞天与穿墙", L"飛天與穿牆", L"Fly & Noclip"));
         if (!g_mpIsHost && g_hostPolicyAntiFly) {
             C.fly = false;
-            FillRound(g, RectF(cx, cy, colW, 38.f), 8.f, Color(255, 62, 26, 30));
-            StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 37.f), 8.f, Color(220, 255, 110, 110), 1.2f);
-            Text(g, T(L"房主已开启「防飞」：非房主禁止使用起飞功能", L"房主已開啟「防飛」：非房主禁止使用起飛功能", L"Host Anti-Fly active: Fly is disabled for non-host"),
-                 RectF(cx + 12.f, cy, colW - 24.f, 38.f), Color(255, 255, 170, 170), g_fontS, true);
-            cy += 44.f;
+            DrawAntiFlyNotice(g, cx, cy, colW); cy += 42.f;
+            LockedToggle(g, cx, cy, colW, T(L"飞天 (PgUp 上飞 / PgDn 下飞)", L"飛天 (PgUp 上飛 / PgDn 下飛)", L"Fly (PgUp Up / PgDn Down)")); cy += rowT;
         } else {
             Tog(T(L"飞天 (PgUp 上飞 / PgDn 下飞)", L"飛天 (PgUp 上飛 / PgDn 下飛)", L"Fly (PgUp Up / PgDn Down)"), &C.fly);
         }
@@ -7978,7 +10070,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         if (rw > 200.f) {
             float ry = contentTop;
             bool showNonHostWarn = (!g_mpIsHost && g_nonHostWarnUntil > GetTickCount());
-            float hpCardH = showNonHostWarn ? 284.f : 244.f;
+            float hpCardH = showNonHostWarn ? 298.f : 258.f;
             FillRound(g, RectF(rx, ry, rw, hpCardH), 10.f, Color(255, 24, 27, 38));
             StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, hpCardH - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
             Text(g, T(L"房主防护 (仅房主生效)", L"房主防護 (僅房主生效)", L"Host Protections"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
@@ -8001,10 +10093,10 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 Text(g, wmsg, RectF(rx + 20.f, pcy, rw - 40.f, 34.f), Color(255, 255, 195, 180), g_fontS, true);
                 pcy += 40.f;
             }
-            TextWrap(g, T(L"通过 Steam 大厅实时下发：\n• 防飞：禁止非房主使用起飞\n• 防崩溃：灰化禁用非房主「敌人召唤」「一击必杀/定住/自动清场/立即清光」及「玩家页」全部功能",
-                          L"透過 Steam 大廳即時下發：\n• 防飛：禁止非房主使用起飛\n• 防崩潰：灰化停用非房主「敵人召喚」「一擊必殺/定住/自動清場/立即清光」及「玩家頁」全部功能",
-                          L"Synced via Steam Lobby:\n• Anti-Fly: blocks non-host fly\n• Anti-Crash: greys out Summon, Enemy Controls & all Players tab actions"),
-                     RectF(rx + 14.f, pcy, rw - 28.f, 100.f), DimC(), g_fontS);
+            TextWrap(g, T(L"通过 Steam 大厅实时下发：\n• 防飞：禁用非房主飞天、无限冲刺/多段跳、跳跃/重力与传送\n• 防崩溃：禁用非房主召唤、控怪/吸怪、主动刷Buff、直通Boss与玩家控制（保留世界透视）",
+                          L"透過 Steam 大廳即時下發：\n• 防飛：停用非房主飛天、無限衝刺/多段跳、跳躍/重力與傳送\n• 防崩潰：停用非房主召喚、控怪/吸怪、主動刷Buff、直通Boss與玩家控制（保留世界透視）",
+                          L"Synced via Steam Lobby:\n• Anti-Fly: blocks fly, air-dash/multi-jump, jump/gravity & teleport\n• Anti-Crash: blocks Summon, Enemy/Magnet, Buff Spawn, Boss Entry & Players (World ESP kept)"),
+                     RectF(rx + 14.f, pcy, rw - 28.f, 114.f), DimC(), g_fontS);
 
             // Right column Bottom: Third Person Camera + Local 3D Body + Distance + FOV + Custom Hotkey
             float ty = ry + hpCardH + 14.f;
@@ -8029,12 +10121,345 @@ static void DrawMenu(Graphics& g, int w, int h) {
                 Text(g, kbuf, RectF(rx + 20.f, tcy, rw - 40.f, 36.f), g_bindTpKey ? TextC() : (C.tpKey > 0 ? ValueC() : DimC()), g_fontS, true);
                 if (Clicked(rx + 14.f, tcy, rw - 28.f, 36.f)) {
                     bool was = g_bindTpKey;
-                    g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = !was;
+                    g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindMagnetKey = false; g_bindDashKey = false; g_bindTpKey = !was;
                 }
                 tcy += 44.f;
             }
             SliderReset(g, rx + 14.f, tcy, rw - 28.f, T(L"视角距离 (拉远/拉近)", L"視角距離 (拉遠/拉近)", L"Camera Distance"), &C.tpDist, 1.f, 12.f, L"%.1fm", 3.8f); tcy += rowS;
             SliderReset(g, rx + 14.f, tcy, rw - 28.f, T(L"第三视角 FOV", L"第三視角 FOV", L"Third-Person FOV"), &C.tpFov, 45.f, 120.f, L"%.0f°", 95.f);
+        }
+    } else if (g_tab == 15) {
+        // ---- Tab 15: Active Buff Spawner (主动 Buff) ----
+        Sec(T(L"选择主动 Buff (7 种原版 Power-Up)", L"選擇主動 Buff (7 種原版 Power-Up)", L"Select Power-Up (7 Types)"));
+        if (C.buffSel < 0 || C.buffSel > 6) C.buffSel = 0;
+        static bool s_buffSelBtn[7] = {};
+        for (int i = 0; i < 7; ++i) {
+            wchar_t lb[128];
+            swprintf(lb, 128, L"%ls%d. %ls", C.buffSel == i ? L"▸ " : L"", i + 1, BuffKindLabel(i));
+            SelectButton(g, cx, cy, colW, lb, C.buffSel == i, &s_buffSelBtn[i]);
+            if (s_buffSelBtn[i]) { s_buffSelBtn[i] = false; C.buffSel = i; }
+            cy += rowB;
+        }
+        float rx = cx + 520.f;
+        float rw = (x + mw - 22.f) - rx;
+        if (rw > 200.f) {
+            float ry = contentTop;
+            bool lockedAc = (!g_mpIsHost && g_hostPolicyAntiCrash);
+            float card1H = lockedAc ? 270.f : 230.f;
+            FillRound(g, RectF(rx, ry, rw, card1H), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, card1H - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"主动释放 Buff", L"主動釋放 Buff", L"Spawn / Trigger Buff"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            Text(g, BuffKindLabel(C.buffSel), RectF(rx + 14.f, ry + 42.f, rw - 28.f, 24.f), ValueC(), g_fontSB);
+            float bcy = ry + 74.f;
+            if (lockedAc) {
+                DrawAntiCrashNotice(g, rx + 14.f, bcy, rw - 28.f); bcy += 42.f;
+                LockedButton(g, rx + 14.f, bcy, rw - 28.f, T(L"在脚下生成掉落 Buff", L"在腳下生成掉落 Buff", L"Drop Buff at Feet")); bcy += rowB;
+                LockedButton(g, rx + 14.f, bcy, rw - 28.f, T(L"直接生效此 Buff", L"直接生效此 Buff", L"Instant Trigger Buff")); bcy += rowB;
+            } else {
+                Button(g, rx + 14.f, bcy, rw - 28.f, T(L"在脚下生成掉落 Buff", L"在腳下生成掉落 Buff", L"Drop Buff at Feet"), &g_buffDropFire); bcy += rowB;
+                Button(g, rx + 14.f, bcy, rw - 28.f, T(L"直接生效此 Buff", L"直接生效此 Buff", L"Instant Trigger Buff"), &g_buffInstantFire); bcy += rowB;
+            }
+            TextWrap(g, T(L"严格主线程调用原版生成/生效逻辑，联机房主防崩溃可拦截。",
+                          L"嚴格主執行緒呼叫原版生成/生效邏輯，連線房主防崩潰可攔截。",
+                          L"Runs safely on main thread via native APIs; guarded by Host Anti-Crash."),
+                     RectF(rx + 14.f, bcy + 4.f, rw - 28.f, 52.f), DimC(), g_fontS);
+
+            float my = ry + card1H + 14.f;
+            FillRound(g, RectF(rx, my, rw, 142.f), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, my + 0.5f, rw - 1.f, 141.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"场上掉落 Buff 吸附", L"場上掉落 Buff 吸附", L"Ground Power-Up Magnet"), RectF(rx + 14.f, my + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            Button(g, rx + 14.f, my + 44.f, rw - 28.f, T(L"一键吸附场上所有掉落 Buff", L"一鍵吸附場上所有掉落 Buff", L"Pull All Ground Power-Ups"), &g_buffMagnetFire);
+            TextWrap(g, T(L"将地图上当前全部存活的掉落 Buff 拉到脚下拾取。",
+                          L"將地圖上目前全部存活的掉落 Buff 拉到腳下拾取。",
+                          L"Pulls every active ground Power-Up drop right to your feet."),
+                     RectF(rx + 14.f, my + 90.f, rw - 28.f, 44.f), DimC(), g_fontS);
+        }
+    } else if (g_tab == 16) {
+        // ---- Tab 16: Parkour (机动强化) ----
+        bool lockedFly = (!g_mpIsHost && g_hostPolicyAntiFly);
+        Sec(T(L"空中机动与跳跃重力", L"空中機動與跳躍重力", L"Air Mobility & Gravity"));
+        if (lockedFly) {
+            C.infAirDash = false; C.infDoubleJump = false; C.jumpMul = 1.f; C.gravityMul = 1.f;
+            DrawAntiFlyNotice(g, cx, cy, colW); cy += 42.f;
+            LockedToggle(g, cx, cy, colW, T(L"无限空中冲刺 / 零冷却", L"無限空中衝刺 / 零冷卻", L"Infinite Air Dash / No CD")); cy += rowT;
+            LockedToggle(g, cx, cy, colW, T(L"无限多段跳", L"無限多段跳", L"Infinite Multi-Jump")); cy += rowT;
+            LockedSlider(g, cx, cy, colW, T(L"跳跃高度倍率", L"跳躍高度倍率", L"Jump Height Multiplier"), L"x1.00"); cy += rowS;
+            LockedSlider(g, cx, cy, colW, T(L"重力倍率 (越低越飘)", L"重力倍率 (越低越飄)", L"Gravity Multiplier"), L"x1.00"); cy += rowS;
+        } else {
+            Tog(T(L"无限空中冲刺 / 零冷却", L"無限空中衝刺 / 零冷卻", L"Infinite Air Dash / No CD"), &C.infAirDash);
+            // Dash activation keybind row (default V, works with menu closed)
+            {
+                wchar_t dbuf[64];
+                if (g_bindDashKey) {
+                    swprintf(dbuf, 64, T(L"冲刺触发键: 请按下按键 (ESC取消)...", L"衝刺觸發鍵: 請按下按鍵 (ESC取消)...", L"Dash Key: Press key (ESC cancel)..."));
+                } else {
+                    swprintf(dbuf, 64, T(L"冲刺触发键: [%ls] (关菜单按住/点按触发)", L"衝刺觸發鍵: [%ls] (關選單點按觸發)", L"Dash Hotkey: [%ls] (Press to Dash)"), VkDisplayName(C.dashKey));
+                }
+                bool dhov = MouseIn(cx, cy, colW, 36.f);
+                FillRound(g, RectF(cx, cy, colW, 36.f), 8.f, g_bindDashKey ? Color(255, 190, 95, 45) : (dhov ? Color(255, 58, 62, 88) : Color(255, 34, 38, 54)));
+                StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 35.f), 8.f, g_bindDashKey ? ValueC() : Color(140, 145, 165, 220), 1.2f);
+                Text(g, dbuf, RectF(cx + 12.f, cy, colW - 24.f, 36.f), g_bindDashKey ? TextC() : ValueC(), g_fontS, true);
+                if (Clicked(cx, cy, colW, 36.f)) {
+                    bool was = g_bindDashKey;
+                    g_bindAimKey = false; g_bindBtKey = false; g_bindRefillKey = false; g_bindTpKey = false; g_bindMagnetKey = false;
+                    g_bindDashKey = !was;
+                }
+                cy += 42.f;
+            }
+            Tog(T(L"无限多段跳 (无需拿卡牌立即生效)", L"無限多段跳 (無需拿卡牌立即生效)", L"Infinite Multi-Jump (No Card Needed)"), &C.infDoubleJump);
+            SldR(T(L"跳跃高度倍率", L"跳躍高度倍率", L"Jump Height Multiplier"), &C.jumpMul, 0.5f, 5.f, L"x%.2f", 1.f);
+            SldR(T(L"重力倍率 (越低越飘)", L"重力倍率 (越低越飄)", L"Gravity Multiplier"), &C.gravityMul, 0.1f, 2.f, L"x%.2f", 1.f);
+        }
+        Sec(T(L"跑酷动作解锁", L"跑酷動作解鎖", L"Parkour Moves"));
+        Tog(T(L"解锁全跑酷动作 (滑铲 / 蹬墙跑 / 砸地)", L"解鎖全跑酷動作 (滑鏟 / 蹬牆跑 / 砸地)", L"Unlock All Parkour (Slide / WallRun / Slam)"), &C.unlockAllParkour);
+
+        float rx = cx + 520.f;
+        float rw = (x + mw - 22.f) - rx;
+        if (rw > 200.f) {
+            float ry = contentTop;
+            FillRound(g, RectF(rx, ry, rw, 290.f), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, 289.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"机动强化说明", L"機動強化說明", L"Parkour Notes"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            FillRound(g, RectF(rx + 14.f, ry + 40.f, rw - 28.f, 1.f), 0.5f, Color(75, 255, 255, 255));
+            TextWrap(g, T(L"• 无限空中冲刺：动态挂载原版 Hamuno 冲刺组件，关菜单按冲刺触发键（默认 V）即可沿移动/视角方向空中连冲。\n• 无限多段跳 & 全跑酷解锁：直接激活 HamunoPlayer 根对象组件，无需抽到对应强化牌即可使用，关闭即按实际持卡还原。\n• 重力倍率与「飞天模式」完全兼容；卸载或关闭 100% 还原基线。",
+                          L"• 無限空中衝刺：動態掛載原版 Hamuno 衝刺組件，關選單按衝刺觸發鍵（預設 V）即可沿移動/視角方向空中連衝。\n• 無限多段跳 & 全跑酷解鎖：直接啟動 HamunoPlayer 根物件組件，無需抽到對應強化牌即可使用，關閉即按實際持卡還原。\n• 重力倍率與「飛天模式」完全相容；卸載或關閉 100% 還原基線。",
+                          L"• Infinite Air Dash attaches native Hamuno Dash on HamunoPlayer; press Dash key (default V) in-game to air-dash with zero CD.\n• Multi-Jump & Unlock All Parkour work immediately without owning cards and restore to owned card state on OFF.\n• Gravity multiplier is Fly-mode compatible and restores 100% on OFF / END."),
+                     RectF(rx + 14.f, ry + 50.f, rw - 28.f, 228.f), DimC(), g_fontS);
+        }
+    } else if (g_tab == 17) {
+        // ---- Tab 17: World ESP (世界透视 — non-hosts always keep!) ----
+        Sec(T(L"世界透视总控", L"世界透視總控", L"World ESP Master"));
+        Tog(T(L"开启世界透视 (纯 C++ 投影)", L"開啟世界透視 (純 C++ 投影)", L"Enable World ESP"), &C.wesp);
+        Tog(T(L"显示距离 (米)", L"顯示距離 (公尺)", L"Show Distance (m)"), &C.wespDist);
+        SldR(T(L"最大显示距离", L"最大顯示距離", L"Max Distance"), &C.wespMaxDist, 20.f, 300.f, L"%.0fm", 120.f);
+        Sec(T(L"透视分类 (默认关闭墙枪/贩卖机防杂乱)", L"透視分類 (預設關閉牆槍/販賣機防雜亂)", L"Categories"));
+        Tog(T(L"神秘箱 (Mystery Box)", L"神秘箱 (Mystery Box)", L"Mystery Box"), &C.wespMysteryBox);
+        Tog(T(L"电闸 (Power Switch)", L"電閘 (Power Switch)", L"Power Switch"), &C.wespPower);
+        Tog(T(L"特长机 (Perk Machine)", L"特長機 (Perk Machine)", L"Perk Machines"), &C.wespPerk);
+        Tog(T(L"升级台 (Upgrade Station)", L"升級台 (Upgrade Station)", L"Upgrade Station"), &C.wespUpgrade);
+        Tog(T(L"场上掉落 Buff (Power-Up)", L"場上掉落 Buff (Power-Up)", L"Ground Power-Ups"), &C.wespPowerUp);
+        Tog(T(L"彩蛋任务道具 (电话/祭坛/Boss入口)", L"彩蛋任務道具 (電話/祭壇/Boss入口)", L"Quest / Phone / Altar / Boss"), &C.wespQuest);
+        Tog(T(L"墙枪 (Wall Buy · 默认关)", L"牆槍 (Wall Buy · 預設關)", L"Wall Buys (Default Off)"), &C.wespWallBuy);
+        Tog(T(L"贩卖机 (Vending · 默认关)", L"販賣機 (Vending · 預設關)", L"Vending Machines (Default Off)"), &C.wespVending);
+
+        WorldSnapshot wsnap;
+        CopyWorldSnapshot(&wsnap);
+        float rx = cx + 520.f;
+        float rw = (x + mw - 22.f) - rx;
+        if (rw > 200.f) {
+            static const int kLegRgb[WC_COUNT] = { 0xFFD84A, 0xFF8C32, 0x38BDF8, 0xC68BFF, 0x48FF8A, 0xFF66B2, 0xB8C8E0, 0x38F2C8 };
+            float ry = contentTop;
+            FillRound(g, RectF(rx, ry, rw, 430.f), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, 429.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"当前地图扫描统计", L"目前地圖掃描統計", L"Live Map Scan Summary"), RectF(rx + 14.f, ry + 12.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            FillRound(g, RectF(rx + 14.f, ry + 40.f, rw - 28.f, 1.f), 0.5f, Color(75, 255, 255, 255));
+            float ly = ry + 50.f;
+            for (int c = 0; c < WC_COUNT; ++c) {
+                SolidBrush dotBr(RgbColor(kLegRgb[c], 255));
+                g.FillEllipse(&dotBr, (REAL)(rx + 16.f), (REAL)(ly + 8.f), (REAL)10.f, (REAL)10.f);
+                Text(g, WorldCatLabel(c), RectF(rx + 34.f, ly, rw - 110.f, 26.f), WorldCatEnabled(c) ? TextC() : DimC(), g_fontS);
+                wchar_t cbuf[32]; swprintf(cbuf, 32, L"%d", wsnap.counts[c]);
+                Text(g, cbuf, RectF(rx + rw - 74.f, ly, 58.f, 26.f), ValueC(), g_fontSB, false, true);
+                ly += 32.f;
+            }
+            Button(g, rx + 14.f, ly + 10.f, rw - 28.f, T(L"立即重新扫描场景", L"立即重新掃描場景", L"Rescan World Now"), &g_worldRescanFire);
+            TextWrap(g, T(L"复用 Seqlock VP 矩阵纯 C++ 投影，不掉 1% Low 帧；联机客机始终保留世界透视。",
+                          L"複用 Seqlock VP 矩陣純 C++ 投影，不掉 1% Low 幀；連線客機始終保留世界透視。",
+                          L"Pure C++ Seqlock VP projection (zero stutter). Always allowed for non-hosts."),
+                     RectF(rx + 14.f, ly + 56.f, rw - 28.f, 60.f), DimC(), g_fontS);
+        }
+    } else if (g_tab == 18) {
+        // ---- Tab 18: Teleport & Quests (传送与彩蛋) ----
+        WorldSnapshot wsnap;
+        CopyWorldSnapshot(&wsnap);
+        Sec(T(L"场景目标列表 (左选目标 → 右侧传送/交互)", L"場景目標列表 (左選目標 → 右側傳送/互動)", L"World Targets (Select Left -> Action Right)"));
+        float fW = (colW - 18.f) / 4.f;
+        const wchar_t* fLb[4] = {
+            T(L"全部", L"全部", L"All"),
+            T(L"设施", L"設施", L"Machines"),
+            T(L"任务", L"任務", L"Quest"),
+            T(L"墙枪", L"牆槍", L"Wall/Vend")
+        };
+        for (int f = 0; f < 4; ++f) {
+            wchar_t fb[40]; swprintf(fb, 40, L"%ls%ls", g_worldCatFilter == f ? L"● " : L"", fLb[f]);
+            Button(g, cx + f * (fW + 6.f), cy, fW, fb, &g_worldCatBtn[f]);
+            if (g_worldCatBtn[f]) { g_worldCatBtn[f] = false; g_worldCatFilter = f; g_worldPage = 0; g_worldSel = 0; }
+        }
+        cy += rowB;
+
+        std::vector<WorldEntry> filtered;
+        filtered.reserve(wsnap.items.size());
+        for (const auto& it : wsnap.items) {
+            if (!it.active) continue;
+            bool ok = false;
+            if (g_worldCatFilter == 0) ok = true;
+            else if (g_worldCatFilter == 1) ok = (it.cat == WC_MYSTERY_BOX || it.cat == WC_POWER || it.cat == WC_PERK || it.cat == WC_UPGRADE || it.cat == WC_POWERUP);
+            else if (g_worldCatFilter == 2) ok = (it.cat == WC_QUEST);
+            else if (g_worldCatFilter == 3) ok = (it.cat == WC_WALLBUY || it.cat == WC_VENDING);
+            if (ok) filtered.push_back(it);
+        }
+        int wtotal = (int)filtered.size();
+        const int wper = 8;
+        int wpages = (wtotal + wper - 1) / wper; if (wpages < 1) wpages = 1;
+        if (g_worldSelObj) {
+            for (int i = 0; i < wtotal; ++i) {
+                if (filtered[i].obj == g_worldSelObj) { g_worldSel = i; break; }
+            }
+        }
+        if (g_worldPage >= wpages) g_worldPage = 0;
+        if (g_worldSel >= wtotal) g_worldSel = 0;
+        if (g_worldSel < 0) g_worldSel = 0;
+        if (wtotal > 0) g_worldSelObj = filtered[g_worldSel].obj;
+        else g_worldSelObj = nullptr;
+
+        if (wtotal == 0) {
+            Text(g, T(L"当前分类暂无可定位目标 (进入对局后自动扫描)", L"目前分類暫無可定位目標 (進入對局後自動掃描)", L"No targets in category (enter match to scan)"),
+                 RectF(cx, cy + 10.f, colW, 30.f), DimC(), g_fontS);
+            cy += 48.f;
+        } else {
+            for (int i = 0; i < wper; ++i) {
+                int idx = g_worldPage * wper + i;
+                if (idx >= wtotal) break;
+                const auto& e = filtered[idx];
+                bool isSel = (idx == g_worldSel);
+                float d = V3Len(V3Sub(e.pos, g_camPos));
+                wchar_t lb[192];
+                if (e.cat == WC_POWERUP && e.subKind >= 0 && e.subKind <= 6) {
+                    swprintf(lb, 192, L"%ls%2d. [%ls] %ls (%.0fm)", isSel ? L"▸ " : L"", idx + 1, WorldCatLabel(e.cat), BuffKindLabel(e.subKind), d);
+                } else if (!e.name.empty()) {
+                    swprintf(lb, 192, L"%ls%2d. [%ls] %ls (%.0fm)", isSel ? L"▸ " : L"", idx + 1, WorldCatLabel(e.cat), Widen(e.name).c_str(), d);
+                } else {
+                    swprintf(lb, 192, L"%ls%2d. [%ls] (%.0fm)", isSel ? L"▸ " : L"", idx + 1, WorldCatLabel(e.cat), d);
+                }
+                SelectButton(g, cx, cy, colW, lb, isSel, &g_worldListFire[i]);
+                if (g_worldListFire[i]) { g_worldListFire[i] = false; g_worldSel = idx; g_worldSelObj = e.obj; }
+                cy += rowB;
+            }
+        }
+        {
+            wchar_t pg[96];
+            swprintf(pg, 96, T(L"第 %d / %d 页  (共 %d 个目标)", L"第 %d / %d 頁  (共 %d 個目標)", L"Page %d / %d  (%d targets)"),
+                     g_worldPage + 1, wpages, wtotal);
+            Text(g, pg, RectF(cx, cy + 2.f, colW, 24.f), DimC(), g_fontS);
+            cy += 28.f;
+        }
+        float w3 = (colW - 12.f) / 3.f;
+        Button(g, cx, cy, w3, T(L"上一页", L"上一頁", L"Prev"), &g_worldPrev);
+        if (g_worldPrev) { g_worldPrev = false; g_worldPage = (g_worldPage + wpages - 1) % wpages; }
+        Button(g, cx + w3 + 6.f, cy, w3, T(L"下一页", L"下一頁", L"Next"), &g_worldNext);
+        if (g_worldNext) { g_worldNext = false; g_worldPage = (g_worldPage + 1) % wpages; }
+        Button(g, cx + 2.f * (w3 + 6.f), cy, w3, T(L"刷新列表", L"重新整理", L"Rescan"), &g_worldRescanFire);
+        cy += rowB + 6.f;
+        // Live status toast banner for Teleport / Bookmarks / Remote Interact feedback
+        if (g_worldToastUntil > GetTickCount()) {
+            std::wstring tmsg;
+            if (g_bmCsInit) EnterCriticalSection(&g_bmCs);
+            tmsg = g_worldToast;
+            if (g_bmCsInit) LeaveCriticalSection(&g_bmCs);
+            if (!tmsg.empty()) {
+                FillRound(g, RectF(cx, cy, colW, 38.f), 8.f, Color(255, 28, 46, 62));
+                StrokeRound(g, RectF(cx + 0.5f, cy + 0.5f, colW - 1.f, 37.f), 8.f, ValueC(), 1.2f);
+                Text(g, tmsg.c_str(), RectF(cx + 12.f, cy, colW - 24.f, 38.f), ValueC(), g_fontS, true);
+            }
+        }
+
+        // Right column: Card 1 Target Actions, Card 2 Custom Bookmarks (1/2/3), Card 3 Quick Actions
+        float rx = cx + 520.f;
+        float rw = (x + mw - 22.f) - rx;
+        if (rw > 200.f) {
+            bool lockedFly = (!g_mpIsHost && g_hostPolicyAntiFly);
+            bool lockedAc  = (!g_mpIsHost && g_hostPolicyAntiCrash);
+            float ry = contentTop;
+            float c1H = lockedFly ? 256.f : 216.f;
+            FillRound(g, RectF(rx, ry, rw, c1H), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, ry + 0.5f, rw - 1.f, c1H - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"选中目标操作", L"選中目標操作", L"Selected Target"), RectF(rx + 14.f, ry + 10.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            bool hasSel = (wtotal > 0 && g_worldSel >= 0 && g_worldSel < wtotal);
+            if (hasSel) {
+                const auto& cur = filtered[g_worldSel];
+                wchar_t nb[128];
+                if (cur.cat == WC_POWERUP && cur.subKind >= 0 && cur.subKind <= 6) swprintf(nb, 128, L"%ls", BuffKindLabel(cur.subKind));
+                else if (!cur.name.empty()) swprintf(nb, 128, L"[%ls] %ls", WorldCatLabel(cur.cat), Widen(cur.name).c_str());
+                else swprintf(nb, 128, L"%ls", WorldCatLabel(cur.cat));
+                Text(g, nb, RectF(rx + 14.f, ry + 38.f, rw - 28.f, 24.f), ValueC(), g_fontSB);
+                wchar_t cb[96];
+                swprintf(cb, 96, L"(%.1f, %.1f, %.1f)  %.0fm", cur.pos.x, cur.pos.y, cur.pos.z, V3Len(V3Sub(cur.pos, g_camPos)));
+                Text(g, cb, RectF(rx + 14.f, ry + 64.f, rw - 28.f, 20.f), DimC(), g_fontS);
+            } else {
+                Text(g, T(L"未选中任何目标", L"未選中任何目標", L"No target selected"), RectF(rx + 14.f, ry + 42.f, rw - 28.f, 24.f), DimC(), g_fontS);
+            }
+            float acy = ry + 90.f;
+            if (lockedFly) {
+                DrawAntiFlyNotice(g, rx + 14.f, acy, rw - 28.f); acy += 42.f;
+                LockedButton(g, rx + 14.f, acy, rw - 28.f, T(L"传送到选中目标", L"傳送到選中目標", L"Teleport to Target")); acy += rowB;
+            } else {
+                Button(g, rx + 14.f, acy, rw - 28.f, T(L"传送到选中目标", L"傳送到選中目標", L"Teleport to Target"), &g_worldTpFire); acy += rowB;
+                if (g_worldTpFire) {
+                    g_worldTpFire = false;
+                    if (hasSel && g_mtTicks > 0) {
+                        const auto& cur = filtered[g_worldSel];
+                        QueueMtJob(MT_TELEPORT_POS, cur.name, cur.obj, 1, 0, cur.pos);
+                    }
+                }
+            }
+            bool canInteract = (hasSel && filtered[g_worldSel].interactable);
+            if (canInteract) {
+                Button(g, rx + 14.f, acy, rw - 28.f, T(L"远程交互选中目标", L"遠端互動選中目標", L"Remote Interact Target"), &g_worldInteractFire);
+                if (g_worldInteractFire) {
+                    g_worldInteractFire = false;
+                    if (g_mtTicks > 0) {
+                        const auto& cur = filtered[g_worldSel];
+                        QueueMtJob(MT_REMOTE_INTERACT, cur.name, cur.obj, (int)cur.cat, cur.subKind, cur.pos);
+                    }
+                }
+            } else {
+                FillRound(g, RectF(rx + 14.f, acy, rw - 28.f, 38.f), 8.f, Color(255, 36, 38, 44));
+                StrokeRound(g, RectF(rx + 14.5f, acy + 0.5f, rw - 29.f, 37.f), 8.f, Color(90, 120, 124, 134), 1.f);
+                Text(g, T(L"远程交互 (当前目标不支持)", L"遠端互動 (目前目標不支援)", L"Remote Interact (N/A)"),
+                     RectF(rx + 22.f, acy, rw - 44.f, 38.f), Color(255, 132, 136, 148), g_fontS, true);
+            }
+
+            // Card 2: 3 Custom Bookmarks
+            float by = ry + c1H + 10.f;
+            float c2H = 178.f;
+            FillRound(g, RectF(rx, by, rw, c2H), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, by + 0.5f, rw - 1.f, c2H - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"自定义坐标书签 (1 / 2 / 3)", L"自訂座標書籤 (1 / 2 / 3)", L"Custom Bookmarks (1 / 2 / 3)"), RectF(rx + 14.f, by + 10.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            float bmy = by + 40.f;
+            float bmHalf = (rw - 34.f) * 0.5f;
+            for (int b = 0; b < 3; ++b) {
+                bool bmValid = false;
+                if (g_bmCsInit) EnterCriticalSection(&g_bmCs);
+                bmValid = g_bookmarks[b].valid;
+                if (g_bmCsInit) LeaveCriticalSection(&g_bmCs);
+                wchar_t sLb[48], tLb[48];
+                swprintf(sLb, 48, T(L"保存位置 %d", L"保存位置 %d", L"Save Pos %d"), b + 1);
+                swprintf(tLb, 48, bmValid
+                    ? T(L"传送书签 %d ✓", L"傳送書籤 %d ✓", L"TP Slot %d ✓")
+                    : T(L"传送书签 %d",   L"傳送書籤 %d",   L"TP Slot %d"), b + 1);
+                Button(g, rx + 14.f, bmy, bmHalf, sLb, &g_bmSaveFire[b]);
+                if (lockedFly) {
+                    LockedButton(g, rx + 14.f + bmHalf + 6.f, bmy, bmHalf, tLb);
+                } else {
+                    Button(g, rx + 14.f + bmHalf + 6.f, bmy, bmHalf, tLb, &g_bmTpFire[b]);
+                }
+                bmy += 44.f;
+            }
+
+            // Card 3: Quick Quest/Map Actions
+            float qy = by + c2H + 10.f;
+            float c3H = lockedAc ? 174.f : 132.f;
+            FillRound(g, RectF(rx, qy, rw, c3H), 10.f, Color(255, 24, 27, 38));
+            StrokeRound(g, RectF(rx + 0.5f, qy + 0.5f, rw - 1.f, c3H - 1.f), 10.f, Color(140, 148, 128, 255), 1.2f);
+            Text(g, T(L"彩蛋与快捷动作", L"彩蛋與快捷動作", L"Quest & Map Actions"), RectF(rx + 14.f, qy + 10.f, rw - 28.f, 24.f), SecC(), g_fontSB);
+            float qcy = qy + 40.f;
+            Button(g, rx + 14.f, qcy, rw - 28.f, T(L"一键远程修满全图窗障", L"一鍵遠端修滿全圖窗障", L"Repair All Barricades"), &g_repairBarricadesFire); qcy += rowB;
+            if (lockedAc) {
+                DrawAntiCrashNotice(g, rx + 14.f, qcy, rw - 28.f); qcy += 42.f;
+                LockedButton(g, rx + 14.f, qcy, rw - 28.f, T(L"直通 Mother Boss 战", L"直通 Mother Boss 戰", L"Enter Mother Boss Fight"));
+            } else {
+                Button(g, rx + 14.f, qcy, rw - 28.f, T(L"直通 Mother Boss 战", L"直通 Mother Boss 戰", L"Enter Mother Boss Fight"), &g_enterMotherBossFire);
+            }
         }
     }
     if (!g_tooltipText.empty()) {
@@ -8120,6 +10545,7 @@ static void RenderFrame() {
     float rScale = (float)(client.right - client.left) / (float)G.pixW;
     float rVScale = (float)(client.bottom - client.top) / (float)G.pixH;
     DrawRays(g, w, h, rScale, rVScale);
+    DrawWorldESP(g, client);
     DrawESP(g, client);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     DrawAimAndBtVisuals(g, w, h, rScale, rVScale);
@@ -8185,6 +10611,9 @@ static void SaveAndRestore() {
         if (UnityAlive(kv.first) && !IsBadReadPtr(kv.first, 0x44)) Wr<float>(kv.first, OFF_STATS_MOVESPEED, kv.second);
     }
     RestoreRecoilState(GunStateInst());
+    RestoreFireModeState();
+    RestoreParkourState();
+    RestoreMeleeCooldownState();
     if (g_activeGun && UnityAlive(g_activeGun) && !IsBadReadPtr(g_activeGun, 0x180)) {
         Wr<unsigned char>(g_activeGun, OFF_GUN_INFMAG, 0);
     }
@@ -8352,7 +10781,7 @@ static DWORD WINAPI Worker(LPVOID) {
     // overlay window
     {   // make this thread per-monitor DPI aware so overlay pixels == physical pixels
         typedef HANDLE(WINAPI* pfnSetCtx)(HANDLE);
-        pfnSetCtx setCtx = (pfnSetCtx)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetThreadDpiAwarenessContext");
+        pfnSetCtx setCtx = (pfnSetCtx)(void*)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetThreadDpiAwarenessContext");
         if (setCtx) { HANDLE prev = setCtx((HANDLE)-4); L("dpi: set per-monitor-v2, prev=%p", (void*)prev); }
         else L("dpi: SetThreadDpiAwarenessContext unavailable");
     }
@@ -8370,8 +10799,6 @@ static DWORD WINAPI Worker(LPVOID) {
     ShowWindow(g_ov, SW_SHOWNOACTIVATE);
 
     ULONGLONG lastScan = 0, lastLog = 0, lastApply = 0;
-    ULONGLONG lastCursorFix = 0;
-    bool g_cursorLogged = false;
     int frames = 0;
     long renderMsSum = 0; int renderFrames = 0;
     ULONGLONG lastCombat = 0;
@@ -8430,7 +10857,7 @@ static DWORD WINAPI Worker(LPVOID) {
         g_hotkeyPrev[VK_END] = kEnd;
 
         // Global custom hotkey for Instant Refill Ammo (works even when UI is closed!)
-        if (C.refillKey > 0 && C.refillKey < 255 && !g_bindRefillKey && !g_bindTpKey && !g_bindAimKey && !g_bindBtKey && !g_editFloatPtr) {
+        if (C.refillKey > 0 && C.refillKey < 255 && !g_bindRefillKey && !g_bindTpKey && !g_bindAimKey && !g_bindBtKey && !g_bindMagnetKey && !g_bindDashKey && !g_editFloatPtr) {
             SHORT sr = GetAsyncKeyState(C.refillKey);
             int kr = (sr & 0x8000) != 0;
             if ((kr && !g_hotkeyPrev[C.refillKey]) || ((sr & 1) && !kr && !g_hotkeyPrev[C.refillKey])) {
@@ -8443,7 +10870,7 @@ static DWORD WINAPI Worker(LPVOID) {
             g_hotkeyPrev[C.refillKey] = kr;
         }
         // Global custom hotkey for Third Person toggle (works even when UI is closed!)
-        if (C.tpKey > 0 && C.tpKey < 255 && !g_bindTpKey && !g_bindRefillKey && !g_bindAimKey && !g_bindBtKey && !g_editFloatPtr) {
+        if (C.tpKey > 0 && C.tpKey < 255 && !g_bindTpKey && !g_bindRefillKey && !g_bindAimKey && !g_bindBtKey && !g_bindMagnetKey && !g_bindDashKey && !g_editFloatPtr) {
             SHORT st = GetAsyncKeyState(C.tpKey);
             int kt = (st & 0x8000) != 0;
             if ((kt && !g_hotkeyPrev[C.tpKey]) || ((st & 1) && !kt && !g_hotkeyPrev[C.tpKey])) {
@@ -8456,7 +10883,7 @@ static DWORD WINAPI Worker(LPVOID) {
         bool forceRender = false;
         if (g_menuOpen) {
             if ((g_colorDragMode != 0 || g_menuDragging) && g_mdown) forceRender = true;
-            if ((g_bindAimKey || g_bindBtKey || g_bindRefillKey || g_bindTpKey) && !g_mdown) {
+            if ((g_bindAimKey || g_bindBtKey || g_bindRefillKey || g_bindTpKey || g_bindMagnetKey || g_bindDashKey) && !g_mdown) {
                 for (int vk = 2; vk < 254; ++vk) {
                     if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_LWIN || vk == VK_RWIN) continue;
                     SHORT ks = GetAsyncKeyState(vk);
@@ -8472,11 +10899,20 @@ static DWORD WINAPI Worker(LPVOID) {
                                 if (vk == VK_DELETE || vk == VK_BACK) C.tpKey = 0;
                                 else C.tpKey = vk;
                             }
+                            if (g_bindMagnetKey) {
+                                if (vk == VK_DELETE || vk == VK_BACK) C.magnetKey = 0;
+                                else C.magnetKey = vk;
+                            }
+                            if (g_bindDashKey) {
+                                if (vk != VK_DELETE && vk != VK_BACK) C.dashKey = vk;
+                            }
                         }
                         g_bindAimKey = false;
                         g_bindBtKey = false;
                         g_bindRefillKey = false;
                         g_bindTpKey = false;
+                        g_bindMagnetKey = false;
+                        g_bindDashKey = false;
                         g_keyLatch[vk] = false;
                         g_keyPrev[vk] = true;
                         g_hotkeyPrev[vk] = 1;
@@ -8544,7 +10980,8 @@ static DWORD WINAPI Worker(LPVOID) {
             if (!G.waves || !UnityAlive(G.waves)) { G.waves = nullptr; auto v = FindAll(G.cWaves); if (!v.empty() && UnityAlive(v[0])) { G.waves = (Il2CppObject*)v[0]; L("waves instance %p", G.waves); } }
             ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyWeaponTune();
             ApplyElementChance(); ApplyBuffDrop(); ApplySelfPointsMul(); ApplyBulletTrackHook();
-            ApplyScoreBoost(); ApplyWaves(); ApplyLoopMode(); ApplyAntiAimHook(); ApplyFlyNoclip(); FireActions();
+            ApplyScoreBoost(); ApplyWaves(); ApplyLoopMode(); ApplyAntiAimHook(); ApplyGhostInvisibility(); ApplyFlyNoclip(); FireActions();
+            ScanWorldTargets(false);
         }
         RECT cr{}; GetClientRect(g_game, &cr);
         // game-side IL2CPP calls (field writes) + freeze state transitions at ~4 Hz
@@ -8581,13 +11018,18 @@ static DWORD WINAPI Worker(LPVOID) {
             static bool wasRendering = false;
             bool any = g_menuOpen || (C.esp && C.espIsland) || (C.aim && (C.aimDrawFov || C.aimDrawLine)) || (C.bt && (C.btDrawFov || C.btDrawLine));
             if (!any && C.esp) { TargGuard g; for (auto& t : g_targets) { if (t.onOk) { any = true; break; } } }
+            if (!any && C.wesp && g_worldCsInit) {
+                EnterCriticalSection(&g_worldCs);
+                any = !g_worldSnap.items.empty();
+                LeaveCriticalSection(&g_worldCs);
+            }
             ULONGLONG minFrameMs = forceRender ? 6 : ((g_menuOpen || C.aim || C.bt) ? 16 : 22);
             bool due = (now - lastRender >= minFrameMs);
             if (any && !C.pauseOverlay && due) {
                 lastRender = now;
-                if (C.esp || C.aim || C.bt) {
+                if (C.esp || C.wesp || C.aim || C.bt) {
                     g_camPos = CameraPos();
-                    UpdateTargetsFast();
+                    if (C.esp || C.aim || C.bt) UpdateTargetsFast();
                 }
                 ULONGLONG t0 = GetTickCount();
                 RenderFrame();
@@ -8617,13 +11059,23 @@ static DWORD WINAPI Worker(LPVOID) {
         Sleep(4);
     }
 
-    // Unfreeze & restore player speed / third-person on main thread BEFORE uninstalling HookMainTick
+    // Unfreeze & restore player speed / third-person / parkour / melee / magnet / ghost on main thread BEFORE uninstalling HookMainTick
     C.freezeZombies = false;
     C.freezeLockHard = false;
     C.zombieSpeedMul = 1.f;
     C.playerSpeedMul = 1.f;
     C.thirdPerson = false;
     C.antiAim = false;
+    C.infAirDash = false;
+    C.infDoubleJump = false;
+    C.unlockAllParkour = false;
+    C.jumpMul = 1.f;
+    C.gravityMul = 1.f;
+    C.meleeNoCd = false;
+    C.magnetOn = false;
+    C.ghostInvis = false;
+    C.forceFullAuto = false;
+    C.wesp = false;
     RestoreFreeze();
     InterlockedExchange(&g_mtSpeedSync, 1);
     Sleep(140);
@@ -8673,6 +11125,8 @@ BOOL APIENTRY DllMain(HMODULE h, DWORD reason, LPVOID) {
         InitializeCriticalSection(&g_mtCs); g_mtCsInit = true;
         InitializeCriticalSection(&g_cardCs); g_cardCsInit = true;
         InitializeCriticalSection(&g_btCs); g_btCsInit = true;
+        InitializeCriticalSection(&g_worldCs); g_worldCsInit = true;
+        InitializeCriticalSection(&g_bmCs); g_bmCsInit = true;
         CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
     }
     return TRUE;
