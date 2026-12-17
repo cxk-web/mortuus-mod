@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
 #include <map>
 #include <set>
 #include <vector>
@@ -106,6 +109,14 @@ static V3 V3Sub(V3 a, V3 b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
 static float V3Len(V3 a) { return sqrtf(a.x * a.x + a.y * a.y + a.z * a.z); }
 static V3 V3Add(V3 a, V3 b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }
 static V3 V3Mul(V3 a, float s) { return { a.x * s, a.y * s, a.z * s }; }
+
+// Main-thread guard: IL2CPP runtime_invoke / FindAll must only run on Unity's main thread.
+// Before the first hooked Update, the id is 0 and early calls are allowed.
+static volatile LONG g_gameMainThreadId = 0;
+static bool IsGameMainThread() {
+    LONG id = g_gameMainThreadId;
+    return id == 0 || (LONG)GetCurrentThreadId() == id;
+}
 
 // ------------------------------------------------------------------ resolved game types
 struct Game {
@@ -667,13 +678,16 @@ static inline const wchar_t* T(const wchar_t* sc, const wchar_t* tc, const wchar
 }
 
 enum CfgStatusId {
-    CFG_ST_DEFAULT = 0, CFG_ST_SAVE_FAIL, CFG_ST_SAVED, CFG_ST_NOT_FOUND,
+    CFG_ST_DEFAULT = 0, CFG_ST_BACKUP_FAIL, CFG_ST_INVALID, CFG_ST_READ_FAIL, CFG_ST_SAVE_FAIL, CFG_ST_SAVED, CFG_ST_NOT_FOUND,
     CFG_ST_LOADED, CFG_ST_NONE_DEL, CFG_ST_DELETED, CFG_ST_DEL_FAIL, CFG_ST_RESET
 };
 static CfgStatusId g_cfgStatusId = CFG_ST_DEFAULT;
 static inline const wchar_t* CfgStatusText() {
     switch (g_cfgStatusId) {
         case CFG_ST_SAVE_FAIL: return T(L"保存失败：无法写入配置文件", L"保存失敗：無法寫入設定檔", L"Save failed: unable to write config file");
+        case CFG_ST_INVALID: return T(L"配置为空或内容无效，已保留当前设置", L"設定為空或內容無效，已保留目前設定", L"Empty or invalid config. Settings unchanged.");
+        case CFG_ST_READ_FAIL: return T(L"无法读取配置文件", L"無法讀取設定檔", L"Cannot read config file");
+        case CFG_ST_BACKUP_FAIL: return T(L"配置已保存，备份更新失败", L"設定已儲存，備份更新失敗", L"Saved, but backup update failed");
         case CFG_ST_SAVED:     return T(L"已保存当前配置到本地", L"已保存目前設定至本機", L"Saved current config to disk");
         case CFG_ST_NOT_FOUND: return T(L"未找到已保存的配置文件", L"找不到已保存的設定檔", L"No saved config file found");
         case CFG_ST_LOADED:    return T(L"已从本地读取配置", L"已從本機讀取設定", L"Loaded config from disk");
@@ -869,66 +883,121 @@ static const CfgField kCfgFields[] = {
     { "uiLang",           CF_INT,   &C.uiLang,           0.f, 2.f },
 };
 
-static bool SaveConfigFile() {
-    char path[MAX_PATH]{};
-    ConfigFilePath(path, MAX_PATH);
-    FILE* f = fopen(path, "w");
+static bool ReadConfigFile(const char* path, bool silent, bool validateOnly) {
+    FILE* f = fopen(path, "rb");
     if (!f) {
-        g_cfgStatusId = CFG_ST_SAVE_FAIL;
-        L("cfg: save failed (%s)", path);
+        if (!silent) g_cfgStatusId = errno == ENOENT ? CFG_ST_NOT_FOUND : CFG_ST_READ_FAIL;
         return false;
     }
-    fprintf(f, "[MortuusMod]\n");
-    for (const auto& cf : kCfgFields) {
-        if (cf.tp == CF_BOOL) fprintf(f, "%s=%d\n", cf.key, *(bool*)cf.ptr ? 1 : 0);
-        else if (cf.tp == CF_INT) fprintf(f, "%s=%d\n", cf.key, *(int*)cf.ptr);
-        else fprintf(f, "%s=%.4f\n", cf.key, *(float*)cf.ptr);
+    // Field pointers refer to live settings. Defer every assignment until EOF.
+    struct Change { const CfgField* field; double value; };
+    std::vector<Change> pending;
+    bool valid = true;
+    bool firstLine = true, marked = false, complete = false;
+    std::vector<const void*> seen;
+    char line[256];
+    for (int ch = fgetc(f); valid && ch != EOF; ch = fgetc(f)) {
+        size_t n = 0;
+        while (ch != EOF && ch != '\n') {
+            if (!ch || n == sizeof(line) - 1) { valid = false; break; }
+            line[n++] = (char)ch;
+            ch = fgetc(f);
+        }
+        if (!valid) break;
+        line[n] = 0;
+        char* key = line;
+        if (firstLine && n >= 3 && !memcmp(line, "\xEF\xBB\xBF", 3)) key += 3;
+        firstLine = false;
+        while (n > (size_t)(key - line) && strchr(" \t\r", line[n-1])) line[--n] = 0;
+        key += strspn(key, " \t\r");
+        if (!*key) continue;
+        if (!strcmp(key, ";format=1")) { marked = true; continue; }
+        if (!strcmp(key, ";complete")) { complete = true; continue; }
+        if (*key == ';' || *key == '#') continue;
+        if (!strcmp(key, "[MortuusMod]")) continue;
+        char* eq = strchr(key, '=');
+        if (!eq || eq == key) { valid = false; break; }
+        char* val = eq + 1;
+        while (eq > key && (eq[-1] == ' ' || eq[-1] == '\t')) --eq;
+        *eq = 0;
+        for (const auto& e : kCfgFields) {
+            if (strcmp(key, e.key)) continue; // tolerate newer keys
+            char* tail = nullptr;
+            errno = 0;
+            double value = e.tp == CF_FLOAT ? strtof(val, &tail)
+                                              : (double)strtol(val, &tail, 10);
+            if (errno || tail == val || *tail || !std::isfinite(value) ||
+                (e.tp == CF_BOOL && value != 0 && value != 1)) {
+                valid = false;
+                break;
+            }
+            if (std::find(seen.begin(), seen.end(), &e) == seen.end()) seen.push_back(&e);
+            pending.push_back({&e, (std::max)((double)e.lo, (std::min)((double)e.hi, value))});
+            break;
+        }
     }
-    fclose(f);
-    g_cfgStatusId = CFG_ST_SAVED;
-    L("cfg: saved -> %s", path);
+    bool readError = ferror(f) != 0;
+    if (fclose(f) != 0) readError = true;
+    if (readError || !valid || pending.empty() || (marked && !complete)) {
+        if (!silent) g_cfgStatusId = readError ? CFG_ST_READ_FAIL : CFG_ST_INVALID;
+        return false;
+    }
+    if (validateOnly) return seen.size() == sizeof(kCfgFields) / sizeof(kCfgFields[0]);
+    for (const auto& change : pending) {
+        const auto& e = *change.field;
+        if (e.tp == CF_BOOL) *(bool*)e.ptr = change.value != 0;
+        else if (e.tp == CF_FLOAT) *(float*)e.ptr = (float)change.value;
+        else *(int*)e.ptr = (int)change.value;
+    }
+    g_cfgStatusId = CFG_ST_LOADED;
     return true;
 }
 
 static bool LoadConfigFile(bool silent) {
     char path[MAX_PATH]{};
     ConfigFilePath(path, MAX_PATH);
-    FILE* f = fopen(path, "r");
-    if (!f) {
-        if (!silent) g_cfgStatusId = CFG_ST_NOT_FOUND;
-        L("cfg: load skipped (not found: %s)", path);
+    return ReadConfigFile(path, silent, false);
+}
+
+static bool SaveConfigFile() {
+    char path[MAX_PATH]{};
+    ConfigFilePath(path, MAX_PATH);
+    g_cfgStatusId = CFG_ST_SAVE_FAIL;
+    std::string dest(path);
+    // Keep the previous file intact until the new one has been flushed and closed.
+    char temp[MAX_PATH]{};
+    auto dir = dest.substr(0, dest.find_last_of('\\'));
+    if (!GetTempFileNameA(dir.c_str(), "cfg", 0, temp)) return false;
+    FILE* f = fopen(temp, "w");
+    bool ok = f != nullptr;
+    if (f) {
+        ok = ok && fprintf(f, ";format=1\n[MortuusMod]\n") >= 0;
+        for (const auto& cf : kCfgFields) {
+            if (cf.tp == CF_BOOL) ok = ok && fprintf(f, "%s=%d\n", cf.key, *(bool*)cf.ptr ? 1 : 0) >= 0;
+            else if (cf.tp == CF_INT) ok = ok && fprintf(f, "%s=%d\n", cf.key, *(int*)cf.ptr) >= 0;
+            else ok = ok && fprintf(f, "%s=%.4f\n", cf.key, *(float*)cf.ptr) >= 0;
+        }
+        ok = ok && fprintf(f, ";complete\n") >= 0;
+        if (fclose(f) != 0) ok = false;
+    }
+    // Only complete, parseable files may replace the recovery copy.
+    const std::string backup = dest + ".bak";
+    const std::string staged = std::string(temp) + ".bak";
+    if (ok) ok = ReadConfigFile(temp, true, true);
+    bool rotate = ok && ReadConfigFile(dest.c_str(), true, true);
+    if (rotate) ok = CopyFileA(dest.c_str(), staged.c_str(), TRUE) != FALSE;
+    if (!ok || !MoveFileExA(temp, dest.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileA(temp);
+        if (rotate && ok) DeleteFileA(staged.c_str());
         return false;
     }
-    C = Config{};
-    char line[256];
-    int count = 0;
-    while (fgets(line, sizeof(line), f)) {
-        char* eq = strchr(line, '=');
-        if (!eq) continue;
-        *eq = 0;
-        char* val = eq + 1;
-        for (const auto& cf : kCfgFields) {
-            if (strcmp(line, cf.key) != 0) continue;
-            if (cf.tp == CF_BOOL) {
-                *(bool*)cf.ptr = (atoi(val) != 0);
-            } else if (cf.tp == CF_INT) {
-                int v = atoi(val);
-                if (v < (int)cf.lo) v = (int)cf.lo;
-                if (v > (int)cf.hi) v = (int)cf.hi;
-                *(int*)cf.ptr = v;
-            } else {
-                float v = (float)atof(val);
-                if (v < cf.lo) v = cf.lo;
-                if (v > cf.hi) v = cf.hi;
-                *(float*)cf.ptr = v;
-            }
-            ++count;
-            break;
-        }
+    if (rotate && !MoveFileExA(staged.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        // The primary file is already committed. Keep the previous backup intact.
+        DeleteFileA(staged.c_str());
+        g_cfgStatusId = CFG_ST_BACKUP_FAIL;
+        return true;
     }
-    fclose(f);
-    g_cfgStatusId = CFG_ST_LOADED;
-    L("cfg: loaded %d keys <- %s", count, path);
+    g_cfgStatusId = CFG_ST_SAVED;
     return true;
 }
 
@@ -1270,6 +1339,7 @@ static void SetStI(Il2CppClass* k, const char* name, int v) {
 
 static Il2CppObject* InvokeObj(const MethodInfo* m, void* obj, void** argv, Il2CppObject** exc) {
     if (!m) return nullptr;
+    if (!IsGameMainThread()) return nullptr;
     Il2CppObject* e = nullptr;
     Il2CppObject* r = g_api.runtime_invoke(m, obj, argv, &e);
     if (exc) *exc = e;
@@ -1294,7 +1364,7 @@ static bool GetF(const MethodInfo* m, void* obj, float* out) {
 
 static std::vector<void*> FindAll(Il2CppClass* k) {
     std::vector<void*> out;
-    if (!k || !G.mFindAllByType) return out;
+    if (!k || !G.mFindAllByType || !IsGameMainThread()) return out;
     Il2CppType* t = g_api.class_get_type(k);
     if (!t) return out;
     Il2CppObject* typeObj = g_api.type_get_object(t);
@@ -2191,6 +2261,7 @@ static bool IsCameraValidMain(Il2CppObject* cam) {
 }
 
 static void RefreshCamera() {
+    if (!IsGameMainThread()) return;
     bool camChanged = false;
     static DWORD lastMainPoll = 0;
     DWORD now = GetTickCount();
@@ -2316,7 +2387,7 @@ static bool WorldToScreen(V3 w, V3* out) {
         out->z = cw;
         return true;
     }
-    if (!G.mW2S) return false;
+    if (!G.mW2S || !IsGameMainThread()) return false;
     V3 arg = w;
     void* argv[1] = { &arg };
     Il2CppObject* r = InvokeObj(G.mW2S, G.cam, argv, nullptr);
@@ -2325,7 +2396,9 @@ static bool WorldToScreen(V3 w, V3* out) {
     out->y = (float)G.pixH - out->y;   // Unity screen space is bottom-up; GDI is top-down
     return out->z > 0.f;
 }
+static V3 g_camPos{};
 static V3 CameraPos() {
+    if (!IsGameMainThread()) return g_camPos;
     V3 p{};
     if (!G.cam || !UnityAlive(G.cam) || !G.mGetPosition) return p;
     if ((!G.camTr || !UnityAlive(G.camTr)) && G.mGetTransform) {
@@ -2381,7 +2454,6 @@ static std::vector<Target> g_targets;
 static CRITICAL_SECTION g_targLock;
 static bool g_targLockInit = false;
 struct TargGuard { TargGuard() { if (g_targLockInit) EnterCriticalSection(&g_targLock); } ~TargGuard() { if (g_targLockInit) LeaveCriticalSection(&g_targLock); } };
-static V3 g_camPos{};                                // camera world position cache (main thread)
 static bool g_aimHave = false;
 static int  g_aimDx = 0, g_aimDy = 0;
 static bool g_aimHasLock = false;
@@ -3010,6 +3082,11 @@ static volatile long g_mtTicks = 0;
 static volatile LONG g_mtSpeedSync = 0;
 static float g_blzBaseSpeed[640] = {};
 static void* g_lastBlz = nullptr;
+// Main-thread lifecycle: 0 = not initialized, 1 = initializing, 2 = ready, -1 = failed.
+static volatile LONG g_mainInitState = 0;
+static volatile LONG g_finalRestoreReq = 0;
+static volatile LONG g_finalRestoreDone = 0;
+static volatile LONG g_hbPlayerHpBits = (LONG)0xBF800000u;
 
 static void QueueMtJob(MtJobKind kind, const std::string& str = "", void* ptr = nullptr, int ival = 0, int ival2 = 0, V3 vec = {}) {
     if (!g_mtCsInit) return;
@@ -7196,31 +7273,64 @@ static void TickFreecamAndSpectateOnMainThread() {
     }
 }
 
+static bool MainThreadInit();
+static void MainThreadWorkerTick();
+static void SaveAndRestore();
+static void RestoreFreeze();
+
 static void HookMainTick(void* self, const MethodInfo* m) {
-    ++g_mtTicks;
-    if (g_hookedInteractor && self && UnityAlive(self)) g_liveInteractor = self;
-    UpdateCameraMatrixOnMainThread();
-    TickLoopModeOnMainThread();
-    TickAmmoOnMainThread();
-    TickFlyNoclipOnMainThread();
-    TickParkourOnMainThread();
-    TickMeleeNoCdOnMainThread();
-    TickPlayerSpeedOnMainThread();
-    TickThirdPersonOnMainThread();
-    TickMultiplayerOnMainThread();
-    TickGhostClearAggroOnMainThread();
-    TickBlackHoleMagnetOnMainThread();
-    TickHudTelemetryOnMainThread();
-    TickZombieScaleOnMainThread();
-    TickEnvironmentOnMainThread();
-    TickTimeScaleOnMainThread();
-    TickFreecamAndSpectateOnMainThread();
-    SyncBlzFreezeOnMainThread();
-    UpdateVisibilityOnMainThread();
-    UpdateEliteBoundsOnMainThread();
-    RefreshCardSnapshotOnMainThread();
-    RefreshGunSnapshotOnMainThread();
-    RunMtQueueOneTick();
+    static ULONGLONG nextInitAttempt = 0;
+    g_gameMainThreadId = (LONG)GetCurrentThreadId();
+    // First hooked Update: resolve game types and load config on the real Unity thread.
+    if (g_mainInitState == 0) {
+        ULONGLONG nowMs = (ULONGLONG)GetTickCount();
+        if (nowMs >= nextInitAttempt && InterlockedCompareExchange(&g_mainInitState, 1, 0) == 0) {
+            bool ok = MainThreadInit();
+            if (ok) {
+                InterlockedExchange(&g_mainInitState, 2);
+                L("main-thread init ok");
+            } else {
+                nextInitAttempt = nowMs + 2000;
+                InterlockedExchange(&g_mainInitState, 0);
+                L("main-thread init failed, retry in 2s");
+            }
+        }
+        if (g_mtOrigTick) ((void(*)(void*, const MethodInfo*))g_mtOrigTick)(self, m);
+        return;
+    }
+    if (g_mainInitState == 2) {
+        // Unload path: restore game state on the main thread while the hook is still installed.
+        if (g_finalRestoreDone == 0 && InterlockedCompareExchange(&g_finalRestoreReq, 2, 1) == 1) {
+            RestoreFreeze();
+            SaveAndRestore();
+            InterlockedExchange(&g_finalRestoreDone, 1);
+        }
+        ++g_mtTicks;
+        if (g_hookedInteractor && self && UnityAlive(self)) g_liveInteractor = self;
+        UpdateCameraMatrixOnMainThread();
+        TickLoopModeOnMainThread();
+        TickAmmoOnMainThread();
+        TickFlyNoclipOnMainThread();
+        TickParkourOnMainThread();
+        TickMeleeNoCdOnMainThread();
+        TickPlayerSpeedOnMainThread();
+        TickThirdPersonOnMainThread();
+        TickMultiplayerOnMainThread();
+        TickGhostClearAggroOnMainThread();
+        TickBlackHoleMagnetOnMainThread();
+        TickHudTelemetryOnMainThread();
+        TickZombieScaleOnMainThread();
+        TickEnvironmentOnMainThread();
+        TickTimeScaleOnMainThread();
+        TickFreecamAndSpectateOnMainThread();
+        SyncBlzFreezeOnMainThread();
+        UpdateVisibilityOnMainThread();
+        UpdateEliteBoundsOnMainThread();
+        RefreshCardSnapshotOnMainThread();
+        RefreshGunSnapshotOnMainThread();
+        RunMtQueueOneTick();
+        if (g_running) MainThreadWorkerTick();
+    }
     if (g_mtOrigTick) ((void(*)(void*, const MethodInfo*))g_mtOrigTick)(self, m);
 }
 
@@ -7232,8 +7342,9 @@ static bool InstallMainTickHook() {
     const MethodInfo* upd = k ? FindMethod(k, "Update", 0) : nullptr;
     const char* name = "Interactor.Update";
     g_hookedInteractor = (upd != nullptr);
-    if (!upd && G.cRogue) {
-        upd = FindMethod(G.cRogue, "Update", 0);
+    if (!upd) {
+        Il2CppClass* rk = G.cRogue ? G.cRogue : FindClass("Brutalist.Dungeon", "DungeonRoguelike");
+        if (rk) upd = FindMethod(rk, "Update", 0);
         name = "DungeonRoguelike.Update";
         g_hookedInteractor = false;
     }
@@ -7294,7 +7405,7 @@ static void RestoreFreeze() {
     int nEn = 0;
     for (void* o : g_disabledZombies) {
         if (!UnityAlive(o) || !G.mSetEnabled) continue;
-        if (g_mtTicks > 0) QueueMtJob(MT_SET_ENABLED, "", o, 1);
+        if (!IsGameMainThread()) QueueMtJob(MT_SET_ENABLED, "", o, 1);
         else { unsigned char on = 1; void* a[1] = { &on }; InvokeVoid(G.mSetEnabled, o, a); }
         ++nEn;
     }
@@ -7329,7 +7440,7 @@ static void ApplyFreeze() {
         for (auto& t : snapD) {
             if (!UnityAlive(t.obj) || g_disabledZombies.count(t.obj)) continue;
             if (G.cBlb && g_api.object_get_class((Il2CppObject*)t.obj) == G.cBlb) continue;
-            if (g_mtTicks > 0) QueueMtJob(MT_SET_ENABLED, "", t.obj, 0);
+            if (!IsGameMainThread()) QueueMtJob(MT_SET_ENABLED, "", t.obj, 0);
             else { unsigned char off = 0; void* a[1] = { &off }; InvokeVoid(G.mSetEnabled, t.obj, a); }
             g_disabledZombies.insert(t.obj);
             ++elitesNew;
@@ -7806,6 +7917,7 @@ static void ApplySelfPointsMul() {
 #define OFF_GUN_INFMAG   0xB0
 
 static void* GunStateInst() {
+    if (!IsGameMainThread()) return nullptr;
     static void* cached = nullptr;
     static DWORD last = 0;
     DWORD now = GetTickCount();
@@ -10997,7 +11109,7 @@ static void DrawMenu(Graphics& g, int w, int h) {
         }
     }
 
-    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.7.0  |  目标 %d", L"v3.7.0  |  目標 %d", L"v3.7.0  |  Targets %d"), (int)g_targets.size());
+    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.7.1  |  目标 %d", L"v3.7.1  |  目標 %d", L"v3.7.1  |  Targets %d"), (int)g_targets.size());
     Text(g, vbuf, RectF(x + mw - 256, y + 6, 232, 50), TextC(), g_fontSB, false, true);
 
     // Header drag trigger (exclude language pill rect)
@@ -13200,6 +13312,67 @@ static void SaveAndRestore() {
     L("restore: all saved values written back");
 }
 
+// Runs once on Unity's main thread (first hooked Update). All IL2CPP resolution happens here.
+static bool MainThreadInit() {
+    g_gameMainThreadId = (LONG)GetCurrentThreadId();
+    if (!ResolveAll(true)) { L("resolve failed"); return false; }
+    L("screen: Screen=%dx%d cam=%dx%d", G.scrW, G.scrH, G.pixW, G.pixH);
+    if (ConfigFileExists()) LoadConfigFile(true);
+    RefreshCamera();
+    g_camPos = CameraPos();
+    L("main-thread init: cam=%p pix=%dx%d camPos=(%.1f,%.1f,%.1f)",
+      (void*)G.cam, G.pixW, G.pixH, g_camPos.x, g_camPos.y, g_camPos.z);
+    return true;
+}
+
+// Game-state work originally done by Worker. Called from HookMainTick so every IL2CPP
+// runtime_invoke / FindAll / field write stays on the Unity main thread.
+static void MainThreadWorkerTick() {
+    ULONGLONG now = (ULONGLONG)GetTickCount();
+    static ULONGLONG lastCam = 0, lastScan = 0, lastApply = 0, lastCombat = 0;
+    static bool lastFreezeCfg = false;
+
+    if (now - lastCam >= 100) {
+        lastCam = now;
+        RefreshCamera();
+        g_camPos = CameraPos();
+    }
+    if (now - lastScan >= 400) {
+        lastScan = now;
+        ULONGLONG s0 = GetTickCount();
+        ScanTargets();
+        if (fabsf(C.zombieHpMul - 1.f) > 0.001f || C.oneHitKill) ApplyZombieHealth();
+        long scanMs = (long)(GetTickCount() - s0);
+        if (scanMs > 8) L("scan: slow %ldms n=%zu", scanMs, g_targets.size());
+    }
+    if (now - lastApply >= 250) {
+        lastApply = now;
+        if (!G.waves || !UnityAlive(G.waves)) {
+            G.waves = nullptr;
+            auto v = FindAll(G.cWaves);
+            if (!v.empty() && UnityAlive(v[0])) { G.waves = (Il2CppObject*)v[0]; L("waves instance %p", G.waves); }
+        }
+        ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyWeaponTune();
+        ApplyElementChance(); ApplyBuffDrop(); ApplySelfPointsMul(); ApplyBulletTrackHook();
+        ApplyScoreBoost(); ApplyWaves(); ApplyLoopMode(); ApplyAntiAimHook(); ApplyGhostInvisibility(); ApplyEnvironmentHook(); ApplyFlyNoclip(); FireActions();
+        ScanWorldTargets(false);
+    }
+    if (C.freezeZombies != lastFreezeCfg || now - lastCombat > 250) {
+        lastFreezeCfg = C.freezeZombies;
+        lastCombat = now;
+        ApplyZombieSpeed();
+        ApplyZombieHealth();
+        ApplyFreeze();
+    }
+    if (C.esp || C.wesp || C.aim || C.bt || C.radarOn || C.offscreenArrows || C.espTeammates) {
+        g_camPos = CameraPos();
+        if (C.esp || C.aim || C.bt || C.radarOn || C.offscreenArrows) UpdateTargetsFast();
+    }
+    float hp = (G.bvv && UnityAlive(G.bvv)) ? Rd<float>(G.bvv, OFF_BVV_HP) : -1.f;
+    LONG bits = 0; memcpy(&bits, &hp, 4);
+    InterlockedExchange(&g_hbPlayerHpBits, bits);
+}
+
 static DWORD WINAPI FreezeThread(LPVOID) {
     g_api.thread_attach(g_api.domain_get());
     while (g_running) {
@@ -13277,31 +13450,13 @@ static DWORD WINAPI Worker(LPVOID) {
     if (!g_api.domain_get()) { Sleep(1500); }
     g_api.thread_attach(g_api.domain_get());
     L("bind ok, domain=%p", (void*)g_api.domain_get());
-    if (!ResolveAll(true)) { L("resolve failed"); releaseSync(); return 1; }
-    L("screen: Screen=%dx%d cam=%dx%d", G.scrW, G.scrH, G.pixW, G.pixH);
-    if (G.cCamera && G.cam) {
-        const MethodInfo* mpr = FindMethod(G.cCamera, "get_pixelRect", 0);
-        if (mpr) {
-            Il2CppObject* r = g_api.runtime_invoke(mpr, G.cam, nullptr, nullptr);
-            if (r) { float* f = (float*)((char*)r + 0x10); L("cam pixelRect x=%.1f y=%.1f w=%.1f h=%.1f", f[0], f[1], f[2], f[3]); }
-        }
-        const MethodInfo* mtt = FindMethod(G.cCamera, "get_targetTexture", 0);
-        if (mtt) {
-            Il2CppObject* t = g_api.runtime_invoke(mtt, G.cam, nullptr, nullptr);
-            L("cam targetTexture=%p", (void*)t);
-            if (t) {
-                Il2CppClass* tc = g_api.object_get_class(t);
-                const MethodInfo* mw = FindMethod(tc, "get_width", 0);
-                const MethodInfo* mh = FindMethod(tc, "get_height", 0);
-                Il2CppObject* rw = mw ? g_api.runtime_invoke(mw, t, nullptr, nullptr) : nullptr;
-                Il2CppObject* rh = mh ? g_api.runtime_invoke(mh, t, nullptr, nullptr) : nullptr;
-                L("cam targetTexture size=%dx%d", rw ? *(int*)((char*)rw + 0x10) : -1, rh ? *(int*)((char*)rh + 0x10) : -1);
-            }
-        }
-    }
-    L("resolve ok");
-    if (ConfigFileExists()) LoadConfigFile(true);
-    InstallMainTickHook();
+    // Install the hook first, then let the very first Unity Update run ResolveAll/LoadConfigFile
+    // on the real main thread. Calling IL2CPP runtime_invoke from this Worker thread caused
+    // il2cpp_runtime_class_init crashes during weapon/scene transitions.
+    if (!InstallMainTickHook()) { L("tick hook install failed — aborting"); releaseSync(); return 1; }
+    for (int w = 0; w < 300 && (g_mainInitState == 0 || g_mainInitState == 1); ++w) Sleep(10);
+    if (g_mainInitState == 2) L("resolve ok (main thread)");
+    else L("main-thread init pending/failed (state=%ld) — overlay continues", g_mainInitState);
 
     // GDI+
     GdiplusStartupInput si; GdiplusStartup(&g_gdiplus, &si, nullptr);
@@ -13331,7 +13486,7 @@ static DWORD WINAPI Worker(LPVOID) {
     { HWND gw = FindWindowW(L"UnityWndClass", nullptr); RECT wr{}, cr{}; GetWindowRect(gw, &wr); GetClientRect(gw, &cr); wchar_t cn[128]{}; GetClassNameW(gw, cn, 128); L("game hwnd=%p class=%ls win=%ld,%ld,%ld,%ld client=%ldx%ld", (void*)gw, cn, wr.left, wr.top, wr.right, wr.bottom, cr.right, cr.bottom); }
     ShowWindow(g_ov, SW_SHOWNOACTIVATE);
 
-    ULONGLONG lastScan = 0, lastLog = 0, lastApply = 0;
+    ULONGLONG lastLog = 0;
     int frames = 0;
     long renderMsSum = 0; int renderFrames = 0;
     ULONGLONG lastCombat = 0;
@@ -13395,8 +13550,6 @@ static DWORD WINAPI Worker(LPVOID) {
             SHORT sr = GetAsyncKeyState(C.refillKey);
             int kr = (sr & 0x8000) != 0;
             if ((kr && !g_hotkeyPrev[C.refillKey]) || ((sr & 1) && !kr && !g_hotkeyPrev[C.refillKey])) {
-                void* fh = FhInst();
-                if (fh && UnityAlive(fh)) g_liveFh = fh;
                 if (g_mtTicks > 0) QueueMtJob(MT_REFILL_AMMO);
                 else C.wantRefill = true;
                 L("hotkey: refill ammo vk=%d", C.refillKey);
@@ -13536,45 +13689,13 @@ static DWORD WINAPI Worker(LPVOID) {
 
         // Cursor state is left entirely to the game (see menu-close comment above).
 
-        static ULONGLONG lastCamMs = 0;
-        if (now - lastCamMs >= 100) { lastCamMs = now; RefreshCamera(); }
-        if (now - lastScan > 400) {
-            lastScan = now;
-            g_camPos = CameraPos();
-            ULONGLONG s0 = GetTickCount();
-            ScanTargets();
-            if (fabsf(C.zombieHpMul - 1.f) > 0.001f || C.oneHitKill) ApplyZombieHealth();
-            long scanMs = (long)(GetTickCount() - s0);
-            if (scanMs > 8) L("scan: slow %ldms n=%zu", scanMs, g_targets.size());
-        }
-        if (now - lastApply > 250) {
-            lastApply = now;
-            if (!G.waves || !UnityAlive(G.waves)) { G.waves = nullptr; auto v = FindAll(G.cWaves); if (!v.empty() && UnityAlive(v[0])) { G.waves = (Il2CppObject*)v[0]; L("waves instance %p", G.waves); } }
-            ApplyDevCheats(); ApplyGod(); ApplyGunDebug(); ApplyAmmo(); ApplyWeaponTune();
-            ApplyElementChance(); ApplyBuffDrop(); ApplySelfPointsMul(); ApplyBulletTrackHook();
-            ApplyScoreBoost(); ApplyWaves(); ApplyLoopMode(); ApplyAntiAimHook(); ApplyGhostInvisibility(); ApplyEnvironmentHook(); ApplyFlyNoclip(); FireActions();
-            ScanWorldTargets(false);
-        }
-        RECT cr{}; GetClientRect(g_game, &cr);
-        // game-side IL2CPP calls (field writes) + freeze state transitions at ~4 Hz
-        static bool lastFreezeCfg = false;
-        if (C.freezeZombies != lastFreezeCfg || now - lastCombat > 250) {
-            lastFreezeCfg = C.freezeZombies;
-            lastCombat = now;
-            ApplyZombieSpeed();
-            ApplyZombieHealth();
-            ApplyFreeze();
-        }
+        // Worker only reads snapshots (g_targets / g_camPos) and sends input. RefreshCamera,
+        // ScanTargets, UpdateTargetsFast, waves lookup and every Apply* run on the main thread.
         if (C.aim || C.bt) {
             static ULONGLONG lastLockMs = 0;
-            static ULONGLONG lastBtFastMs = 0;
             if (now - lastLockMs >= 8) {
                 lastLockMs = now;
-                g_camPos = CameraPos();
-                if (C.bt && now - lastBtFastMs >= 16) {
-                    lastBtFastMs = now;
-                    UpdateTargetsFast();
-                }
+                RECT cr{}; GetClientRect(g_game, &cr);
                 if (C.aim) DoAimbot(cr); else { g_aimHave = false; g_aimHasLock = false; }
                 if (C.bt) DoBulletTrack(); else { g_btHasLock = false; InterlockedExchange(&g_btLockReady, 0); }
             }
@@ -13603,10 +13724,6 @@ static DWORD WINAPI Worker(LPVOID) {
             bool due = (now - lastRender >= minFrameMs);
             if (any && !C.pauseOverlay && due) {
                 lastRender = now;
-                if (C.esp || C.wesp || C.aim || C.bt || C.radarOn || C.offscreenArrows || C.espTeammates) {
-                    g_camPos = CameraPos();
-                    if (C.esp || C.aim || C.bt || C.radarOn || C.offscreenArrows) UpdateTargetsFast();
-                }
                 ULONGLONG t0 = GetTickCount();
                 RenderFrame();
                 renderMsSum += (long)(GetTickCount() - t0);
@@ -13627,7 +13744,8 @@ static DWORD WINAPI Worker(LPVOID) {
                     ++onscreen;
                 }
             }
-            float pHp = (G.bvv && UnityAlive(G.bvv)) ? Rd<float>(G.bvv, OFF_BVV_HP) : -1.f;
+            LONG hpBits = InterlockedCompareExchange(&g_hbPlayerHpBits, 0, 0);
+            float pHp = -1.f; memcpy(&pHp, &hpBits, 4);
             if (renderFrames > 0) { L("render: n=%d avg=%ldms", renderFrames, renderMsSum / renderFrames); renderMsSum = 0; renderFrames = 0; }
             L("heartbeat frames=%d ticks=%ld targets=%zu onscreen=%d hp=%.0f camPos=(%.1f,%.1f,%.1f) first=%s cam=%p pix=%dx%d menu=%d esp=%d aim=%d",
               frames, g_mtTicks, snapD.size(), onscreen, pHp, g_camPos.x, g_camPos.y, g_camPos.z, first, (void*)G.cam, G.pixW, G.pixH, (int)g_menuOpen, (int)C.esp, (int)C.aim);
@@ -13662,16 +13780,22 @@ static DWORD WINAPI Worker(LPVOID) {
     g_spectateNp = nullptr;
     g_spectateName.clear();
     g_mpSingleFrozen.clear();
-    RestoreFreeze();
     InterlockedExchange(&g_mtSpeedSync, 1);
     Sleep(160);
 
+    // RestoreFreeze + SaveAndRestore run inside HookMainTick (main thread). Keep the hook
+    // installed until that handshake completes, otherwise IL2CPP would be called off-thread.
+    if (g_mainInitState == 2) {
+        InterlockedExchange(&g_finalRestoreReq, 1);
+        ULONGLONG t0 = GetTickCount();
+        while (g_finalRestoreDone == 0 && GetTickCount() - t0 < 1500) Sleep(10);
+        if (g_finalRestoreDone == 0) L("final restore: main-thread timeout (game not ticking?)");
+    }
     UninstallMainTickHook();
     Sleep(120);
     RestoreAllPatches();
     Sleep(40);
     if (g_cavePage) { VirtualFree(g_cavePage, 0, MEM_RELEASE); g_cavePage = nullptr; }
-    SaveAndRestore();
     if (g_ov) { DestroyWindow(g_ov); g_ov = nullptr; }
     UnregisterClassW(L"MortuusModOverlay", g_self);
     DestroySurface();
