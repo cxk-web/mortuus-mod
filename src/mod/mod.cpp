@@ -12,6 +12,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <thread>
 #include <vector>
 #include <string>
 
@@ -1393,59 +1394,59 @@ static bool ResolveAll(bool firstTime) {
     G.cComp = FindClass("UnityEngine", "Component");
     G.cGameObject = FindClass("UnityEngine", "GameObject");
     G.cTr = FindClass("UnityEngine", "Transform");
-    G.cZombie = FindClass("", "ceb");
-    G.cBlb = FindClass("", "btg");
+    G.cZombie = FindClass("", "cej");
+    G.cBlb = FindClass("", "btn");
     G.cStats = FindClass("", "EnemyStats");
     if (!G.cStats) G.cStats = FindClass("Game.Shared", "EnemyStats");
     G.cWaves = FindClass("Brutalist.Dungeon", "DungeonWaves");
     G.cRogue = FindClass("Brutalist.Dungeon", "DungeonRoguelike");
     if (G.cRogue) {
-        G.mRogueList = FindMethod(G.cRogue, "upl", 0);
-        G.mRoguePick = FindMethod(G.cRogue, "uqu", 1);
-        G.mRogueRoll = FindMethod(G.cRogue, "uqq", 1);
-        G.mRogueApplyStats = FindMethod(G.cRogue, "upz", 0);
+        G.mRogueList = FindMethod(G.cRogue, "usj", 0);
+        G.mRoguePick = FindMethod(G.cRogue, "uts", 1);
+        G.mRogueRoll = FindMethod(G.cRogue, "uto", 1);
+        G.mRogueApplyStats = FindMethod(G.cRogue, "usx", 0);
     }
     G.cDev = FindClass("Brutalist.Dungeon", "DevCheats");
     G.cGun = FindClass("Brutalist.Guns", "GunDebug");
-    G.cScore = FindClass("", "bnn");
+    G.cScore = FindClass("", "bnu");
     if (G.cScore) {
-        G.mScoreSet = FindMethod(G.cScore, "rao", 2);
+        G.mScoreSet = FindMethod(G.cScore, "rda", 2);
         G.mScoreEie = FindMethod(G.cScore, "Add", 1);
         G.mScoreNqf = nullptr;
     }
-    G.cPool = FindClass("", "bvg");
+    G.cPool = FindClass("", "bvn");
     if (G.cPool) {
-        G.mCardCanTake    = FindMethod(G.cPool, "uvd", 1);    // bvg.uvd(bvd) -> bool (CanTake)
-        G.mCardFind       = FindMethod(G.cPool, "usy", 1);    // bvg.usy(string) -> bvd
+        G.mCardCanTake    = FindMethod(G.cPool, "uxz", 1);    // bvg.uvd(bvd) -> bool (CanTake)
+        G.mCardFind       = FindMethod(G.cPool, "uvu", 1);    // bvg.usy(string) -> bvd
         G.mCardStacks     = FindMethod(G.cPool, "Stacks", 1); // bvg.Stacks(string) -> int
-        G.mCardTotalOwned = FindMethod(G.cPool, "uvn", 0);    // bvg.uvn() -> int
-        G.mCardUnlockElem = FindMethod(G.cPool, "uvf", 1);    // bvg.uvf(DungeonElement) -> void
-        G.mCardAddCandy   = FindMethod(G.cPool, "uvp", 1);    // bvg.uvp(CandyStat) -> void
-        G.mCardAddBoost   = FindMethod(G.cPool, "uvu", 1);    // bvg.uvu(BoostStat) -> void
-        G.mCardGive       = FindMethod(G.cPool, "uvm", 1);    // bvg.uvm(string) -> void (official grant)
-        G.mCardPtsMul     = FindMethod(G.cPool, "utl", 0);    // local points multiplier getter
+        G.mCardTotalOwned = FindMethod(G.cPool, "uyj", 0);    // bvg.uvn() -> int
+        G.mCardUnlockElem = FindMethod(G.cPool, "uyb", 1);    // bvg.uvf(DungeonElement) -> void
+        G.mCardAddCandy   = FindMethod(G.cPool, "uyl", 1);    // bvg.uvp(CandyStat) -> void
+        G.mCardAddBoost   = FindMethod(G.cPool, "uyp", 1);    // bvg.uvu(BoostStat) -> void
+        G.mCardGive       = FindMethod(G.cPool, "uyi", 1);    // bvg.uvm(string) -> void (official grant)
+        G.mCardPtsMul     = FindMethod(G.cPool, "uwh", 0);    // local points multiplier getter
         L("resolve card pool bvg=%p canTake=%p find=%p stacks=%p give=%p unlockElem=%p candy=%p boost=%p",
           (void*)G.cPool, (void*)G.mCardCanTake, (void*)G.mCardFind, (void*)G.mCardStacks,
           (void*)G.mCardGive, (void*)G.mCardUnlockElem, (void*)G.mCardAddCandy, (void*)G.mCardAddBoost);
     }
-    G.cBmt = FindClass("", "buy");
-    G.cBjw = FindClass("", "bsb");
+    G.cBmt = FindClass("", "bvf");
+    G.cBjw = FindClass("", "bsi");
     if (G.cBjw) {
-        G.mWpnUpgApply  = FindMethod(G.cBjw, "stq", 2);
-        G.mWpnUpgCurIdx = FindMethod(G.cBjw, "ste", 0);
+        G.mWpnUpgApply  = FindMethod(G.cBjw, "svw", 2);
+        G.mWpnUpgCurIdx = FindMethod(G.cBjw, "svk", 0);
         G.mWpnUpgStacks = FindMethod(G.cBjw, "Stacks", 2);
     }
-    G.cMeleeUpg = FindClass("", "bsf");
+    G.cMeleeUpg = FindClass("", "bsm");
     if (G.cMeleeUpg) {
-        G.mMeleeUpgApply = FindMethod(G.cMeleeUpg, "svc", 2);
+        G.mMeleeUpgApply = FindMethod(G.cMeleeUpg, "sxg", 2);
     }
-    G.cPerks = FindClass("", "btf");
+    G.cPerks = FindClass("", "btm");
     if (G.cPerks) {
-        G.mPerkGive = FindMethod(G.cPerks, "thd", 1);
-        G.mPerkHas  = FindMethod(G.cPerks, "tgx", 1);
-        G.mPerkName = FindMethod(G.cPerks, "thc", 1);
+        G.mPerkGive = FindMethod(G.cPerks, "tjq", 1);
+        G.mPerkHas  = FindMethod(G.cPerks, "tjk", 1);
+        G.mPerkName = FindMethod(G.cPerks, "tjp", 1);
     }
-    G.cOpticsCat = FindClass("", "xt");
+    G.cOpticsCat = FindClass("", "xw");
     G.cPlayerOptic = FindClass("Brutalist.Guns", "PlayerOptic");
     if (G.cPlayerOptic) {
         G.mOpticEquip = FindMethod(G.cPlayerOptic, "Equip", 3);
@@ -1453,45 +1454,45 @@ static bool ResolveAll(bool firstTime) {
     L("resolve extra cards wpn=%p(%p) melee=%p(%p) perks=%p(%p) optics=%p(%p)",
       (void*)G.cBjw, (void*)G.mWpnUpgApply, (void*)G.cMeleeUpg, (void*)G.mMeleeUpgApply,
       (void*)G.cPerks, (void*)G.mPerkGive, (void*)G.cPlayerOptic, (void*)G.mOpticEquip);
-    G.cBoj = FindClass("", "bwn");
-    G.cBni = FindClass("", "bvn");
-    G.cBvy = FindClass("", "cea");
-    G.cBwk = FindClass("", "cem");
-    G.cBwl = FindClass("", "cen");
-    G.cBwm = FindClass("", "ceo");
-    G.cBwn = FindClass("", "cep");
-    G.cBwo = FindClass("", "ceq");
-    G.cBnh = FindClass("", "bvm");
-    G.cBmq = FindClass("", "buv");
+    G.cBoj = FindClass("", "bwv");
+    G.cBni = FindClass("", "bvv");
+    G.cBvy = FindClass("", "cei");
+    G.cBwk = FindClass("", "ceu");
+    G.cBwl = FindClass("", "cev");
+    G.cBwm = FindClass("", "cew");
+    G.cBwn = FindClass("", "cex");
+    G.cBwo = FindClass("", "cey");
+    G.cBnh = FindClass("", "bvt");
+    G.cBmq = FindClass("", "bvc");
     G.cCq = FindClass("", "cq");
     G.cBz = FindClass("", "bz");
-    if (G.cBz) G.mBzSetSpeed = FindMethod(G.cBz, "cxl", 2);
-    G.cBub = FindClass("", "bud");
+    if (G.cBz) G.mBzSetSpeed = FindMethod(G.cBz, "cxt", 2);
+    G.cBub = FindClass("", "bul");
     if (G.cBub) G.mBubSpawn = FindMethod(G.cBub, "Spawn", 10);
     G.cGate = FindClass("Brutalist.Dungeon", "DungeonGate");
     if (G.cGate) G.mGateOpen = FindMethod(G.cGate, "Open", 0);
-    G.cFh = FindClass("", "xm");
+    G.cFh = FindClass("", "xp");
     if (G.cFh) {
-        G.mFhDya = FindMethod(G.cFh, "jjg", 0);
-        G.mFhRefill = FindMethod(G.cFh, "jla", 0);
-        G.mFhMaxRes = FindMethod(G.cFh, "jkx", 1);
-        G.mGunGiveDzg = FindMethod(G.cFh, "jkn", 2);
-        G.mGunGiveDza = FindMethod(G.cFh, "jkg", 1);
+        G.mFhDya = FindMethod(G.cFh, "jla", 0);
+        G.mFhRefill = FindMethod(G.cFh, "jmu", 0);
+        G.mFhMaxRes = FindMethod(G.cFh, "jmr", 1);
+        G.mGunGiveDzg = FindMethod(G.cFh, "jmh", 2);
+        G.mGunGiveDza = FindMethod(G.cFh, "jma", 1);
         G.mGunGiveDzv = FindMethod(G.cFh, "Equip", 2);
     }
-    G.cZk = FindClass("", "zl");
+    G.cZk = FindClass("", "zo");
     if (G.cZk) {
-        G.fZkMap = FindField(G.cZk, "blmu");
-        G.mZkMount = FindMethod(G.cZk, "kix", 3);
+        G.fZkMap = FindField(G.cZk, "blsj");
+        G.mZkMount = FindMethod(G.cZk, "kkr", 3);
     }
-    G.cYt = FindClass("", "yu");
+    G.cYt = FindClass("", "yx");
     if (G.cYt) {
         G.mYtAll = FindMethod(G.cYt, "All", 0);
-        G.mYtGet = FindMethod(G.cYt, "kdw", 1);
+        G.mYtGet = FindMethod(G.cYt, "kfr", 1);
     }
     G.cModSync = FindClass("Brutalist.Modding", "ModdedSync");
     if (G.cModSync) {
-        G.fModSyncGuns = FindField(G.cModSync, "bfhw");
+        G.fModSyncGuns = FindField(G.cModSync, "bfnl");
     }
     if (firstTime) {
         L("resolve mod guns: zl=%p(blmu=%p,kix=%p) yu=%p(All=%p,kdw=%p) modSync=%p(bfhw=%p)",
@@ -1499,7 +1500,7 @@ static bool ResolveAll(bool firstTime) {
           (void*)G.cYt, (void*)G.mYtAll, (void*)G.mYtGet,
           (void*)G.cModSync, (void*)G.fModSyncGuns);
     }
-    if (G.cBjw) G.mBrzReapply = FindMethod(G.cBjw, "str", 0);
+    if (G.cBjw) G.mBrzReapply = FindMethod(G.cBjw, "svx", 0);
     G.cPhysics = FindClass("UnityEngine", "Physics");
     G.cCollider = FindClass("UnityEngine", "Collider");
     G.cRenderer = FindClass("UnityEngine", "Renderer");
@@ -1515,34 +1516,34 @@ static bool ResolveAll(bool firstTime) {
         G.mGoGetTr = FindMethod(G.cGameObject, "get_transform", 0);
     }
     if (G.cComp) G.mCompGetCh = FindMethod(G.cComp, "GetComponentsInChildren", 2);
-    G.cBcy = FindClass("", "bda");
+    G.cBcy = FindClass("", "bdh");
     if (G.cBcy) {
         G.mBcyCreate  = FindMethod(G.cBcy, "Create", 3);
         G.mBcyDestroy = FindMethod(G.cBcy, "Destroy", 0);
-        G.mBcySetGun  = FindMethod(G.cBcy, "mto", 1);
-        G.mBcySetTag  = FindMethod(G.cBcy, "mus", 1);
+        G.mBcySetGun  = FindMethod(G.cBcy, "mwa", 1);
+        G.mBcySetTag  = FindMethod(G.cBcy, "mxd", 1);
         G.mBcyAnimate = FindMethod(G.cBcy, "Animate", 8);
     }
     G.cQuat = FindClass("UnityEngine", "Quaternion");
     if (G.cQuat) G.mQuatEuler = FindMethod(G.cQuat, "Euler", 3);
     G.cGunState = FindClass("ProceduralGuns", "cka");
-    if (!G.cGunState) G.cGunState = FindClass("", "cka");
+    if (!G.cGunState) G.cGunState = FindClass("", "cki");
     G.cCamRig = FindClass("ProceduralGuns", "cje");
-    if (!G.cCamRig) G.cCamRig = FindClass("", "cje");
+    if (!G.cCamRig) G.cCamRig = FindClass("", "cjm");
     L("resolve gun state cka=%p camRig=%p", (void*)G.cGunState, (void*)G.cCamRig);
     if (G.cWaves) {
-        G.mWaveLcy = FindMethod(G.cWaves, "oea", 2);
-        G.mWaveLct = FindMethod(G.cWaves, "odv", 1);
-        G.mWaveHp  = FindMethod(G.cWaves, "oeb", 1);
-        G.mWaveRate = FindMethod(G.cWaves, "oek", 1);
+        G.mWaveLcy = FindMethod(G.cWaves, "ogo", 2);
+        G.mWaveLct = FindMethod(G.cWaves, "ogj", 1);
+        G.mWaveHp  = FindMethod(G.cWaves, "ogp", 1);
+        G.mWaveRate = FindMethod(G.cWaves, "ogy", 1);
         G.mWaveKillAll = FindMethod(G.cWaves, "KillAll", 0);
         G.mWaveBeginRound = FindMethod(G.cWaves, "BeginRound", 1);
     }
-    if (G.cCq) G.mCqCzl = FindMethod(G.cCq, "dhf", 1);
-    if (G.cBjw) G.mElemPki = FindMethod(G.cBjw, "stl", 3);
+    if (G.cCq) G.mCqCzl = FindMethod(G.cCq, "dhn", 1);
+    if (G.cBjw) G.mElemPki = FindMethod(G.cBjw, "svr", 3);
     if (G.cBoj) {
-        G.mEliteSfj = FindMethod(G.cBoj, "vmq", 4);
-        G.mBwlCourier = FindMethod(G.cBoj, "vlv", 4);
+        G.mEliteSfj = FindMethod(G.cBoj, "vpq", 4);
+        G.mBwlCourier = FindMethod(G.cBoj, "vov", 4);
         if (g_api.class_get_methods && g_api.method_get_param) {
             void* it = nullptr;
             while (const MethodInfo* m = g_api.class_get_methods(G.cBoj, &it)) {
@@ -1556,16 +1557,16 @@ static bool ResolveAll(bool firstTime) {
         }
     }
     if (G.cBni) {
-        G.mBvlSpawn = FindMethod(G.cBni, "uzc", 4);
-        G.mBvlBossCnt = FindMethod(G.cBni, "vac", 1);
+        G.mBvlSpawn = FindMethod(G.cBni, "vcb", 4);
+        G.mBvlBossCnt = FindMethod(G.cBni, "vdb", 1);
     }
-    if (G.cBnh) G.mBnhDrop = FindMethod(G.cBnh, "uxe", 1);
-    if (G.cBmq) G.mBmqDrop = FindMethod(G.cBmq, "umt", 1);
+    if (G.cBnh) G.mBnhDrop = FindMethod(G.cBnh, "vab", 1);
+    if (G.cBmq) G.mBmqDrop = FindMethod(G.cBmq, "upp", 1);
     if (G.cGunState) {
-        G.mGunXvm = FindMethod(G.cGunState, "baxw", 0);
-        G.mGunXvn = FindMethod(G.cGunState, "baxx", 3);
-        G.mGunMaxMag = FindMethod(G.cGunState, "bauq", 0);
-        G.mGunSetAmmo = FindMethod(G.cGunState, "baxe", 2);
+        G.mGunXvm = FindMethod(G.cGunState, "bbav", 0);
+        G.mGunXvn = FindMethod(G.cGunState, "bbaw", 3);
+        G.mGunMaxMag = FindMethod(G.cGunState, "baxp", 0);
+        G.mGunSetAmmo = FindMethod(G.cGunState, "bbad", 2);
         FieldInfo* fm = FindField(G.cGunState, "ShotThroughLayers");
         if (fm) { int msk = 0; g_api.field_static_get_value(fm, &msk); G.shotThroughMask = msk; }
     }
@@ -1600,26 +1601,26 @@ static bool ResolveAll(bool firstTime) {
         }
     }
     if (G.cCamRig) {
-        G.mCamRecoil = FindMethod(G.cCamRig, "baqu", 3);
+        G.mCamRecoil = FindMethod(G.cCamRig, "batu", 3);
         G.mCamPunch = FindMethod(G.cCamRig, "Shake", 3);
     }
     // Multiplayer & Steam Lobby resolution
     G.cNetPlayer = FindClass("Brutalist.Net", "NetPlayer");
     if (G.cNetPlayer) {
         G.fNetPlayerAll = FindField(G.cNetPlayer, "All");
-        G.fNetPlayerLocal = FindField(G.cNetPlayer, "<bmny>k__BackingField");
-        G.mNpSync = FindMethod(G.cNetPlayer, "mnd", 0);
-        G.mNpSetPitch = FindMethod(G.cNetPlayer, "mon", 1);
-        G.mNpDamage = FindMethod(G.cNetPlayer, "moi", 2);
-        G.mNpTeleport = FindMethod(G.cNetPlayer, "mnl", 2);
-        G.mNpCurGun = FindMethod(G.cNetPlayer, "mnf", 0);
+        G.fNetPlayerLocal = FindField(G.cNetPlayer, "<bmuy>k__BackingField");
+        G.mNpSync = FindMethod(G.cNetPlayer, "mpq", 0);
+        G.mNpSetPitch = FindMethod(G.cNetPlayer, "mqz", 1);
+        G.mNpDamage = FindMethod(G.cNetPlayer, "mqu", 2);
+        G.mNpTeleport = FindMethod(G.cNetPlayer, "mpy", 2);
+        G.mNpCurGun = FindMethod(G.cNetPlayer, "mps", 0);
     }
-    G.cBdn = FindClass("", "bdp");
-    if (G.cBdn) G.mBdnLobby = FindMethod(G.cBdn, "mzr", 0);
-    G.cBdf = FindClass("", "bdh");
+    G.cBdn = FindClass("", "bdw");
+    if (G.cBdn) G.mBdnLobby = FindMethod(G.cBdn, "ncc", 0);
+    G.cBdf = FindClass("", "bdo");
     if (G.cBdf) {
-        G.mBdfIsHost   = FindMethod(G.cBdf, "mww", 0);
-        G.mBdfIsClient = FindMethod(G.cBdf, "mwz", 0);
+        G.mBdfIsHost   = FindMethod(G.cBdf, "mzg", 0);
+        G.mBdfIsClient = FindMethod(G.cBdf, "mzj", 0);
     }
     G.cLobby = FindClass("Steamworks.Data", "Lobby");
     if (G.cLobby) {
@@ -1639,61 +1640,61 @@ static bool ResolveAll(bool firstTime) {
     G.cMysteryBox = FindClass("Brutalist.Dungeon", "DungeonMysteryBox");
     if (G.cMysteryBox) {
         G.fMBoxSpots  = FindField(G.cMysteryBox, "Spots");
-        G.fMBoxActive = FindField(G.cMysteryBox, "<brka>k__BackingField");
+        G.fMBoxActive = FindField(G.cMysteryBox, "<brrb>k__BackingField");
     }
     G.cWallBuy = FindClass("Brutalist.Dungeon", "DungeonWallBuy");
     if (G.cWallBuy) G.fWallBuyAll = FindField(G.cWallBuy, "All");
     G.cBarricade = FindClass("Brutalist.Dungeon", "DungeonBarricade");
     if (G.cBarricade) {
         G.fBarricadeAll = FindField(G.cBarricade, "All");
-        G.mBarricadeTbg = FindMethod(G.cBarricade, "tbg", 0);
-        G.mBarricadeTat = FindMethod(G.cBarricade, "tat", 0);
+        G.mBarricadeTbg = FindMethod(G.cBarricade, "tdk", 0);
+        G.mBarricadeTat = FindMethod(G.cBarricade, "tcx", 0);
     }
-    G.cPowerUpDrop = FindClass("", "but");
-    if (G.cPowerUpDrop) G.fPowerUpMap = FindField(G.cPowerUpDrop, "bxeq");
+    G.cPowerUpDrop = FindClass("", "bva");
+    if (G.cPowerUpDrop) G.fPowerUpMap = FindField(G.cPowerUpDrop, "bxnm");
     G.cQuestPhone = FindClass("Brutalist.Dungeon", "QuestPhone");
-    if (G.cQuestPhone) G.fQuestPhone = FindField(G.cQuestPhone, "<btkr>k__BackingField");
-    G.cQuestAltarMgr = FindClass("", "bqa");
-    if (G.cQuestAltarMgr) G.fQuestAltar = FindField(G.cQuestAltarMgr, "bszy");
-    G.cQuestMgr = FindClass("", "bpy");
-    if (G.cQuestMgr) G.fQuestMgr = FindField(G.cQuestMgr, "<bsyh>k__BackingField");
-    G.cPerkMgr = FindClass("", "bxk");
-    if (G.cPerkMgr) G.fPerkMgr = FindField(G.cPerkMgr, "<bzvy>k__BackingField");
-    G.cUpgradeAltar = FindClass("", "bom");
-    if (G.cUpgradeAltar) G.fUpgradeAltar = FindField(G.cUpgradeAltar, "<brwh>k__BackingField");
+    if (G.cQuestPhone) G.fQuestPhone = FindField(G.cQuestPhone, "<btrs>k__BackingField");
+    G.cQuestAltarMgr = FindClass("", "bqh");
+    if (G.cQuestAltarMgr) G.fQuestAltar = FindField(G.cQuestAltarMgr, "btgz");
+    G.cQuestMgr = FindClass("", "bqf");
+    if (G.cQuestMgr) G.fQuestMgr = FindField(G.cQuestMgr, "<btfi>k__BackingField");
+    G.cPerkMgr = FindClass("", "bxs");
+    if (G.cPerkMgr) G.fPerkMgr = FindField(G.cPerkMgr, "<cafc>k__BackingField");
+    G.cUpgradeAltar = FindClass("", "bou");
+    if (G.cUpgradeAltar) G.fUpgradeAltar = FindField(G.cUpgradeAltar, "<bsdi>k__BackingField");
     G.cPerkMachine    = FindClass("Brutalist.Dungeon", "DungeonPerkMachine");
     G.cPowerSwitch    = FindClass("Brutalist.Dungeon", "DungeonPowerSwitch");
     G.cVendingMachine = FindClass("Brutalist.Dungeon", "DungeonVendingMachine");
     G.cBossEntry = FindClass("Brutalist.Dungeon", "QuestBossEntry");
     if (G.cBossEntry) {
-        G.fBossEntry = FindField(G.cBossEntry, "btbc");
-        G.mBossEntrySan = FindMethod(G.cBossEntry, "san", 2);
+        G.fBossEntry = FindField(G.cBossEntry, "btid");
+        G.mBossEntrySan = FindMethod(G.cBossEntry, "scv", 2);
     }
     G.cInteractBase = FindClass("Brutalist.Interaction", "InteractableBase");
     if (G.cInteractBase) {
         G.mInteract       = FindMethod(G.cInteractBase, "Interact", 1);
-        G.mInteractCan    = FindMethod(G.cInteractBase, "dyb", 1);
-        G.mInteractPrompt = FindMethod(G.cInteractBase, "dyc", 1);
+        G.mInteractCan    = FindMethod(G.cInteractBase, "dzv", 1);
+        G.mInteractPrompt = FindMethod(G.cInteractBase, "dzw", 1);
     }
     if (Il2CppClass* cMotor = FindClass("KinematicCharacterController", "KinematicCharacterMotor")) {
-        G.mMotorSetPos = FindMethod(cMotor, "crh", 2);
+        G.mMotorSetPos = FindMethod(cMotor, "crp", 2);
     }
     G.cPlayerSafety = FindClass("Brutalist.Dungeon", "PlayerSafety");
-    if (G.cPlayerSafety) G.fPlayerSafetyInst = FindField(G.cPlayerSafety, "<bswh>k__BackingField");
+    if (G.cPlayerSafety) G.fPlayerSafetyInst = FindField(G.cPlayerSafety, "<btdi>k__BackingField");
     G.cKccSys = FindClass("KinematicCharacterController", "KinematicCharacterSystem");
     if (G.cKccSys) G.fKccMotors = FindField(G.cKccSys, "CharacterMotors");
     // v3.6 Parkour, WonderWeapons, Melee, PowerUps & Ghost resolution
     G.cBu = FindClass("", "bu");
     if (G.cBu) {
-        G.mBuCwa = FindMethod(G.cBu, "cwa", 0);
-        G.mBuCwb = FindMethod(G.cBu, "cwb", 0);
-        G.mBuCwf = FindMethod(G.cBu, "cwf", 0);
+        G.mBuCwa = FindMethod(G.cBu, "cwi", 0);
+        G.mBuCwb = FindMethod(G.cBu, "cwj", 0);
+        G.mBuCwf = FindMethod(G.cBu, "cwn", 0);
     }
     G.cBr = FindClass("", "br");
     if (G.cBr) {
-        G.mBrCvg       = FindMethod(G.cBr, "cvg", 0);
-        G.mBrStartDash = FindMethod(G.cBr, "cvj", 0);
-        G.mBrEndDash   = FindMethod(G.cBr, "cvk", 0);
+        G.mBrCvg       = FindMethod(G.cBr, "cvo", 0);
+        G.mBrStartDash = FindMethod(G.cBr, "cvr", 0);
+        G.mBrEndDash   = FindMethod(G.cBr, "cvs", 0);
     }
     G.cBs = FindClass("", "bs");
     G.cCk = FindClass("", "ck");
@@ -1725,73 +1726,73 @@ static bool ResolveAll(bool firstTime) {
     }
     G.cWonder = FindClass("Brutalist.Guns", "WonderWeapons");
     if (G.cWonder) {
-        G.mWonderKbn   = FindMethod(G.cWonder, "kbn", 0);
-        G.mWonderKbp   = FindMethod(G.cWonder, "kbp", 1);
-        G.mWonderKbq   = FindMethod(G.cWonder, "kbq", 1);
+        G.mWonderKbn   = FindMethod(G.cWonder, "kdj", 0);
+        G.mWonderKbp   = FindMethod(G.cWonder, "kdl", 1);
+        G.mWonderKbq   = FindMethod(G.cWonder, "kdm", 1);
         G.mWonderTitle = FindMethod(G.cWonder, "Title", 1);
     }
-    G.cYe = FindClass("", "ye");
+    G.cYe = FindClass("", "yh");
     if (G.cYe) {
-        G.mYeJuu         = FindMethod(G.cYe, "juu", 1);
-        G.mYeJtn         = FindMethod(G.cYe, "jtn", 0);
+        G.mYeJuu         = FindMethod(G.cYe, "jwo", 1);
+        G.mYeJtn         = FindMethod(G.cYe, "jvh", 0);
         G.fYeAbilitiesOn = FindField(G.cYe, "AbilitiesOn");
-        G.fYeBkoi        = FindField(G.cYe, "bkoi");
+        G.fYeBkoi        = FindField(G.cYe, "bktx");
         G.fYeCooldown    = FindField(G.cYe, "Cooldown");
     }
     if (G.cMeleeUpg) {
-        G.mBsfSvf  = FindMethod(G.cMeleeUpg, "svf", 2);
-        G.fBsfButn = FindField(G.cMeleeUpg, "butn");
-        G.fBsfButo = FindField(G.cMeleeUpg, "buto");
+        G.mBsfSvf  = FindMethod(G.cMeleeUpg, "sxj", 2);
+        G.fBsfButn = FindField(G.cMeleeUpg, "bvao");
+        G.fBsfButo = FindField(G.cMeleeUpg, "bvap");
     }
     if (G.cBmq) {
         G.mBuvDrop = FindMethod(G.cBmq, "Drop", 2);
-        G.mBuvUmy  = FindMethod(G.cBmq, "umy", 1);
+        G.mBuvUmy  = FindMethod(G.cBmq, "upu", 1);
     }
     G.cPowerUpFx = FindClass("Brutalist.Dungeon", "PowerUpEffects");
     if (!G.cPowerUpFx) G.cPowerUpFx = FindClass("", "PowerUpEffects");
     if (G.cPowerUpFx) {
-        G.mPowerUpUkj = FindMethod(G.cPowerUpFx, "ukj", 2);
-        G.fPowerUpTimers = FindField(G.cPowerUpFx, "bxcv");
+        G.mPowerUpUkj = FindMethod(G.cPowerUpFx, "unf", 2);
+        G.fPowerUpTimers = FindField(G.cPowerUpFx, "bxlr");
     }
     // v3.7 Symbols: Targeted Co-op, Avatar Look, Environment, Weather, LightingRig, RenderSettings & Time
     if (G.cNetPlayer) {
-        G.mNpNetId        = FindMethod(G.cNetPlayer, "mms", 0);
-        G.mNpReviveCmd    = FindMethod(G.cNetPlayer, "mof", 1);
-        G.mNpReviveRpc    = FindMethod(G.cNetPlayer, "moc", 2);
-        G.mNpReviveTarget = FindMethod(G.cNetPlayer, "moe", 3);
-        G.mNpDamage3      = FindMethod(G.cNetPlayer, "mol", 3);
-        G.mNpSetPoints    = FindMethod(G.cNetPlayer, "mqb", 1);
-        G.mNpSetEarned    = FindMethod(G.cNetPlayer, "mqn", 1);
-        G.mNpSetLook      = FindMethod(G.cNetPlayer, "mno", 1);
+        G.mNpNetId        = FindMethod(G.cNetPlayer, "mpf", 0);
+        G.mNpReviveCmd    = FindMethod(G.cNetPlayer, "mqs", 1);
+        G.mNpReviveRpc    = FindMethod(G.cNetPlayer, "mqp", 2);
+        G.mNpReviveTarget = FindMethod(G.cNetPlayer, "mqq", 3);
+        G.mNpDamage3      = FindMethod(G.cNetPlayer, "mqx", 3);
+        G.mNpSetPoints    = FindMethod(G.cNetPlayer, "mso", 1);
+        G.mNpSetEarned    = FindMethod(G.cNetPlayer, "msz", 1);
+        G.mNpSetLook      = FindMethod(G.cNetPlayer, "mqb", 1);
     }
     if (G.cBcy) {
-        G.mBdaSetLookBwv = FindMethod(G.cBcy, "dbj", 1);
-        G.mBdaSetLookStr = FindMethod(G.cBcy, "bfz", 1);
+        G.mBdaSetLookBwv = FindMethod(G.cBcy, "ezg", 1);
+        G.mBdaSetLookStr = FindMethod(G.cBcy, "cki", 1);
     }
-    G.cBwv = FindClass("", "bwv");
+    G.cBwv = FindClass("", "bxd");
     if (G.cBwv) {
         G.mBwvCtor    = FindMethod(G.cBwv, ".ctor", 0);
         G.mBwvWear    = FindMethod(G.cBwv, "Wear", 2);
-        G.mBwvToStr   = FindMethod(G.cBwv, "vwg", 0);
-        G.mBwvFromStr = FindMethod(G.cBwv, "vwh", 1);
+        G.mBwvToStr   = FindMethod(G.cBwv, "vzf", 0);
+        G.mBwvFromStr = FindMethod(G.cBwv, "vzg", 1);
     }
-    G.cBxb = FindClass("", "bxb");
+    G.cBxb = FindClass("", "bxj");
     if (G.cBxb) {
-        G.mBxbGetLook    = FindMethod(G.cBxb, "vxd", 0);
-        G.mBxbSetLookStr = FindMethod(G.cBxb, "vxm", 1);
+        G.mBxbGetLook    = FindMethod(G.cBxb, "wac", 0);
+        G.mBxbSetLookStr = FindMethod(G.cBxb, "wal", 1);
     }
     G.cWeather = FindClass("Brutalist.Dungeon", "Weather");
     if (G.cWeather) {
-        G.mWeatherSnp = FindMethod(G.cWeather, "snp", 3);
-        G.mWeatherSnq = FindMethod(G.cWeather, "snq", 2);
+        G.mWeatherSnp = FindMethod(G.cWeather, "spt", 3);
+        G.mWeatherSnq = FindMethod(G.cWeather, "spu", 2);
     }
     G.cLightingRig = FindClass("Brutalist.Dungeon", "LightingRig");
-    if (G.cLightingRig) G.mLightingRie = FindMethod(G.cLightingRig, "rie", 1);
+    if (G.cLightingRig) G.mLightingRie = FindMethod(G.cLightingRig, "rks", 1);
     G.cCinemaPost = FindClass("Brutalist.Style.Cinema", "CinemaPostFeature");
     if (G.cCinemaPost) G.fCinemaFroxelFog = FindField(G.cCinemaPost, "FroxelFog");
-    G.cBoe = FindClass("", "boe");
+    G.cBoe = FindClass("", "bol");
     if (G.cBoe) {
-        G.fBoeInst     = FindField(G.cBoe, "<brtf>k__BackingField");
+        G.fBoeInst     = FindField(G.cBoe, "<bsag>k__BackingField");
         G.fBoeBalance  = FindField(G.cBoe, "Balance");
         G.fBoeDarkLift = FindField(G.cBoe, "DarkLift");
     }
@@ -1823,15 +1824,15 @@ static bool ResolveAll(bool firstTime) {
           (void*)G.cTime, (void*)G.mTimeSetScale);
     }
     if (G.cBub) {
-        G.mBudUfb = FindMethod(G.cBub, "ufb", 3);
-        G.mBudUfc = FindMethod(G.cBub, "ufc", 0);
+        G.mBudUfb = FindMethod(G.cBub, "uhs", 3);
+        G.mBudUfc = FindMethod(G.cBub, "uht", 0);
     }
     if (G.cBni) {
-        G.mBvnVau  = FindMethod(G.cBni, "vau", 0);
+        G.mBvnVau  = FindMethod(G.cBni, "vdt", 0);
         G.fBvnJugs = FindField(G.cBni, "Juggernauts");
     }
     if (G.cBoj) {
-        G.mBwnVna    = FindMethod(G.cBoj, "vna", 0);
+        G.mBwnVna    = FindMethod(G.cBoj, "vqa", 0);
         G.fBwnLiving = FindField(G.cBoj, "Living");
     }
     if (firstTime) {
@@ -1871,25 +1872,25 @@ static bool ResolveAll(bool firstTime) {
           (void*)G.cBz, (void*)G.cGate, (void*)G.mGateOpen, (void*)G.cFh, (void*)G.mGunGiveDzg, (void*)G.mGunGiveDza);
     }
     L("resolve score class bnn=%p", (void*)G.cScore);
-    G.cPlayer = FindClass("", "btu");
-    G.cBvv = FindClass("", "cdx");
-    G.cPower = FindClass("", "bno");
-    G.cNetPower = FindClass("", "bbz");
-    G.cDowned = FindClass("", "bsm");
+    G.cPlayer = FindClass("", "bub");
+    G.cBvv = FindClass("", "cef");
+    G.cPower = FindClass("", "bnv");
+    G.cNetPower = FindClass("", "bcc");
+    G.cDowned = FindClass("", "bst");
     if (G.cPower) {
-        G.mPowerIsOn = FindMethod(G.cPower, "rax", 0);
-        G.mPowerTurnOn = FindMethod(G.cPower, "rbb", 0);
+        G.mPowerIsOn = FindMethod(G.cPower, "rdj", 0);
+        G.mPowerTurnOn = FindMethod(G.cPower, "rdn", 0);
     }
     if (G.cNetPower) {
-        G.mNetPowerOn = FindMethod(G.cNetPower, "lrq", 0);
+        G.mNetPowerOn = FindMethod(G.cNetPower, "ltk", 0);
     }
     if (G.cDowned) {
-        G.fDownedInst = FindField(G.cDowned, "buwr");
-        G.mDownedState = FindMethod(G.cDowned, "swm", 0);
-        G.mDownedSet = FindMethod(G.cDowned, "sxn", 1);
+        G.fDownedInst = FindField(G.cDowned, "bvds");
+        G.mDownedState = FindMethod(G.cDowned, "syq", 0);
+        G.mDownedSet = FindMethod(G.cDowned, "szr", 1);
     }
     if (G.cBvv) {
-        G.mBvvReviveGrace = FindMethod(G.cBvv, "yoc", 1);
+        G.mBvvReviveGrace = FindMethod(G.cBvv, "yrb", 1);
         G.mBvvRevive = FindMethod(G.cBvv, "Revive", 0);
         G.mBvvHeal = FindMethod(G.cBvv, "Heal", 1);
     }
@@ -1950,9 +1951,9 @@ static bool ResolveAll(bool firstTime) {
     if (firstTime) L("resolve setters: set_position=%p set_enabled=%p go=%p act=%p blb=%p", (void*)G.mSetPosition, (void*)G.mSetEnabled, (void*)G.mGetGameObject, (void*)G.mActiveInHierarchy, (void*)G.cBlb);
     if (G.cZombie) {
         G.fZombieAll = FindField(G.cZombie, "All");
-        G.mZombieEye = FindMethod(G.cZombie, "yre", 0);
-        G.mZombieMaxHp = FindMethod(G.cZombie, "yqs", 0);
-        G.mZombieDie = FindMethod(G.cZombie, "yri", 0);
+        G.mZombieEye = FindMethod(G.cZombie, "yud", 0);
+        G.mZombieMaxHp = FindMethod(G.cZombie, "ytr", 0);
+        G.mZombieDie = FindMethod(G.cZombie, "yuh", 0);
         if (firstTime) L("resolve zombie: all=%p yre=%p yqs=%p yri=%p", (void*)G.fZombieAll, (void*)G.mZombieEye, (void*)G.mZombieMaxHp, (void*)G.mZombieDie);
     }
     if (G.cDev && firstTime) {
@@ -1997,7 +1998,7 @@ static void RefreshPlayerBvv() {
     DWORD now = GetTickCount();
     if (G.bvv && UnityAlive(G.bvv) && !IsBadReadPtr(G.bvv, 0x88) && now - lastChk < 1000) return;
     lastChk = now;
-    FieldInfo* f = FindField(G.cBvv, "<cbgj>k__BackingField");
+    FieldInfo* f = FindField(G.cBvv, "<cbpn>k__BackingField");
     if (f) {
         void* v = nullptr;
         g_api.field_static_get_value(f, &v);
@@ -2182,7 +2183,7 @@ static void ApplyGod() {
     bool needHook = C.god || (fabsf(C.enemyDmgMul - 1.f) > 0.001f);
     if (needHook) {
         if (!g_yniHooked && !g_godPatched) {
-            const MethodInfo* mj = FindMethod(G.cBvv, "ynz", 1);
+            const MethodInfo* mj = FindMethod(G.cBvv, "yqy", 1);
             unsigned char* fj = mj ? *(unsigned char**)mj : nullptr;
             unsigned char* cave = EnsureCave();
             // Verify exact 13-byte RIP-free prologue of cdx.ynz:
@@ -2213,7 +2214,7 @@ static void ApplyGod() {
                 g_yniHooked = ok;
                 L("cdx.ynz hook: fn=%p tramp=%p ok=%d (god=%d enemyDmg=%.2f)", (void*)fj, (void*)tramp, ok ? 1 : 0, C.god ? 1 : 0, C.enemyDmgMul);
             } else if (C.god) {
-                const MethodInfo* mk = FindMethod(G.cBvv, "yoe", 1);
+                const MethodInfo* mk = FindMethod(G.cBvv, "yrd", 1);
                 void* fk = mk ? *(void**)mk : nullptr;
                 int okK = PatchRet(PATCH_GOD_VKP, fk) ? 1 : 0;
                 int okJ = PatchRet(PATCH_GOD_VKJ, fj) ? 1 : 0;
@@ -3218,10 +3219,10 @@ static void RefreshCardSnapshotOnMainThread() {
     static FieldInfo* fBxru = nullptr;
     static FieldInfo* fBxwe = nullptr;
     static FieldInfo* fBxwg = nullptr;
-    if (!fBxrr) fBxrr = g_api.class_get_field_from_name(G.cPool, "bxsr");
-    if (!fBxru) fBxru = g_api.class_get_field_from_name(G.cPool, "bxsu");
-    if (!fBxwe) fBxwe = g_api.class_get_field_from_name(G.cPool, "bxxe");
-    if (!fBxwg) fBxwg = g_api.class_get_field_from_name(G.cPool, "bxxg");
+    if (!fBxrr) fBxrr = g_api.class_get_field_from_name(G.cPool, "bybn");
+    if (!fBxru) fBxru = g_api.class_get_field_from_name(G.cPool, "bybq");
+    if (!fBxwe) fBxwe = g_api.class_get_field_from_name(G.cPool, "byga");
+    if (!fBxwg) fBxwg = g_api.class_get_field_from_name(G.cPool, "bygc");
 
     if (fBxru) {
         void* ru = nullptr; g_api.field_static_get_value(fBxru, &ru);
@@ -3283,7 +3284,7 @@ static void RefreshCardSnapshotOnMainThread() {
     }
     if (G.cBjw) {
         static FieldInfo* fBuqe = nullptr;
-        if (!fBuqe) fBuqe = g_api.class_get_field_from_name(G.cBjw, "bure");
+        if (!fBuqe) fBuqe = g_api.class_get_field_from_name(G.cBjw, "buyg");
         void* arr = nullptr; if (fBuqe) g_api.field_static_get_value(fBuqe, &arr);
         if (arr && !IsBadReadPtr(arr, 0x20)) {
             int len = (int)g_api.array_length((Il2CppObject*)arr);
@@ -3314,7 +3315,7 @@ static void RefreshCardSnapshotOnMainThread() {
     }
     if (G.cMeleeUpg) {
         static FieldInfo* fBusm = nullptr;
-        if (!fBusm) fBusm = g_api.class_get_field_from_name(G.cMeleeUpg, "butm");
+        if (!fBusm) fBusm = g_api.class_get_field_from_name(G.cMeleeUpg, "bvan");
         void* arr = nullptr; if (fBusm) g_api.field_static_get_value(fBusm, &arr);
         if (arr && !IsBadReadPtr(arr, 0x20)) {
             int len = (int)g_api.array_length((Il2CppObject*)arr);
@@ -3397,7 +3398,7 @@ static void RefreshCardSnapshotOnMainThread() {
     }
     if (G.cOpticsCat && G.mOpticEquip) {
         static FieldInfo* fBkhd = nullptr;
-        if (!fBkhd) fBkhd = g_api.class_get_field_from_name(G.cOpticsCat, "bkhz");
+        if (!fBkhd) fBkhd = g_api.class_get_field_from_name(G.cOpticsCat, "bkno");
         void* arr = nullptr; if (fBkhd) g_api.field_static_get_value(fBkhd, &arr);
         if (arr && !IsBadReadPtr(arr, 0x20)) {
             int len = (int)g_api.array_length((Il2CppObject*)arr);
@@ -3819,7 +3820,7 @@ static void RunMtQueueOneTick() {
             int ownedUnique = 0;
             {
                 static FieldInfo* fRu = nullptr;
-                if (!fRu && G.cPool) fRu = g_api.class_get_field_from_name(G.cPool, "bxsu");
+                if (!fRu && G.cPool) fRu = g_api.class_get_field_from_name(G.cPool, "bybq");
                 void* ru = nullptr; if (fRu) g_api.field_static_get_value(fRu, &ru);
                 if (ru && !IsBadReadPtr(ru, 0x20)) ownedUnique = Rd<int>(ru, 0x18);
             }
@@ -3888,7 +3889,7 @@ static void RunMtQueueOneTick() {
                 L("extra card [MT]: bve.uvc(BoostStat=%d) exc=%p", val, (void*)exc);
             } else if (kind == EX_OPTIC && G.cPlayerOptic && G.mOpticEquip && g_api.string_new) {
                 static FieldInfo* fOptInst = nullptr;
-                if (!fOptInst) fOptInst = g_api.class_get_field_from_name(G.cPlayerOptic, "<bkkr>k__BackingField");
+                if (!fOptInst) fOptInst = g_api.class_get_field_from_name(G.cPlayerOptic, "<bkqg>k__BackingField");
                 void* po = nullptr; if (fOptInst) g_api.field_static_get_value(fOptInst, &po);
                 if (po && UnityAlive(po)) {
                     Il2CppString* sid = g_api.string_new(job.str.c_str());
@@ -4106,7 +4107,7 @@ static void RunMtQueueOneTick() {
         } else if (job.kind == MT_REVIVE) {
             void* bvv = G.bvv;
             if (G.cBvv) {
-                FieldInfo* f = FindField(G.cBvv, "<cbgj>k__BackingField");
+                FieldInfo* f = FindField(G.cBvv, "<cbpn>k__BackingField");
                 if (f) {
                     void* v = nullptr;
                     g_api.field_static_get_value(f, &v);
@@ -4547,7 +4548,7 @@ static void RunMtQueueOneTick() {
                 } else {
                     if (!G.mMotorSetPos) {
                         Il2CppClass* mc = g_api.object_get_class((Il2CppObject*)motor);
-                        if (mc) G.mMotorSetPos = FindMethod(mc, "crh", 2);
+                        if (mc) G.mMotorSetPos = FindMethod(mc, "crp", 2);
                     }
                     V3 dst = job.vec;
                     if (job.ival == 1) {
@@ -4779,7 +4780,7 @@ static void RunMtQueueOneTick() {
                     }
                     if (!G.mMotorSetPos) {
                         Il2CppClass* mc = g_api.object_get_class((Il2CppObject*)motor);
-                        if (mc) G.mMotorSetPos = FindMethod(mc, "crh", 2);
+                        if (mc) G.mMotorSetPos = FindMethod(mc, "crp", 2);
                     }
                     if (G.mMotorSetPos) {
                         unsigned char bypass = 1; void* av[2] = { &dst, &bypass }; Il2CppObject* exc = nullptr;
@@ -5885,7 +5886,7 @@ static void TickMultiplayerOnMainThread() {
                     void* bz = ResolvePlayerBzOnMainThread();
                     void* motor = (bz && UnityAlive(bz) && !IsBadReadPtr(bz, 0x110)) ? Rd<void*>(bz, OFF_BZ_MOTOR) : nullptr;
                     if (motor && UnityAlive(motor)) {
-                        if (!G.mMotorSetPos) { Il2CppClass* mc = g_api.object_get_class((Il2CppObject*)motor); if (mc) G.mMotorSetPos = FindMethod(mc, "crh", 2); }
+                        if (!G.mMotorSetPos) { Il2CppClass* mc = g_api.object_get_class((Il2CppObject*)motor); if (mc) G.mMotorSetPos = FindMethod(mc, "crp", 2); }
                         if (G.mMotorSetPos) {
                             V3 dstP{ cx, cy, cz }; unsigned char byp = 1; void* av[2] = { &dstP, &byp }; Il2CppObject* e = nullptr;
                             InvokeObj(G.mMotorSetPos, motor, av, &e);
@@ -7601,7 +7602,7 @@ static void ApplyElementChance() {
             SetStB(G.cBmt, "bxjx", 1);
         }
         if (G.cPool) {
-            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxxc");
+            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "byfy");
             if (fb) {
                 Il2CppObject* arr = nullptr;
                 g_api.field_static_get_value(fb, &arr);
@@ -7633,7 +7634,7 @@ static void ApplyElementChance() {
             SetStB(G.cBmt, "bxjx", S.bmtX);
         }
         if (S.haveBnbElem && G.cPool) {
-            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxxc");
+            FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "byfy");
             if (fb) {
                 Il2CppObject* arr = nullptr;
                 g_api.field_static_get_value(fb, &arr);
@@ -7784,7 +7785,7 @@ static void ApplyScoreBoost() {
         s_lastHit = s_lastKill = s_lastHead = -1;
         if (GetTickCount() - lastFind < 500) return;
         lastFind = GetTickCount();
-        FieldInfo* fs = FindField(G.cScore, "<brli>k__BackingField");
+        FieldInfo* fs = FindField(G.cScore, "<brsj>k__BackingField");
         if (fs) {
             void* p = nullptr;
             g_api.field_static_get_value(fs, &p);
@@ -9173,7 +9174,7 @@ static void* FhInst() {
         Il2CppObject* r = InvokeObj(G.mFhDya, nullptr, nullptr, nullptr);
         if (r && UnityAlive(r) && !IsBadReadPtr(r, 0x168)) { cached = r; return cached; }
     }
-    FieldInfo* fb = FindField(G.cFh, "<bjyo>k__BackingField");
+    FieldInfo* fb = FindField(G.cFh, "<bked>k__BackingField");
     if (fb) {
         void* v = nullptr;
         g_api.field_static_get_value(fb, &v);
@@ -9931,12 +9932,12 @@ static Bitmap* g_colorSvBmp = nullptr;
 static float g_colorSvHue = -1.f;
 static Bitmap* g_colorHueBmp = nullptr;
 
-static Color Accent(int a = 255) { return Color(a, 0x8B, 0x6C, 0xFF); }
-static Color Panel(int a = 246) { return Color(a, 0x12, 0x14, 0x1D); }
-static Color TextC(int a = 255) { return Color(a, 255, 255, 255); }
-static Color DimC(int a = 255) { return Color(a, 226, 228, 244); }
-static Color ValueC(int a = 255) { return Color(a, 118, 235, 255); }
-static Color SecC(int a = 255) { return Color(a, 198, 178, 255); }
+static Color Accent(int a = 255) { return Color(a, 0x5B, 0x8D, 0xEF); }
+static Color Panel(int a = 250)  { return Color(a, 0x11, 0x13, 0x18); }
+static Color TextC(int a = 255)  { return Color(a, 0xE6, 0xEA, 0xF2); }
+static Color DimC(int a = 255)   { return Color(a, 0x9A, 0xA3, 0xB5); }
+static Color ValueC(int a = 255) { return Color(a, 0x8A, 0xB8, 0xF8); }
+static Color SecC(int a = 255)   { return Color(a, 0xA8, 0xB3, 0xC7); }
 
 static void FillRound(Graphics& g, RectF r, float rad, Color c) {
     GraphicsPath p;
@@ -10091,15 +10092,15 @@ static void Toggle(Graphics& g, float x, float y, float w, const wchar_t* label,
     float h = 38.f;
     bool hover = MouseIn(x, y, w, h);
     bool sel = (row == g_sel);
-    FillRound(g, RectF(x, y, w, h), 8, sel ? Color(255, 58, 46, 102) : (hover ? Color(255, 42, 46, 66) : Color(255, 30, 33, 46)));
-    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, w - 1, h - 1), 8, sel ? Color(255, 180, 158, 255) : Color(70, 255, 255, 255), sel ? 1.5f : 1.f);
+    FillRound(g, RectF(x, y, w, h), 8, sel ? Color(255, 32, 46, 70) : (hover ? Color(255, 38, 43, 54) : Color(255, 30, 34, 43)));
+    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, w - 1, h - 1), 8, sel ? Accent(190) : Color(140, 45, 51, 64), sel ? 1.3f : 1.f);
     Text(g, label, RectF(x + 14, y, w - 92, h), TextC(), g_font);
     float sx = x + w - 66.f, sy = y + 7.f;
     RectF track(sx, sy, 52, 24);
-    FillRound(g, track, 12, *v ? Accent(255) : Color(255, 74, 78, 100));
-    if (!*v) StrokeRound(g, track, 12, Color(140, 200, 204, 224), 1.f);
+    FillRound(g, track, 12, *v ? Accent(255) : Color(255, 51, 58, 72));
+    if (!*v) StrokeRound(g, track, 12, Color(140, 72, 80, 98), 1.f);
     float knob = *v ? sx + 52 - 18 - 3 : sx + 3;
-    SolidBrush kb(Color(255, 255, 255, 255));
+    SolidBrush kb(Color(255, 238, 242, 248));
     g.FillEllipse(&kb, (REAL)knob, (REAL)(sy + 3), (REAL)18, (REAL)18);
     if (Clicked(x, y, w, h)) { g_sel = row; *v = !*v; }
 }
@@ -10108,13 +10109,13 @@ static void Slider(Graphics& g, float x, float y, float w, const wchar_t* label,
     int row = RegisterRow(2, nullptr, v, lo, hi);
     bool hover = MouseIn(x, y, w, h);
     bool sel = (row == g_sel);
-    FillRound(g, RectF(x, y, w, h), 8, sel ? Color(255, 52, 42, 92) : (hover ? Color(255, 40, 44, 62) : Color(255, 30, 33, 46)));
-    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, w - 1, h - 1), 8, sel ? Color(255, 180, 158, 255) : Color(70, 255, 255, 255), sel ? 1.5f : 1.f);
+    FillRound(g, RectF(x, y, w, h), 8, sel ? Color(255, 32, 46, 70) : (hover ? Color(255, 38, 43, 54) : Color(255, 30, 34, 43)));
+    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, w - 1, h - 1), 8, sel ? Accent(190) : Color(140, 45, 51, 64), sel ? 1.3f : 1.f);
     Text(g, label, RectF(x + 14, y + 4, w - 140, 22), TextC(), g_fontS);
     wchar_t val[64]; swprintf(val, 64, fmt, *v);
     Text(g, val, RectF(x, y + 4, w - 14, 22), ValueC(), g_fontSB, false, true);
     RectF track(x + 14, y + 32, w - 28, 7);
-    FillRound(g, track, 3.5f, Color(255, 68, 72, 96));
+    FillRound(g, track, 3.5f, Color(255, 51, 58, 72));
     float t = (*v - lo) / (hi - lo); if (t < 0) t = 0; if (t > 1) t = 1;
     if (t > 0.01f) FillRound(g, RectF(x + 14, y + 32, (w - 28) * t, 7), 3.5f, Accent(255));
     SolidBrush kb(Color(255, 255, 255, 255));
@@ -11044,6 +11045,48 @@ static void DrawWorldESP(Graphics& g, const RECT& client) {
     }
 }
 
+static void OpenExternalUrl(const wchar_t* url) {
+    if (!url || !url[0]) return;
+    std::wstring u(url);
+    std::thread([u]() {
+        HMODULE hShell = LoadLibraryW(L"shell32.dll");
+        if (!hShell) return;
+        using ShellExecWFn = HINSTANCE(WINAPI*)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);
+        auto fn = (ShellExecWFn)(void*)GetProcAddress(hShell, "ShellExecuteW");
+        if (fn) fn(nullptr, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }).detach();
+}
+
+static void DrawGitHubIcon(Graphics& g, float cx, float cy, float r, Color col) {
+    SolidBrush br(col);
+    g.FillEllipse(&br, cx - r * 0.62f, cy - r * 0.56f, r * 1.24f, r * 0.96f);
+    PointF earL[3] = { {cx - r * 0.54f, cy - r * 0.24f}, {cx - r * 0.48f, cy - r * 0.84f}, {cx - r * 0.14f, cy - r * 0.50f} };
+    PointF earR[3] = { {cx + r * 0.54f, cy - r * 0.24f}, {cx + r * 0.48f, cy - r * 0.84f}, {cx + r * 0.14f, cy - r * 0.50f} };
+    g.FillPolygon(&br, earL, 3);
+    g.FillPolygon(&br, earR, 3);
+    g.FillEllipse(&br, cx - r * 0.42f, cy + r * 0.22f, r * 0.84f, r * 0.68f);
+    Pen tail(col, std::max(1.6f, r * 0.19f));
+    tail.SetStartCap(LineCapRound);
+    tail.SetEndCap(LineCapRound);
+    g.DrawBezier(&tail, cx - r * 0.34f, cy + r * 0.58f, cx - r * 0.72f, cy + r * 0.68f,
+                 cx - r * 0.78f, cy + r * 0.28f, cx - r * 0.96f, cy + r * 0.30f);
+}
+
+static void DrawBugIcon(Graphics& g, float cx, float cy, float r, Color col) {
+    Pen pen(col, 1.45f);
+    SolidBrush br(col);
+    g.DrawEllipse(&pen, cx - r * 0.44f, cy - r * 0.32f, r * 0.88f, r * 0.98f);
+    g.FillEllipse(&br,  cx - r * 0.28f, cy - r * 0.68f, r * 0.56f, r * 0.44f);
+    g.DrawLine(&pen, cx - r * 0.16f, cy - r * 0.64f, cx - r * 0.44f, cy - r * 0.92f);
+    g.DrawLine(&pen, cx + r * 0.16f, cy - r * 0.64f, cx + r * 0.44f, cy - r * 0.92f);
+    g.DrawLine(&pen, cx - r * 0.44f, cy - r * 0.10f, cx - r * 0.82f, cy - r * 0.26f);
+    g.DrawLine(&pen, cx + r * 0.44f, cy - r * 0.10f, cx + r * 0.82f, cy - r * 0.26f);
+    g.DrawLine(&pen, cx - r * 0.46f, cy + r * 0.18f, cx - r * 0.86f, cy + r * 0.18f);
+    g.DrawLine(&pen, cx + r * 0.46f, cy + r * 0.18f, cx + r * 0.86f, cy + r * 0.18f);
+    g.DrawLine(&pen, cx - r * 0.40f, cy + r * 0.46f, cx - r * 0.78f, cy + r * 0.68f);
+    g.DrawLine(&pen, cx + r * 0.40f, cy + r * 0.46f, cx + r * 0.78f, cy + r * 0.68f);
+}
+
 static void DrawMenu(Graphics& g, int w, int h) {
     g_rows.clear();
     float mw = std::min(1040.f, (float)w - 60.f);
@@ -11063,28 +11106,57 @@ static void DrawMenu(Graphics& g, int w, int h) {
     float x = g_menuX, y = g_menuY;
 
     // shadow & frame
-    FillRound(g, RectF(x - 8, y - 8, mw + 16, mh + 16), 18, Color(110, 0, 0, 0));
-    FillRound(g, RectF(x, y, mw, mh), 12, Panel(248));
-    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, mw - 1, mh - 1), 12, Color(160, 152, 130, 255), 1.5f);
+    FillRound(g, RectF(x - 8, y - 8, mw + 16, mh + 16), 18, Color(125, 0, 0, 0));
+    FillRound(g, RectF(x, y, mw, mh), 12, Panel(250));
+    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, mw - 1, mh - 1), 12, Color(195, 42, 47, 58), 1.f);
 
-    // Draggable top header (entire header is draggable EXCEPT the language pill)
+    // Draggable top header (calm graphite vertical gradient)
     float hh = 62.f;
-    LinearGradientBrush grad(PointF(x, y), PointF(x + mw, y), Accent(110), Color(20, 139, 108, 255));
+    LinearGradientBrush grad(PointF(x, y), PointF(x, y + hh), Color(255, 26, 29, 36), Color(255, 20, 23, 29));
     {
         GraphicsPath p; float d = 24;
         p.AddArc(x, y, d, d, 180, 90); p.AddArc(x + mw - d, y, d, d, 270, 90);
         p.AddLine(x + mw, y + hh, x, y + hh); p.CloseFigure();
         g.FillPath(&grad, &p);
     }
-    FillRound(g, RectF(x + 1, y + hh - 1, mw - 2, 1), 0.5f, Color(90, 255, 255, 255));
-    Text(g, L"MORTUUS MOD", RectF(x + 22, y + 6, 260, 50), TextC(), g_fontB);
+    FillRound(g, RectF(x + 1, y + hh - 1, mw - 2, 1), 0.5f, Color(180, 38, 43, 54));
+    Text(g, L"MORTUUS MOD", RectF(x + 22, y + 6, 214, 50), TextC(), g_fontB);
+
+    // Free open-source badge + GitHub Repo icon + Bug Report button (excluded from header drag)
+    float freeX = x + 240.f, freeY = y + 17.f, freeW = 176.f, freeH = 28.f;
+    {
+        FillRound(g, RectF(freeX, freeY, freeW, freeH), 14.f, Color(235, 20, 38, 32));
+        StrokeRound(g, RectF(freeX + 0.5f, freeY + 0.5f, freeW - 1.f, freeH - 1.f), 14.f, Color(150, 76, 195, 138), 1.f);
+        Text(g, T(L"免费开源 · 严禁倒卖", L"免費開源 · 嚴禁倒賣", L"FREE · NO RESALE"),
+             RectF(freeX + 4.f, freeY, freeW - 8.f, freeH), Color(255, 118, 214, 166), g_fontS, true);
+    }
+    float ghX = freeX + freeW + 10.f, ghY = y + 13.f, ghW = 36.f, ghH = 36.f;
+    {
+        bool hov = MouseIn(ghX, ghY, ghW, ghH);
+        FillRound(g, RectF(ghX, ghY, ghW, ghH), 9.f, hov ? Color(255, 40, 46, 58) : Color(255, 28, 32, 41));
+        StrokeRound(g, RectF(ghX + 0.5f, ghY + 0.5f, ghW - 1.f, ghH - 1.f), 9.f,
+                    hov ? Accent(190) : Color(145, 48, 54, 68), 1.f);
+        DrawGitHubIcon(g, ghX + ghW * 0.5f, ghY + ghH * 0.5f, 9.5f, hov ? ValueC() : TextC());
+        if (Clicked(ghX, ghY, ghW, ghH)) OpenExternalUrl(L"https://github.com/cxk-web/mortuus-mod");
+    }
+    float bugX = ghX + ghW + 8.f, bugY = y + 13.f, bugW = 122.f, bugH = 36.f;
+    {
+        bool hov = MouseIn(bugX, bugY, bugW, bugH);
+        FillRound(g, RectF(bugX, bugY, bugW, bugH), 9.f, hov ? Color(255, 50, 34, 40) : Color(255, 28, 32, 41));
+        StrokeRound(g, RectF(bugX + 0.5f, bugY + 0.5f, bugW - 1.f, bugH - 1.f), 9.f,
+                    hov ? Color(195, 224, 108, 117) : Color(145, 48, 54, 68), 1.f);
+        DrawBugIcon(g, bugX + 18.f, bugY + bugH * 0.5f, 7.2f, hov ? Color(255, 232, 134, 142) : DimC());
+        Text(g, T(L"反馈 Bug", L"回報 Bug", L"Report Bug"), RectF(bugX + 28.f, bugY, bugW - 34.f, bugH),
+             hov ? Color(255, 240, 184, 190) : TextC(), g_fontS, true);
+        if (Clicked(bugX, bugY, bugW, bugH)) OpenExternalUrl(L"https://github.com/cxk-web/mortuus-mod/issues");
+    }
 
     // Top segmented language pill: [ 简 | 繁 | EN ] (NOT draggable)
     float lw = 156.f, lh = 36.f;
     float lx = x + mw - 420.f, ly = y + (hh - lh) * 0.5f;
     {
-        FillRound(g, RectF(lx, ly, lw, lh), 11.f, Color(255, 26, 29, 42));
-        StrokeRound(g, RectF(lx + 0.5f, ly + 0.5f, lw - 1.f, lh - 1.f), 11.f, Color(115, 165, 170, 215), 1.f);
+        FillRound(g, RectF(lx, ly, lw, lh), 9.f, Color(255, 24, 28, 36));
+        StrokeRound(g, RectF(lx + 0.5f, ly + 0.5f, lw - 1.f, lh - 1.f), 9.f, Color(145, 48, 54, 68), 1.f);
         static const wchar_t* kLangs[3] = { L"简", L"繁", L"EN" };
         float pad = 3.f;
         float swSeg = (lw - pad * 2.f) / 3.f;
@@ -11095,12 +11167,12 @@ static void DrawMenu(Graphics& g, int w, int h) {
             bool act = (C.uiLang == i);
             bool hov = MouseIn(sxSeg, sySeg, swSeg, shSeg);
             if (act) {
-                FillRound(g, RectF(sxSeg, sySeg, swSeg, shSeg), 8.f, Color(255, 244, 245, 252));
+                FillRound(g, RectF(sxSeg, sySeg, swSeg, shSeg), 7.f, Color(255, 34, 52, 82));
             } else if (hov) {
-                FillRound(g, RectF(sxSeg, sySeg, swSeg, shSeg), 8.f, Color(90, 150, 156, 200));
+                FillRound(g, RectF(sxSeg, sySeg, swSeg, shSeg), 7.f, Color(255, 36, 41, 52));
             }
             Text(g, kLangs[i], RectF(sxSeg, sySeg, swSeg, shSeg),
-                 act ? Color(255, 22, 24, 36) : (hov ? TextC() : Color(255, 176, 182, 208)),
+                 act ? ValueC() : (hov ? TextC() : DimC()),
                  act ? g_fontSB : g_fontS, true);
             if (Clicked(sxSeg, sySeg, swSeg, shSeg)) {
                 C.uiLang = i;
@@ -11109,13 +11181,14 @@ static void DrawMenu(Graphics& g, int w, int h) {
         }
     }
 
-    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.7.1  |  目标 %d", L"v3.7.1  |  目標 %d", L"v3.7.1  |  Targets %d"), (int)g_targets.size());
-    Text(g, vbuf, RectF(x + mw - 256, y + 6, 232, 50), TextC(), g_fontSB, false, true);
+    wchar_t vbuf[64]; swprintf(vbuf, 64, T(L"v3.8.0  |  目标 %d", L"v3.8.0  |  目標 %d", L"v3.8.0  |  Targets %d"), (int)g_targets.size());
+    Text(g, vbuf, RectF(x + mw - 256, y + 6, 232, 50), DimC(), g_fontSB, false, true);
 
-    // Header drag trigger (exclude language pill rect)
+    // Header drag trigger (exclude GitHub/Bug buttons & language pill rect)
     {
         bool clickInLang = (g_clickX >= lx - 2.f && g_clickX <= lx + lw + 2.f && g_clickY >= ly - 2.f && g_clickY <= ly + lh + 2.f);
-        if (!clickInLang && g_clickLatch && g_clickX >= x && g_clickX <= x + mw && g_clickY >= y && g_clickY <= y + hh) {
+        bool clickInLinks = (g_clickX >= ghX - 2.f && g_clickX <= bugX + bugW + 2.f && g_clickY >= ghY - 2.f && g_clickY <= ghY + ghH + 2.f);
+        if (!clickInLang && !clickInLinks && g_clickLatch && g_clickX >= x && g_clickX <= x + mw && g_clickY >= y && g_clickY <= y + hh) {
             g_clickLatch = false;
             g_menuDragging = true;
             g_menuDragOffX = (float)g_clickX - g_menuX;
@@ -11176,11 +11249,11 @@ static void DrawMenu(Graphics& g, int w, int h) {
 
     // Left Primary Sidebar
     float sx = x, sy = y + hh, sw = 158.f, sh = mh - hh;
-    SolidBrush sb(Color(255, 12, 13, 20));
+    SolidBrush sb(Color(255, 15, 17, 22));
     g.FillRectangle(&sb, (REAL)(sx + 1), (REAL)sy, (REAL)(sw - 1), (REAL)(sh - 12));
-    FillRound(g, RectF(sx + 1, sy, sw - 1, sh - 1), 12, Color(255, 12, 13, 20));
+    FillRound(g, RectF(sx + 1, sy, sw - 1, sh - 1), 12, Color(255, 15, 17, 22));
     g.FillRectangle(&sb, (REAL)(sx + sw - 12), (REAL)sy, (REAL)12, (REAL)sh);
-    SolidBrush div(Color(70, 255, 255, 255));
+    SolidBrush div(Color(160, 35, 40, 51));
     g.FillRectangle(&div, (REAL)(sx + sw), (REAL)sy, (REAL)1, (REAL)sh);
 
     for (int i = 0; i < 7; ++i) {
@@ -11188,10 +11261,10 @@ static void DrawMenu(Graphics& g, int w, int h) {
         bool act = (g_mainCat == i);
         bool hover = MouseIn(sx + 10.f, iy, sw - 20.f, 44.f);
         if (act) {
-            FillRound(g, RectF(sx + 10.f, iy, sw - 20.f, 44.f), 8.f, Color(255, 42, 40, 76));
-            FillRound(g, RectF(sx + sw - 4.f, iy + 6.f, 3.5f, 32.f), 1.5f, ValueC());
+            FillRound(g, RectF(sx + 10.f, iy, sw - 20.f, 44.f), 8.f, Color(255, 29, 36, 51));
+            FillRound(g, RectF(sx + sw - 4.f, iy + 8.f, 3.f, 28.f), 1.5f, Accent(255));
         } else if (hover) {
-            FillRound(g, RectF(sx + 10.f, iy, sw - 20.f, 44.f), 8.f, Color(255, 28, 31, 44));
+            FillRound(g, RectF(sx + 10.f, iy, sw - 20.f, 44.f), 8.f, Color(255, 24, 28, 36));
         }
         Text(g, T(kNav[i].sc, kNav[i].tc, kNav[i].en), RectF(sx + 14.f, iy, sw - 28.f, 44.f),
              act ? ValueC() : (hover ? TextC() : DimC()), act ? g_fontSB : g_font, true);
@@ -11210,11 +11283,11 @@ static void DrawMenu(Graphics& g, int w, int h) {
     Text(g, T(L"← →    调值", L"← →    調值", L"← →  Adjust"),   RectF(sx + 14, sy + sh - 60,  sw - 20, 22), Color(255, 214, 218, 240), g_fontS);
     Text(g, T(L"SPACE  确认", L"SPACE  確認", L"SPC  Confirm"),  RectF(sx + 14, sy + sh - 36,  sw - 20, 22), Color(255, 214, 218, 240), g_fontS);
 
-    // Top Horizontal Sub-Tab Bar (Image 1 style with crisp bottom underline)
+    // Top Horizontal Sub-Tab Bar (Soft Charcoal underline)
     float subX = x + sw + 1.f, subY = sy, subW = mw - sw - 2.f, subH = 46.f;
-    SolidBrush subBg(Color(255, 16, 18, 27));
+    SolidBrush subBg(Color(255, 20, 23, 29));
     g.FillRectangle(&subBg, (REAL)subX, (REAL)subY, (REAL)subW, (REAL)subH);
-    FillRound(g, RectF(subX, subY + subH - 1.f, subW, 1.f), 0.5f, Color(65, 255, 255, 255));
+    FillRound(g, RectF(subX, subY + subH - 1.f, subW, 1.f), 0.5f, Color(160, 35, 40, 51));
     {
         const auto& cat = kNav[g_mainCat];
         float curX = subX + 24.f;
@@ -11223,11 +11296,11 @@ static void DrawMenu(Graphics& g, int w, int h) {
             float tw = 128.f;
             bool act = (g_catSub[g_mainCat] == s);
             bool hov = MouseIn(curX, subY, tw, subH);
-            Text(g, slb, RectF(curX, subY, tw, subH - 2.f), act ? TextC() : (hov ? DimC() : Color(255, 145, 152, 180)), act ? g_fontSB : g_font, true);
+            Text(g, slb, RectF(curX, subY, tw, subH - 2.f), act ? TextC() : (hov ? TextC() : DimC()), act ? g_fontSB : g_font, true);
             if (act) {
-                FillRound(g, RectF(curX + 10.f, subY + subH - 3.5f, tw - 20.f, 3.f), 1.5f, Color(255, 242, 244, 255));
+                FillRound(g, RectF(curX + 12.f, subY + subH - 3.f, tw - 24.f, 2.5f), 1.2f, Accent(255));
             } else if (hov) {
-                FillRound(g, RectF(curX + 18.f, subY + subH - 2.5f, tw - 36.f, 2.f), 1.f, Color(110, 180, 188, 220));
+                FillRound(g, RectF(curX + 18.f, subY + subH - 2.5f, tw - 36.f, 2.f), 1.f, Color(120, 91, 141, 239));
             }
             if (Clicked(curX, subY, tw, subH)) {
                 g_catSub[g_mainCat] = s;
@@ -13269,7 +13342,7 @@ static void SaveAndRestore() {
         SetStB(G.cBmt, "bxjx", S.bmtX);
     }
     if (S.haveBnbElem && G.cPool) {
-        FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "bxxc");
+        FieldInfo* fb = g_api.class_get_field_from_name(G.cPool, "byfy");
         if (fb) {
             Il2CppObject* arr = nullptr;
             g_api.field_static_get_value(fb, &arr);
